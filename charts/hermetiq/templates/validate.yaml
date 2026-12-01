@@ -51,6 +51,9 @@
 {{- $apiEnv := default (dict) .Values.api.env -}}
 {{- $publisherEnv := default (dict) .Values.publisher.env -}}
 {{- $subscriberEnv := default (dict) .Values.subscriber.env -}}
+{{- if hasKey $subscriberEnv "BBCAL_DROP_UNKNOWN_INVOCATIONS" -}}
+{{- fail "subscriber.env must not set BBCAL_DROP_UNKNOWN_INVOCATIONS; use subscriber.dropUnknownInvocations" -}}
+{{- end -}}
 {{- if hasKey .Values.authorization "mode" -}}
 {{- fail "authorization.mode is not supported; this Helm chart always enforces API project authorization" -}}
 {{- end -}}
