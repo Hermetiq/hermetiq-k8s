@@ -1381,15 +1381,15 @@ def build_d2_html(bg_path: Path) -> str:
     </div>
     <div style="text-align: center; width: 240px;">
       <div class="card-title" style="font-size: 10px; color: #0284c7;">CURRENT ACTIVE PARTITION</div>
-      <div class="card-sub" style="font-size: 7.5px;">Active INSERT target · (NOT default bucket)</div>
+      <div class="card-sub" style="font-size: 7.5px;">Active INSERT target · range covers now</div>
     </div>
     <div style="text-align: center; width: 250px;">
       <div class="card-title" style="font-size: 10px;">PRE-CREATED FUTURE PARTITIONS</div>
       <div class="card-sub" style="font-size: 7.5px;">Premake horizon creates child tables in advance</div>
     </div>
     <div style="text-align: center; width: 230px; border-left: 2px solid #e11d48; padding-left: 8px;">
-      <div class="card-title" style="font-size: 10px; color: #e11d48;">&lt;parent&gt;_default CATCH-ALL</div>
-      <div class="card-sub" style="font-size: 7.5px;">Catch-all out-of-range rows · Alert if rows &gt; 0</div>
+      <div class="card-title" style="font-size: 10px; color: #e11d48;">NO DEFAULT PARTITION</div>
+      <div class="card-sub" style="font-size: 7.5px;">dbadmin drops any *_default · out-of-range INSERT fails</div>
     </div>
   </div>
 
