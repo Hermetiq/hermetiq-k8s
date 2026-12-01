@@ -1,0 +1,173 @@
+suite: Microsoft Entra ID profiles, MCP discovery and the Entra credential helper
+templates:
+  - templates/deployment-api.yaml
+  - templates/deployment-publisher.yaml
+  - templates/validate.yaml
+  - templates/configmaps.yaml
+values:
+  - ../ci-values/ci.yaml
+tests:
+  - it: accepts an Entra profile that lets idtyp decide person or machine
+    template: templates/deployment-publisher.yaml
+    set:
+      publisher.jwks.profiles:
+        - name: entra-build
+          issuer: https://login.microsoftonline.com/11111111-1111-4111-8111-111111111111/v2.0
+          audiences: [b0000000-0000-4000-8000-00000000000b]
+          jwksUrl: https://login.microsoftonline.com/11111111-1111-4111-8111-111111111111/discovery/v2.0/keys
+          userIdClaim: oid
+          groupsClaim: groups
+          credentialUse: build
+          classification: entra
+          delegatedScope: bep.publish
+          applicationRole: Bep.Publish.All
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "GRPC_AUTH_JWT_PROFILES")].value
+          value: '[{"applicationRole":"Bep.Publish.All","audiences":["b0000000-0000-4000-8000-00000000000b"],"classification":"entra","credentialUse":"build","delegatedScope":"bep.publish","groupsClaim":"groups","issuer":"https://login.microsoftonline.com/11111111-1111-4111-8111-111111111111/v2.0","jwksUrl":"https://login.microsoftonline.com/11111111-1111-4111-8111-111111111111/discovery/v2.0/keys","name":"entra-build","userIdClaim":"oid"}]'
+
+  - it: accepts credentialUse mcp
+    template: templates/deployment-api.yaml
+    set:
+      api.jwt.profiles:
+        - name: entra-mcp
+          issuer: https://login.microsoftonline.com/11111111-1111-4111-8111-111111111111/v2.0
+          audiences: [c0000000-0000-4000-8000-00000000000c]
+          jwksUrl: https://login.microsoftonline.com/11111111-1111-4111-8111-111111111111/discovery/v2.0/keys
+          userIdClaim: oid
+          credentialUse: mcp
+          classification: entra
+          delegatedScope: mcp.access
+    asserts:
+      - exists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "GRPC_AUTH_JWT_PROFILES")]
+
+  - it: rejects principalKind together with Entra classification
+    template: templates/validate.yaml
+    set:
+      publisher.jwks.profiles:
+        - name: entra-build
+          issuer: https://login.microsoftonline.com/t/v2.0
+          audiences: [bep]
+          jwksUrl: https://login.microsoftonline.com/t/discovery/v2.0/keys
+          userIdClaim: oid
+          credentialUse: build
+          classification: entra
+          principalKind: human
+          delegatedScope: bep.publish
+    asserts:
+      - failedTemplate: {}
+
+  - it: rejects an Entra profile without a scope or role
+    template: templates/validate.yaml
+    set:
+      publisher.jwks.profiles:
+        - name: entra-build
+          issuer: https://login.microsoftonline.com/t/v2.0
+          audiences: [bep]
+          jwksUrl: https://login.microsoftonline.com/t/discovery/v2.0/keys
+          userIdClaim: oid
+          credentialUse: build
+          classification: entra
+    asserts:
+      - failedTemplate:
+          errorMessage: JWT profile with classification entra requires delegatedScope or applicationRole
+
+  - it: rejects an Entra profile keyed on sub
+    template: templates/validate.yaml
+    set:
+      publisher.jwks.profiles:
+        - name: entra-build
+          issuer: https://login.microsoftonline.com/t/v2.0
+          audiences: [bep]
+          jwksUrl: https://login.microsoftonline.com/t/discovery/v2.0/keys
+          credentialUse: build
+          classification: entra
+          delegatedScope: bep.publish
+    asserts:
+      - failedTemplate:
+          errorMessage: JWT profile with classification entra requires userIdClaim oid
+
+  - it: rejects a scope without classification
+    template: templates/validate.yaml
+    set:
+      publisher.jwks.profiles:
+        - name: ci
+          issuer: https://ci.example.test/
+          audiences: [bep]
+          jwksUrl: https://ci.example.test/keys
+          credentialUse: build
+          principalKind: service
+          delegatedScope: bep.publish
+    asserts:
+      - failedTemplate:
+          errorMessage: JWT profile delegatedScope and applicationRole require classification entra
+
+  - it: advertises configured MCP scopes and the discovery document
+    template: templates/deployment-api.yaml
+    set:
+      api.mcpScopesSupported: [https://mcp.example.com/mcp/mcp.access]
+      api.mcpAuthorizationServer: https://login.microsoftonline.com/t/oauth21/2026-08
+      api.mcpAuthorizationServerMetadataUrl: https://login.microsoftonline.com/t/oauth21/2026-08/.well-known/openid-configuration
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "MCP_SCOPES_SUPPORTED")].value
+          value: https://mcp.example.com/mcp/mcp.access
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "MCP_AUTHORIZATION_SERVER")].value
+          value: https://login.microsoftonline.com/t/oauth21/2026-08
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "MCP_AUTHORIZATION_SERVER_METADATA_URL")].value
+          value: https://login.microsoftonline.com/t/oauth21/2026-08/.well-known/openid-configuration
+
+  - it: leaves MCP scopes, discovery and the Entra helper unset by default
+    template: templates/deployment-api.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "MCP_SCOPES_SUPPORTED")]
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "MCP_AUTHORIZATION_SERVER_METADATA_URL")]
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "CREDENTIAL_HELPER_ENTRA_TENANT_ID")]
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "MCP_SETUP_BES_ENDPOINT")]
+
+  - it: configures the Entra credential helper with this install's endpoints
+    template: templates/deployment-api.yaml
+    set:
+      api.credentialHelper.entra.tenantId: 11111111-1111-4111-8111-111111111111
+      api.credentialHelper.entra.clientId: e0000000-0000-4000-8000-00000000000e
+      api.credentialHelper.entra.bepScope: api://b0000000-0000-4000-8000-00000000000b/bep.publish
+      api.credentialHelper.entra.buildbarnScope: api://bb000000-0000-4000-8000-0000000000bb/buildbarn.access
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "CREDENTIAL_HELPER_ENTRA_CLIENT_ID")].value
+          value: e0000000-0000-4000-8000-00000000000e
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "CREDENTIAL_HELPER_ENTRA_BUILDBARN_SCOPE")].value
+          value: api://bb000000-0000-4000-8000-0000000000bb/buildbarn.access
+      - matchRegex:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "MCP_SETUP_BES_ENDPOINT")].value
+          pattern: ^grpcs://
+
+  - it: requires a BEP scope for the Entra credential helper
+    template: templates/deployment-api.yaml
+    set:
+      api.credentialHelper.entra.tenantId: 11111111-1111-4111-8111-111111111111
+      api.credentialHelper.entra.clientId: e0000000-0000-4000-8000-00000000000e
+    asserts:
+      - failedTemplate:
+          errorMessage: api.credentialHelper.entra.bepScope is required
+
+  - it: turns on PKCE for the dashboard sign-in
+    template: templates/configmaps.yaml
+    set:
+      dashboard.oauth2Proxy.enabled: true
+      dashboard.oauth2Proxy.codeChallengeMethod: S256
+    documentSelector:
+      path: metadata.name
+      value: oauth2-proxy-config-web-ui
+    asserts:
+      - equal:
+          path: data.OAUTH2_PROXY_CODE_CHALLENGE_METHOD
+          value: S256

@@ -1,0 +1,70 @@
+# Microsoft Entra ID for the Buildbarn frontend. Layer this on top of your
+# usual Buildbarn values:
+#
+#   helm upgrade buildbarn ... -f buildbarn-values.yaml -f buildbarn-values-entra.yaml
+#
+# Replace <tenant-id>, <buildbarn-api-client-id>, <browser-client-id> and the
+# Secret name. docs/entra-id.md explains each value and the Entra setup.
+frontend:
+  jwks:
+    enabled: true
+    # Every request needs a valid Entra token. Anonymous clients stop working.
+    allowAnonymous: false
+    # bb-storage reads keys from a file, and Entra rotates them, so keep the
+    # sync job on.
+    sync:
+      enabled: true
+      url: https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys
+    # bb-storage checks only signature and expiry; this checks the rest. A
+    # person's token must carry the buildbarn.access scope (matched as a whole
+    # word: go-jmespath has no split). An application's token carries no scp.
+    claimsValidationExpression: >-
+      payload.iss == 'https://login.microsoftonline.com/<tenant-id>/v2.0'
+      && payload.tid == '<tenant-id>'
+      && payload.aud == '<buildbarn-api-client-id>'
+      && payload.ver == '2.0'
+      && ((payload.idtyp == 'user' && type(payload.scp) == 'string'
+           && (payload.scp == 'buildbarn.access' || starts_with(payload.scp, 'buildbarn.access ')
+               || ends_with(payload.scp, ' buildbarn.access') || contains(payload.scp, ' buildbarn.access ')))
+          || (payload.idtyp == 'app' && payload.scp == null && payload.oid == payload.sub))
+    # Read, write and execute come from Entra app roles. roles is an array, so
+    # contains() is an exact match.
+    metadataExtractionExpression: >-
+      {"private": {
+        "read": contains(payload.roles || `[]`, 'Cache.Read'),
+        "write": contains(payload.roles || `[]`, 'Cache.Write'),
+        "execute": contains(payload.roles || `[]`, 'Remote.Execute')}}
+  contentAddressableStorage:
+    getAuthorizer:
+      mode: custom
+      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.read == `true`' },"
+    findMissingAuthorizer:
+      mode: custom
+      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.read == `true`' },"
+    putAuthorizer:
+      mode: custom
+      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.write == `true`' },"
+  actionCache:
+    getAuthorizer:
+      mode: custom
+      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.read == `true`' },"
+    putAuthorizer:
+      mode: custom
+      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.write == `true`' },"
+  # Bazel uploads an action and its inputs before executing it, so callers
+  # also need Cache.Write for remote execution to work.
+  executeAuthorizer:
+    mode: custom
+    custom: "jmespathExpression: { expression: 'authenticationMetadata.private.execute == `true`' },"
+
+# The browser reads CAS through the frontend, so it needs its own token: an
+# Entra application assigned the Cache.Read role, with a client secret.
+browser:
+  backendAuth:
+    oauth2:
+      enabled: true
+      tokenEndpointUrl: https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token
+      clientId: <browser-client-id>
+      scopes: ["api://<buildbarn-api-client-id>/.default"]
+      existingSecret: buildbarn-browser-entra
+      existingSecretKey: client-secret

@@ -436,6 +436,9 @@ true
 
 {{- define "hermetiq-core.oauth2ProxyConfigData" -}}
 OAUTH2_PROXY_AUTH_LOGGING: "true"
+{{- with .Values.dashboard.oauth2Proxy.codeChallengeMethod }}
+OAUTH2_PROXY_CODE_CHALLENGE_METHOD: {{ . | quote }}
+{{- end }}
 OAUTH2_PROXY_COOKIE_HTTPONLY: "true"
 OAUTH2_PROXY_COOKIE_SAMESITE: lax
 OAUTH2_PROXY_COOKIE_SECURE: {{ .Values.dashboard.oauth2Proxy.cookieSecure | quote }}

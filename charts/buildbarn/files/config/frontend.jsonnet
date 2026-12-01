@@ -5,10 +5,13 @@ local common = import 'common.libsonnet';
     listenAddresses: [':8980'],
     stopGracefully: true,
     {{- if .Values.frontend.jwks.enabled }}
+    {{- $anonymous := ne (toString .Values.frontend.jwks.allowAnonymous) "false" }}
     authenticationPolicy: {
+      {{- if $anonymous }}
       any: {
         policies: [
           {
+      {{- end }}
             jwt: {
               jwksFile: '/etc/buildbarn/jwks/{{ .Values.frontend.jwks.configMapKey }}',
               maximumCacheSize: 1000,
@@ -29,12 +32,18 @@ local common = import 'common.libsonnet';
                 '`true`'
                 {{- end }}
               },
+              {{- with .Values.frontend.jwks.metadataExtractionExpression }}
+              metadataExtractionJmespathExpression: { expression: {{ . | quote }} },
+              {{- else }}
               metadataExtractionJmespathExpression: { expression: '{ "private": { "canWriteToCache": `true` }}' },
+              {{- end }}
             },
+      {{- if $anonymous }}
           },
           { allow: {} },
         ],
       },
+      {{- end }}
     },
     {{- else }}
     authenticationPolicy: { allow: {} },
@@ -147,7 +156,18 @@ local common = import 'common.libsonnet';
          Correct (never stale) but higher storage read load. */}}
     contentAddressableStorage: common.blobstore.contentAddressableStorage,
     {{- end }}
+    {{- $a := default (dict "mode" "allow") .Values.frontend.contentAddressableStorage.getAuthorizer }}
+    {{- if eq (default "allow" $a.mode) "allow" }}
     getAuthorizer: { allow: {} },
+    {{- else if eq $a.mode "deny" }}
+    getAuthorizer: { deny: {} },
+    {{- else if eq $a.mode "custom" }}
+    getAuthorizer: {
+{{ required "frontend.contentAddressableStorage.getAuthorizer.custom is required when mode=custom" $a.custom | nindent 6 }}
+    },
+    {{- else }}
+    {{- fail "frontend.contentAddressableStorage.getAuthorizer.mode must be one of allow, deny, custom" }}
+    {{- end }}
     putAuthorizer: {
       {{- if eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "allow" }}
       allow: {},
@@ -163,12 +183,34 @@ local common = import 'common.libsonnet';
       {{- fail "frontend.contentAddressableStorage.putAuthorizer.mode must be one of allow, deny, requireCanWriteToCache, custom" }}
       {{- end }}
     },
+    {{- $a := default (dict "mode" "allow") .Values.frontend.contentAddressableStorage.findMissingAuthorizer }}
+    {{- if eq (default "allow" $a.mode) "allow" }}
     findMissingAuthorizer: { allow: {} },
+    {{- else if eq $a.mode "deny" }}
+    findMissingAuthorizer: { deny: {} },
+    {{- else if eq $a.mode "custom" }}
+    findMissingAuthorizer: {
+{{ required "frontend.contentAddressableStorage.findMissingAuthorizer.custom is required when mode=custom" $a.custom | nindent 6 }}
+    },
+    {{- else }}
+    {{- fail "frontend.contentAddressableStorage.findMissingAuthorizer.mode must be one of allow, deny, custom" }}
+    {{- end }}
     maximumChunkCount: {{ int64 .Values.config.contentAddressableStorage.maximumChunkCount }},
   },
   actionCache: {
     backend: common.blobstore.actionCache,
+    {{- $a := default (dict "mode" "allow") .Values.frontend.actionCache.getAuthorizer }}
+    {{- if eq (default "allow" $a.mode) "allow" }}
     getAuthorizer: { allow: {} },
+    {{- else if eq $a.mode "deny" }}
+    getAuthorizer: { deny: {} },
+    {{- else if eq $a.mode "custom" }}
+    getAuthorizer: {
+{{ required "frontend.actionCache.getAuthorizer.custom is required when mode=custom" $a.custom | nindent 6 }}
+    },
+    {{- else }}
+    {{- fail "frontend.actionCache.getAuthorizer.mode must be one of allow, deny, custom" }}
+    {{- end }}
     putAuthorizer: {
       {{- if eq .Values.frontend.actionCache.putAuthorizer.mode "allow" }}
       allow: {},

@@ -1535,6 +1535,10 @@ step covers the IdP side.
 | Machine-to-machine client | Audience `https://bep.<domainBase>`, with the client authorized for it | Bazel's BEP token (`--bes_backend`) |
 | MCP resource | Identifier `https://mcp.<domainBase>/mcp`, with Dynamic Client Registration | MCP clients such as Claude Code, Cursor, and Codex |
 
+Microsoft Entra ID needs a different set of registrations and has no Dynamic
+Client Registration; see the
+[Microsoft Entra ID guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/entra-id.md).
+
 ### OIDC provider
 
 Set the issuer once and the chart wires it into every consumer:
@@ -1949,7 +1953,18 @@ resource.
 Leave `api.mcpResourceUrl` unset unless the public MCP origin differs from
 `https://mcp.<domainBase>`. It is the origin only; the chart refuses a value
 with a path. The related values are `api.mcpAuthorizationServer`,
+`api.mcpAuthorizationServerMetadataUrl` (where well-known authorization-server
+probes on the MCP host are redirected), `api.mcpScopesSupported` (the scopes
+advertised in the protected-resource metadata and 401 challenges),
 `api.mcpAuthDisabled`, and `api.mcpExposeUserIdentities`.
+
+`api.credentialHelper.entra` makes Quickstart and the `get_hermetiq_setup` MCP
+tool hand out a credential helper that signs developers in with Microsoft Entra
+ID, and `dashboard.oauth2Proxy.codeChallengeMethod: S256` turns on PKCE for
+dashboard sign-in. JWT profiles accept `credentialUse: mcp` and, for Entra
+access tokens, `classification: entra` with `delegatedScope` and
+`applicationRole`; see the
+[Microsoft Entra ID guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/entra-id.md).
 
 The
 [MCP authentication guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/mcp-authentication.md)

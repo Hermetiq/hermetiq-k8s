@@ -14,6 +14,8 @@ annotations:
     - name: Hermetiq Software License Agreement
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
+    - kind: added
+      description: "Microsoft Entra ID option: JWT profiles accept credentialUse mcp and classification entra (delegatedScope, applicationRole), plus api.mcpScopesSupported, api.mcpAuthorizationServerMetadataUrl, api.credentialHelper.entra and dashboard.oauth2Proxy.codeChallengeMethod. The new profile fields need application images with Entra support; see docs/entra-id.md"
     - kind: changed
       description: "Default application images are v1.0.2 for the API, publisher, subscribers, schema bootstrap, auth proxy, dashboard and prompt runtime"
 keywords:

@@ -1,0 +1,87 @@
+suite: frontend authentication and read authorizers
+templates:
+  - templates/configmaps.yaml
+  - templates/deployment-browser.yaml
+tests:
+  - it: keeps the anonymous fallback and fixed metadata by default
+    template: templates/configmaps.yaml
+    set:
+      frontend.jwks.enabled: true
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "\\{ allow: \\{\\} \\},\\s*\\],"
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "canWriteToCache"
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "getAuthorizer: \\{ allow: \\{\\} \\}"
+
+  - it: requires a token when allowAnonymous is false
+    template: templates/configmaps.yaml
+    set:
+      frontend.jwks.enabled: true
+      frontend.jwks.allowAnonymous: false
+      frontend.jwks.metadataExtractionExpression: '{"private": {"read": contains(payload.roles || `[]`, ''Cache.Read'')}}'
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - notMatchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "any: \\{"
+      - notMatchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: canWriteToCache
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "Cache\\.Read"
+
+  - it: renders custom read authorizers
+    template: templates/configmaps.yaml
+    set:
+      frontend.contentAddressableStorage.getAuthorizer.mode: custom
+      frontend.contentAddressableStorage.getAuthorizer.custom: "jmespathExpression: { expression: 'authenticationMetadata.private.read == `true`' },"
+      frontend.actionCache.getAuthorizer.mode: deny
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "getAuthorizer: \\{\\s*jmespathExpression: \\{ expression: 'authenticationMetadata\\.private\\.read"
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "getAuthorizer: \\{ deny: \\{\\} \\}"
+
+  - it: rejects an unknown read authorizer mode
+    template: templates/configmaps.yaml
+    set:
+      frontend.contentAddressableStorage.findMissingAuthorizer.mode: requireCanWriteToCache
+    asserts:
+      - failedTemplate:
+          errorMessage: frontend.contentAddressableStorage.findMissingAuthorizer.mode must be one of allow, deny, custom
+
+  - it: gives the browser OAuth2 client credentials from a Secret
+    set:
+      browser.backendAuth.oauth2.enabled: true
+      browser.backendAuth.oauth2.tokenEndpointUrl: https://login.example.com/token
+      browser.backendAuth.oauth2.clientId: browser-client
+      browser.backendAuth.oauth2.scopes: ["api://bb/.default"]
+      browser.backendAuth.oauth2.existingSecret: browser-oauth2
+    asserts:
+      - template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+        matchRegex:
+          path: data["browser.jsonnet"]
+          pattern: "clientSecret: std\\.extVar\\('BROWSER_OAUTH2_CLIENT_SECRET'\\)"
+      - template: templates/deployment-browser.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "browser")].env[?(@.name == "BROWSER_OAUTH2_CLIENT_SECRET")].valueFrom.secretKeyRef.name
+          value: browser-oauth2

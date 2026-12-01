@@ -9,6 +9,17 @@ local common = import 'common.libsonnet';
       grpc: {
         client: {
           address: '{{ if .Values.frontend.internalService.enabled }}{{ .Values.frontend.internalService.name }}{{ else }}frontend-grpc{{ end }}:8980',
+          {{- $oauth2 := (.Values.browser.backendAuth | default dict).oauth2 | default dict }}
+          {{- if $oauth2.enabled }}
+          oauth2: {
+            clientCredentials: {
+              clientId: {{ required "browser.backendAuth.oauth2.clientId is required" $oauth2.clientId | quote }},
+              clientSecret: std.extVar('BROWSER_OAUTH2_CLIENT_SECRET'),
+              tokenEndpointUrl: {{ required "browser.backendAuth.oauth2.tokenEndpointUrl is required" $oauth2.tokenEndpointUrl | quote }},
+            },
+            scopes: {{ $oauth2.scopes | default list | toJson }},
+          },
+          {{- end }}
         },
       },
     },
