@@ -204,6 +204,8 @@ def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_
             "K8S_LOCAL_NODE_IP": "10.0.0.2",
             "SERVICE_NAME": "bb-service",
             "POD_NAMESPACE": "buildbarn",
+            # From browser.backendAuth.oauth2.existingSecret at runtime.
+            "BROWSER_OAUTH2_CLIENT_SECRET": "secret",
         }
         for filename, (fqn, reg) in CONFIG_SPECS.items():
             if filename not in config_data:
