@@ -738,6 +738,18 @@
           "type": "object",
           "description": "Additional scalar environment variables for the API core. With app.grpcAuthUserProvider=jwks and api.jwt.enabled=false, validation requires exactly one GRPC_AUTH_JWKS source plus GRPC_AUTH_ISSUER and GRPC_AUTH_AUDIENCE here."
         },
+        "grpc": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxSendMessageBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647,
+              "description": "Maximum serialized API gRPC response size in bytes, rendered as GRPC_MAX_SEND_MESSAGE_BYTES. Defaults to 20971520 (20 MiB). Requires an API image that supports this setting; the auth proxy independently limits messages to 64 MiB."
+            }
+          }
+        },
         "downloadDirSizeLimit": {
           "type": "string",
           "description": "sizeLimit of the API's artifact-download emptyDir; empty leaves it unbounded."
@@ -1207,6 +1219,10 @@
     "subscriber": {
       "type": "object",
       "properties": {
+        "dropUnknownInvocations": {
+          "type": "boolean",
+          "description": "Immediately acknowledge and discard BB CAL actions whose invocation is confirmed missing. Requires a supporting service image; backend errors still retry."
+        },
         "automountServiceAccountToken": {
           "type": [
             "boolean",

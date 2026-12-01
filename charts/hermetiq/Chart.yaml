@@ -14,6 +14,10 @@ annotations:
     - name: Hermetiq Software License Agreement
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
+    - kind: added
+      description: "Add an opt-in subscriber policy for dropping BB CAL actions with missing invocations and document in-place dead-letter stream repair"
+    - kind: added
+      description: "Expose api.grpc.maxSendMessageBytes to configure API response limits with supporting application images and increase the default from 10 MiB to 20 MiB"
     - kind: changed
       description: "Default application images are v1.0.2 for the API, publisher, subscribers, schema bootstrap, auth proxy, dashboard and prompt runtime"
 keywords:

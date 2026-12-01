@@ -1,0 +1,37 @@
+suite: BB CAL missing-invocation policy
+templates:
+  - templates/deployment-subscribers.yaml
+  - templates/validate.yaml
+values:
+  - ../ci-values/ci.yaml
+tests:
+  - it: keeps retry and dead-letter behavior by default on every partition
+    template: templates/deployment-subscribers.yaml
+    set:
+      app.streamPartitionCount: 3
+    asserts:
+      - hasDocuments:
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "bep-nats-sub")].env[?(@.name == "BBCAL_DROP_UNKNOWN_INVOCATIONS")].value
+          value: "false"
+
+  - it: enables immediate dropping on every partition when requested
+    template: templates/deployment-subscribers.yaml
+    set:
+      app.streamPartitionCount: 3
+      subscriber.dropUnknownInvocations: true
+    asserts:
+      - hasDocuments:
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "bep-nats-sub")].env[?(@.name == "BBCAL_DROP_UNKNOWN_INVOCATIONS")].value
+          value: "true"
+
+  - it: rejects a duplicate environment setting
+    template: templates/validate.yaml
+    set:
+      subscriber.env.BBCAL_DROP_UNKNOWN_INVOCATIONS: "true"
+    asserts:
+      - failedTemplate:
+          errorMessage: subscriber.env must not set BBCAL_DROP_UNKNOWN_INVOCATIONS; use subscriber.dropUnknownInvocations

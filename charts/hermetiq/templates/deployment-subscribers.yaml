@@ -114,6 +114,8 @@ spec:
               value: "on-prem"
             - name: STREAM_PARTITION
               value: {{ $partition | quote }}
+            - name: BBCAL_DROP_UNKNOWN_INVOCATIONS
+              value: {{ $root.Values.subscriber.dropUnknownInvocations | quote }}
             - name: DB_HOSTNAME
               value: {{ required "postgres.host is required" $root.Values.postgres.host | quote }}
             - name: DB_PORT

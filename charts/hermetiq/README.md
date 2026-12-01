@@ -578,8 +578,9 @@ installation is healthy:
 3. Sign in to the dashboard as an administrator and review Project Settings;
    see
    [post-installation configuration](https://github.com/Hermetiq/hermetiq-k8s#post-installation-configuration).
-4. After the first builds arrive, confirm that the default partitions stay
-   empty; see [Inspect database partitions](#inspect-database-partitions).
+4. After the first scheduled `partition-maintenance` run, confirm that it
+   completed and that every table's partitions reach ahead of now; see
+   [Inspect database partitions](#inspect-database-partitions).
 
 Come back to the reference sections below when your environment needs them.
 
@@ -839,10 +840,14 @@ has the partition arithmetic for long retention windows.
 | `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Refreshes target trends for the 3- and 7-day windows |
 | `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | `20 0 * * *` | Refreshes target trends for the 15- and 30-day windows |
 
-Watch their most recent Jobs. Default partitions must stay empty: rows
-accumulating in a `*_default` table mean a partition is missing or maintenance
-is failing. [Inspect database partitions](#inspect-database-partitions) has
-the queries and the commands to run maintenance by hand.
+Watch their most recent Jobs. The partitioned tables have no default
+partition: the schema bootstrap Job (`dbadmin migrate`) and the maintenance
+Jobs drop every `*_default` table, rows included, and a row whose time falls
+outside every partition fails its own insert. Each table's partitions reach
+about `premake` intervals ahead of now, and that reach shrinks for as long as
+maintenance keeps failing.
+[Inspect database partitions](#inspect-database-partitions) has the queries
+and the commands to run maintenance by hand.
 
 ## Routing
 
@@ -1173,8 +1178,9 @@ installing the cache itself.
 
 ## NATS ingest and stream configuration
 
-**Values:** `nats`, `app.streamPartitionCount`. The starter sets `nats.url`
-and a partition count of 4.
+**Values:** `nats`, `app.streamPartitionCount`,
+`subscriber.dropUnknownInvocations`. The starter sets `nats.url` and a
+partition count of 4.
 
 `nats.url` is the NATS client endpoint and is required. Hermetiq creates its
 own streams there. [NATS JetStream](#nats-jetstream) under the prerequisites
@@ -1228,9 +1234,14 @@ Each of the first four has a dead-letter stream (`BEP_DLQ_STREAM`,
 24 hours, or 6 hours for actions.
 
 Only the build-tool stream is replicated, because the whole ingest path
-depends on it; that is why [NATS needs three servers](#nats-jetstream). An
-existing stream keeps the settings it was created with. To change the
-configuration, copy the packaged file, edit it, and point
+depends on it; that is why [NATS needs three servers](#nats-jetstream). At
+startup, Hermetiq updates managed streams' `maxAge` and any configured
+positive `maxBytes` limit in place. Other settings, including subjects,
+storage, replicas and retention policy, keep their live values in v1.0.2;
+changing the JSON alone does not update them. The
+[BB CAL dead-letter repair](#repair-the-bb-cal-dead-letter-stream) below
+covers streams created with the older subject pattern. To change the
+configuration file, copy the packaged file, edit it, and point
 `nats.streamConfig.existingConfigMap` at your own ConfigMap:
 
 ```yaml
@@ -1261,6 +1272,39 @@ server does not cap the pipeline first. `storeBatchMaxEvents`,
 `storeBatchMaxWait`, and `storeBatchParallelism` control how database calls
 are coalesced. These are advanced settings. Start with the packaged file and
 change them only with ingest, NATS, and database telemetry in view.
+
+### Actions without a known invocation
+
+`subscriber.dropUnknownInvocations` defaults to `false`, preserving the
+normal retry and dead-letter behavior for Bazel actions and actions without
+a tool name whose invocation is not yet known. Unknown invocations explicitly
+attributed to non-Bazel tools are already dropped. To discard unknown-invocation
+actions from every tool immediately:
+
+```yaml
+subscriber:
+  dropUnknownInvocations: true
+```
+
+This sets `BBCAL_DROP_UNKNOWN_INVOCATIONS=true` on every subscriber. It
+requires a service image that implements this flag; the chart's v1.0.2
+application image does not support it. Use a supporting application release
+before enabling the option.
+
+When enabled, the subscriber acknowledges and drops an action as soon as
+the invocation lookup confirms it is missing, including on the first
+delivery. These actions do not enter the DLQ. Database and lookup failures
+still retry; they are not treated as a missing invocation. Dropped actions
+are counted by
+`hermetiq_remote_actions_dropped_total{reason="unknown_invocation"}`
+without a per-action log line.
+
+Enable this only when actions without ingested BEP invocations are expected
+and their analytics are not needed. An action can arrive before its BEP
+invocation: dropping on the first miss loses that action's analytics even
+if the invocation arrives later. Changing the value rolls the subscriber
+Deployments. Configure this through the value above, rather than duplicating
+the variable in `subscriber.env`.
 
 ## Observability
 
@@ -2262,6 +2306,38 @@ Every rendered budget sets `unhealthyPodEvictionPolicy: AlwaysAllow`, so a
 node drain can evict an unready Pod even when the healthy Pod budget is
 exhausted. Healthy Pods still follow `maxUnavailable`.
 
+### API gRPC response size
+
+`api.grpc.maxSendMessageBytes` sets the API server's maximum serialized gRPC
+response size in bytes. It defaults to `20971520` (20 MiB) and renders
+`GRPC_MAX_SEND_MESSAGE_BYTES` in the API container. For example, to allow
+responses up to 32 MiB:
+
+```yaml
+api:
+  grpc:
+    maxSendMessageBytes: 33554432
+```
+
+This requires an API image that implements `GRPC_MAX_SEND_MESSAGE_BYTES`.
+Older API images with a hardcoded 10 MiB limit ignore this setting. Deploy
+the API image containing this setting and the bounded Build History list
+responses together with the updated chart and dashboard image. The dashboard
+labels truncated lists as previews and retains the original pattern count.
+Changing only chart values on older API images does not remove their hardcoded
+10 MiB send limit.
+
+An API error such as `RESOURCE_EXHAUSTED: trying to send message larger than
+max (... vs. 20971520)` comes from this application limit, including when
+traffic uses kgateway. Route timeouts and request-body limits do not change
+it. The chart's auth proxy independently caps messages at 64 MiB
+(`67108864` bytes); keep this value at or below that limit for requests
+through the proxy, and ensure any external gRPC client accepts the intended
+response size. Larger limits increase memory needed for concurrent responses.
+
+An explicit `api.env.GRPC_MAX_SEND_MESSAGE_BYTES` takes precedence over
+`api.grpc.maxSendMessageBytes`.
+
 ### Additional environment variables
 
 Use the workload `env` maps for application flags that are not modeled as
@@ -2629,8 +2705,8 @@ WHERE parent_table = 'public.progresses';
 ```
 
 Progress rows are the highest-volume rows Hermetiq writes. Before increasing
-database retention, check database size, I/O, WAL, autovacuum, partition
-maintenance, and the default partitions.
+database retention, check database size, I/O, WAL, autovacuum, and partition
+maintenance.
 
 Three optional `subscriber.env` variables tune chunk sizing. Their defaults
 suit typical CI volumes and rarely need changing:
@@ -3226,8 +3302,27 @@ FROM public.part_config
 ORDER BY parent_table;
 ```
 
-Default partitions should remain empty. If a `*_default` table grows, inspect
-the maintenance CronJobs immediately:
+Check how far ahead each table's partitions reach. `covered_until` is the end
+of the newest partition:
+
+```sql
+SELECT c.parent_table, c.partition_interval, c.premake,
+       max(substring(pg_get_expr(p.relpartbound, p.oid)
+                     FROM 'TO \(''([^'']+)''\)')::timestamptz) AS covered_until
+FROM public.part_config c
+JOIN pg_inherits i ON i.inhparent = to_regclass(c.parent_table)
+JOIN pg_class p ON p.oid = i.inhrelid
+WHERE pg_get_expr(p.relpartbound, p.oid) <> 'DEFAULT'
+GROUP BY c.parent_table, c.partition_interval, c.premake
+ORDER BY covered_until;
+```
+
+`covered_until` should be about `premake` times `partition_interval` after
+now. The tables have no default partition, so a row later than
+`covered_until` fails its insert. The BEP Ingest Performance dashboard's DB
+Partition Future Coverage panel plots the same measure for every partitioned
+table. If `covered_until` is close to now, or a maintenance Job failed,
+inspect the maintenance CronJobs immediately:
 
 ```bash
 kubectl -n hermetiq get cronjob,job | grep -E 'partition|target-trends'
@@ -3244,6 +3339,10 @@ kubectl -n hermetiq create job \
   "progresses-partition-maintenance-$(date +%s)" \
   --from=cronjob/progresses-partition-maintenance
 ```
+
+A `*_default` table that is still present after a maintenance run could not
+be dropped within its lock timeout. The Job log shows the sessions that held
+the lock, and the next run retries the drop.
 
 ### Inspect NATS and the dead-letter queue
 
@@ -3264,6 +3363,60 @@ rejected and confirming that they do not need to be replayed:
 kubectl -n hermetiq exec -it "$NATS_BOX" \
   -- nats stream purge BEP_DLQ_STREAM --force
 ```
+
+### Repair the BB CAL dead-letter stream
+
+Hermetiq v1.0.0 created `ACTION_DLQ_STREAM` with
+`bb_*.bbcal_dlq.>`, which does not match its published subjects such as
+`bb_3.bbcal_dlq.0`. In NATS, [`*` matches a whole subject token](https://docs.nats.io/nats-concepts/subjects),
+so it cannot match the partition suffix in `bb_*`. Failed DLQ publishes
+log `nats: no response from stream`.
+
+The v1.0.2 application fixes fresh stream creation: it publishes to
+`bb.bbcal_dlq.<partition>.<project>` and creates the stream with
+`bb.bbcal_dlq.>`. An upgrade to v1.0.2 preserves an existing stream's
+subjects, so an older stream still needs repair. A manual subject edit
+also survives subscriber restarts on v1.0.2; startup does not
+delete and recreate the stream.
+
+Use explicit subjects to accept both versions during an upgrade:
+`bb.bbcal_dlq.>` plus `bb_0.bbcal_dlq.>` through
+`bb_15.bbcal_dlq.>` for 16 partitions. Adjust the prefix, stream name and
+partition count to the installation. Although `*.bbcal_dlq.>` matches both
+subject formats, it can overlap another installation's DLQ or be rejected
+by NATS for overlapping reserved JetStream API subjects. Keep the subjects
+scoped to this installation.
+
+Export the live configuration, remove the broken subject, and add the
+replacements while preserving other subject entries and settings. These
+commands use the `NATS_BOX` variable above, require local `jq`, and target
+the default stream and `bb` prefix with 16 partitions. Review the diff shown
+by `nats stream edit` before confirming it:
+
+```bash
+kubectl -n hermetiq exec "$NATS_BOX" \
+  -- nats stream info ACTION_DLQ_STREAM --json \
+  > ACTION_DLQ_STREAM.before.json
+jq '.config | .subjects |=
+  (map(select(. != "bb_*.bbcal_dlq.>")) + ["bb.bbcal_dlq.>"] +
+   [range(0; 16) | "bb_\(.).bbcal_dlq.>"] | unique)' \
+  ACTION_DLQ_STREAM.before.json > ACTION_DLQ_STREAM.config.json
+kubectl -n hermetiq exec -i "$NATS_BOX" \
+  -- sh -c 'cat > /tmp/action-dlq-config.json' \
+  < ACTION_DLQ_STREAM.config.json
+kubectl -n hermetiq exec -it "$NATS_BOX" \
+  -- nats stream edit ACTION_DLQ_STREAM --config /tmp/action-dlq-config.json
+kubectl -n hermetiq exec "$NATS_BOX" \
+  -- nats stream info ACTION_DLQ_STREAM
+```
+
+This updates the stream in place and preserves retained messages; no stream
+deletion is needed. Confirm its subjects and watch subscriber logs for new
+DLQ publish errors. Recovery of older failures depends on originals still
+being present in `ACTION_STREAM_<partition>`: the packaged defaults retain
+source action records for 30 minutes and DLQ records for 6 hours. Repairing
+the route does not restore expired records or automatically replay messages
+that have already exhausted their delivery attempts.
 
 ### Rotate Secrets
 
@@ -3373,10 +3526,11 @@ README describes, by symptom.
 | `helm upgrade --wait` never returns | Pods are unready, often for the license reason above | [Status and expiry](#status-and-expiry) |
 | A BES upload fails at the end of an otherwise successful build | A route timeout shorter than the publisher's drain | [Route timeouts](#route-timeouts) |
 | `413 request_payload_too_large` through Envoy Gateway | Buffer limit or HTTP/2 windows too small for the upload | [Client connection tuning](#client-connection-tuning-for-high-rtt-clients) |
+| Build History fails with `RESOURCE_EXHAUSTED: trying to send message larger than max` | The API response exceeds the application send limit | [API gRPC response size](#api-grpc-response-size) |
 | MCP clients are refused, for example with Auth0's `Service not found` | The IdP's resource identifier does not match `https://mcp.<domainBase>/mcp` exactly | [MCP authentication](#mcp-authentication) |
 | Signing out of the dashboard signs the user straight back in | `backendLogoutUrl` is not set | [Dashboard sign-in](#dashboard-sign-in) |
 | Dashboard API calls return HTTP 505 while `/auth/me` succeeds | Envoy translated gRPC-web before the dashboard's HTTP/1.1 BFF | [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding); verify the patch-policy extension, listener names, and `Programmed` status |
-| Rows accumulate in `*_default` tables | A partition is missing or maintenance is failing | [Inspect database partitions](#inspect-database-partitions) |
+| Subscriber logs show `no partition of relation "..." found for row` | No partition covers the row's time, usually because partition maintenance is failing and the premade partitions ran out | [Inspect database partitions](#inspect-database-partitions) |
 | Cache views are empty | Shard counts differ, Action Cache Hit Tracker is off, or `app.cacheEventsEnabled` is `false` | [Cache-event analytics](#cache-event-analytics) |
 | A completed build's logs are empty | The build is older than its project's log retention | [Progress log storage](#progress-log-storage) |
 | The RBE Infrastructure page is missing or has no fleet data | No access policy for the project, `rbac.rules.rbeFleet` is off, or metrics are not namespace-scoped | [RBE Infrastructure](#rbe-infrastructure) |
