@@ -159,6 +159,32 @@ tests:
       - failedTemplate:
           errorMessage: api.credentialHelper.entra.bepScope is required
 
+  - it: renders when api.credentialHelper is null
+    template: templates/deployment-api.yaml
+    set:
+      api.credentialHelper: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "CREDENTIAL_HELPER_ENTRA_CLIENT_ID")]
+
+  - it: refuses a Buildbarn scope when no Buildbarn address is known
+    template: templates/deployment-api.yaml
+    set:
+      hosts.domainBase: ""
+      hosts.bepGrpc: bep.example.com
+      hosts.apiGrpc: api.example.com
+      hosts.api: api-web.example.com
+      hosts.dashboard: dashboard.example.com
+      hosts.mcp: mcp.example.com
+      dashboard.remoteCacheUrl: ""
+      api.credentialHelper.entra.tenantId: 11111111-1111-4111-8111-111111111111
+      api.credentialHelper.entra.clientId: e0000000-0000-4000-8000-00000000000e
+      api.credentialHelper.entra.bepScope: api://b0000000-0000-4000-8000-00000000000b/bep.publish
+      api.credentialHelper.entra.buildbarnScope: api://bb000000-0000-4000-8000-0000000000bb/buildbarn.access
+    asserts:
+      - failedTemplate:
+          errorMessage: "api.credentialHelper.entra.buildbarnScope needs the Buildbarn frontend address: set dashboard.remoteCacheUrl or hosts.domainBase"
+
   - it: turns on PKCE for the dashboard sign-in
     template: templates/configmaps.yaml
     set:

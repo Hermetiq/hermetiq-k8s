@@ -64,10 +64,14 @@ domain your MCP host lives under. The BEP and Buildbarn APIs can keep
 
 ## Register the clients
 
-**Dashboard.** A web application with the redirect URI
-`https://<dashboard host>/oauth2/callback` and a client secret. Put its client
-ID and secret in the `oauth2-proxy-client` Secret. Admission uses
-`dashboard.oauth2Proxy.allowedGroups` (group object IDs).
+**Dashboard.** A web application with a client secret. Put its client ID and
+secret in the `oauth2-proxy-client` Secret. bb-browser's and Grafana's sign-in
+share this registration by default, so add a redirect URI for each host that
+signs in: `https://<dashboard host>/oauth2/callback`,
+`https://<browser host>/oauth2/callback` and, with Grafana sign-in on,
+`https://<grafana host>/oauth2/callback`. A missing one fails with
+`AADSTS50011`. Admission uses `dashboard.oauth2Proxy.allowedGroups` (group
+object IDs).
 
 **Developers' credential helper.** A public client: under Authentication, add
 the mobile and desktop redirect URI `http://localhost` and allow public client
@@ -112,7 +116,9 @@ with that port:
 }
 ```
 
-Other clients follow the same pattern with their own callback URL.
+Claude Code is the client tested with Entra. Another client works if it lets you
+set a pre-registered client ID, its callback URL and the scope. Clients that
+only support dynamic client registration can't sign in to Entra directly.
 
 ## Configure the charts
 
@@ -131,7 +137,8 @@ In the Hermetiq values:
   advertises PKCE and accepts the `resource` parameter, which MCP clients
   require. Its tokens still carry the v2.0 issuer, so the profiles keep it.
   Set `api.mcpAuthorizationServerMetadataUrl` to that endpoint's
-  `/.well-known/openid-configuration`.
+  `/.well-known/openid-configuration`. The dated path is Microsoft's; if
+  Microsoft changes it, update these two values.
 - `api.mcpScopesSupported` is the MCP scope.
 - `api.credentialHelper.entra` makes the dashboard's Quickstart hand out the
   Entra credential helper.
@@ -149,6 +156,11 @@ token mandatory. The claims expression checks the issuer, tenant, audience,
 token version and type, and the metadata expression turns app roles into the
 read, write and execute permissions the authorizers check. Buildbarn reads keys
 from a file, and Entra rotates them, so keep `frontend.jwks.sync` on.
+
+With reads closed, by `allowAnonymous: false` or by a read authorizer other
+than `allow`, the chart requires bb-browser's sign-in, and refuses `portal` and
+`remoteAsset`, which read storage directly. Without a claims expression it needs
+both `frontend.jwks.issuer` and `frontend.jwks.audience`.
 
 ## Developers and CI
 

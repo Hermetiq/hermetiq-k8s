@@ -1563,6 +1563,9 @@ browser:
       # bb.example.com:443. gRPC sends OAuth2 tokens only over TLS, and the
       # in-cluster frontend Service is plaintext.
       address: ""
+      # TLS server name sent as SNI. Empty uses the host part of address;
+      # Buildbarn's client sends no SNI otherwise.
+      serverName: ""
       tokenEndpointUrl: ""
       clientId: ""
       scopes: []

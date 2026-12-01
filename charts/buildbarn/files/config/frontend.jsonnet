@@ -4,16 +4,29 @@ local common = import 'common.libsonnet';
   grpcServers: [{
     listenAddresses: [':8980'],
     stopGracefully: true,
+    {{- /* Reads are closed when tokens are mandatory or a read authorizer is
+    anything but allow. bb-browser, bb-portal and Remote Asset read storage
+    directly, past the frontend's authentication and authorizers. */}}
+    {{- $closedByJWT := and .Values.frontend.jwks.enabled (eq (toString .Values.frontend.jwks.allowAnonymous) "false") }}
+    {{- $closedReads := $closedByJWT }}
+    {{- range (list (default dict .Values.frontend.contentAddressableStorage.getAuthorizer) (default dict .Values.frontend.contentAddressableStorage.findMissingAuthorizer) (default dict (default dict .Values.frontend.actionCache).getAuthorizer)) }}
+    {{- if has (default "allow" .mode) (list "deny" "custom") }}{{- $closedReads = true }}{{- end }}
+    {{- end }}
+    {{- if $closedByJWT }}
+    {{- if not (or .Values.frontend.jwks.claimsValidationExpression (and .Values.frontend.jwks.issuer .Values.frontend.jwks.audience)) }}
+    {{- fail "frontend.jwks.allowAnonymous=false needs frontend.jwks.claimsValidationExpression, or both issuer and audience; otherwise any token from the identity provider is accepted" }}
+    {{- end }}
+    {{- end }}
+    {{- if $closedReads }}
+    {{- if not .Values.browser.oauth2Proxy.enabled }}
+    {{- fail "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) need browser.oauth2Proxy.enabled: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in" }}
+    {{- end }}
+    {{- if or (default dict .Values.portal).enabled (default dict .Values.remoteAsset).enabled }}
+    {{- fail "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) can't be combined with portal.enabled or remoteAsset.enabled: they read storage directly without authentication" }}
+    {{- end }}
+    {{- end }}
     {{- if .Values.frontend.jwks.enabled }}
     {{- $anonymous := ne (toString .Values.frontend.jwks.allowAnonymous) "false" }}
-    {{- if not $anonymous }}
-    {{- if not (or .Values.frontend.jwks.claimsValidationExpression .Values.frontend.jwks.issuer) }}
-    {{- fail "frontend.jwks.allowAnonymous=false needs frontend.jwks.claimsValidationExpression or issuer; without one, any token signed by the identity provider's keys is accepted" }}
-    {{- end }}
-    {{- if not .Values.browser.oauth2Proxy.enabled }}
-    {{- fail "frontend.jwks.allowAnonymous=false needs browser.oauth2Proxy.enabled: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in" }}
-    {{- end }}
-    {{- end }}
     authenticationPolicy: {
       {{- if $anonymous }}
       any: {

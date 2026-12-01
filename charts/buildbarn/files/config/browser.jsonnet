@@ -13,7 +13,8 @@ local common = import 'common.libsonnet';
           address: {{ required "browser.backendAuth.oauth2.address (the frontend's public TLS host:port) is required" $oauth2.address | quote }},
           // Buildbarn's gRPC client sends no SNI unless serverName is set, and
           // gateways that route TLS by hostname reset such connections.
-          tls: { serverName: {{ splitList ":" $oauth2.address | first | quote }} },
+          {{- $host := regexReplaceAll ":[0-9]+$" $oauth2.address "" | trimPrefix "[" | trimSuffix "]" }}
+          tls: { serverName: {{ default $host $oauth2.serverName | quote }} },
           oauth2: {
             clientCredentials: {
               clientId: {{ required "browser.backendAuth.oauth2.clientId is required" $oauth2.clientId | quote }},
