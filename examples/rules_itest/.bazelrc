@@ -1,0 +1,31 @@
+# Pure Go everywhere: the Go binaries are static, so they run on any Linux
+# runner image, and cgo never reaches for the C toolchain.
+build --@rules_go//go/config:pure
+
+test --test_output=errors
+
+# Remote execution on Buildbarn. Every action, including each service_test and
+# the database and Redis processes it starts, runs on workers advertising the
+# platform properties in //platforms:rbe_linux_amd64.
+#
+# Put your endpoint and credentials in user.bazelrc (git-ignored), for example:
+#
+#   build:rbe --remote_executor=grpcs://bb.example.com:443
+#   build:rbe --remote_instance_name=
+#   build:rbe --credential_helper=bb.example.com=/path/to/credential-helper
+#
+# Then run: bazel test --config=rbe //...
+build:rbe --platforms=//platforms:rbe_linux_amd64
+build:rbe --host_platform=//platforms:rbe_linux_amd64
+build:rbe --extra_execution_platforms=//platforms:rbe_linux_amd64
+# Name output directories after the platform (bazel-out/rbe_linux_amd64-*)
+# rather than the client's CPU, so macOS laptops and Linux CI produce the same
+# action keys and share remote cache hits.
+build:rbe --experimental_platform_in_output_dir
+build:rbe --jobs=64
+# The default is 60 seconds, which is too short to upload the LLVM toolchain's
+# larger blobs over a wide-area link.
+build:rbe --remote_timeout=600
+build:rbe --grpc_keepalive_time=30s
+
+try-import %workspace%/user.bazelrc

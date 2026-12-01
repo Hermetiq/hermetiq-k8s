@@ -268,7 +268,9 @@ Two weeks after go-live, check:
   evicts outputs before the Action Cache drops their results.
 - **CMS eviction age** stays at or above CS eviction age.
 - **NATS stream placement** is even across servers (`nats stream report`).
-- **PostgreSQL** connections, IOPS, and rows in the `_default` partitions.
+- **PostgreSQL** connections, IOPS, and how far ahead each table's partitions
+  reach; see
+  [Inspect database partitions](../charts/hermetiq/README.md#inspect-database-partitions).
 
 If retention is short, add shards rather than resizing existing ones; see
 [Changes That Flush the Cache](buildbarn-storage-operations.md#changes-that-flush-the-cache).

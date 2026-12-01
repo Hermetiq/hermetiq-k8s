@@ -16,6 +16,10 @@ annotations:
   artifacthub.io/changes: |
     - kind: added
       description: "Microsoft Entra ID option: JWT profiles accept credentialUse mcp and classification entra (delegatedScope, applicationRole), plus api.mcpScopesSupported, api.mcpAuthorizationServerMetadataUrl, api.credentialHelper.entra and dashboard.oauth2Proxy.codeChallengeMethod. The new profile fields need application images with Entra support; see docs/entra-id.md"
+    - kind: added
+      description: "Add an opt-in subscriber policy for dropping BB CAL actions with missing invocations and document in-place dead-letter stream repair"
+    - kind: added
+      description: "Expose api.grpc.maxSendMessageBytes to configure API response limits with supporting application images and increase the default from 10 MiB to 20 MiB"
     - kind: changed
       description: "Default application images are v1.0.2 for the API, publisher, subscribers, schema bootstrap, auth proxy, dashboard and prompt runtime"
 keywords:
