@@ -1207,6 +1207,10 @@
     "subscriber": {
       "type": "object",
       "properties": {
+        "dropUnknownInvocations": {
+          "type": "boolean",
+          "description": "Immediately acknowledge and discard BB CAL actions whose invocation is confirmed missing. Requires a supporting service image; backend errors still retry."
+        },
         "automountServiceAccountToken": {
           "type": [
             "boolean",

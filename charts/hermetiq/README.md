@@ -1173,8 +1173,9 @@ installing the cache itself.
 
 ## NATS ingest and stream configuration
 
-**Values:** `nats`, `app.streamPartitionCount`. The starter sets `nats.url`
-and a partition count of 4.
+**Values:** `nats`, `app.streamPartitionCount`,
+`subscriber.dropUnknownInvocations`. The starter sets `nats.url` and a
+partition count of 4.
 
 `nats.url` is the NATS client endpoint and is required. Hermetiq creates its
 own streams there. [NATS JetStream](#nats-jetstream) under the prerequisites
@@ -1228,9 +1229,14 @@ Each of the first four has a dead-letter stream (`BEP_DLQ_STREAM`,
 24 hours, or 6 hours for actions.
 
 Only the build-tool stream is replicated, because the whole ingest path
-depends on it; that is why [NATS needs three servers](#nats-jetstream). An
-existing stream keeps the settings it was created with. To change the
-configuration, copy the packaged file, edit it, and point
+depends on it; that is why [NATS needs three servers](#nats-jetstream). At
+startup, Hermetiq updates managed streams' `maxAge` and any configured
+positive `maxBytes` limit in place. Other settings, including subjects,
+storage, replicas and retention policy, keep their live values in v1.0.2;
+changing the JSON alone does not update them. The
+[BB CAL dead-letter repair](#repair-the-bb-cal-dead-letter-stream) below
+covers streams created with the older subject pattern. To change the
+configuration file, copy the packaged file, edit it, and point
 `nats.streamConfig.existingConfigMap` at your own ConfigMap:
 
 ```yaml
@@ -1261,6 +1267,39 @@ server does not cap the pipeline first. `storeBatchMaxEvents`,
 `storeBatchMaxWait`, and `storeBatchParallelism` control how database calls
 are coalesced. These are advanced settings. Start with the packaged file and
 change them only with ingest, NATS, and database telemetry in view.
+
+### Actions without a known invocation
+
+`subscriber.dropUnknownInvocations` defaults to `false`, preserving the
+normal retry and dead-letter behavior for Bazel actions and actions without
+a tool name whose invocation is not yet known. Unknown invocations explicitly
+attributed to non-Bazel tools are already dropped. To discard unknown-invocation
+actions from every tool immediately:
+
+```yaml
+subscriber:
+  dropUnknownInvocations: true
+```
+
+This sets `BBCAL_DROP_UNKNOWN_INVOCATIONS=true` on every subscriber. It
+requires a service image that implements this flag; the chart's v1.0.2
+application image does not support it. Use a supporting application release
+before enabling the option.
+
+When enabled, the subscriber acknowledges and drops an action as soon as
+the invocation lookup confirms it is missing, including on the first
+delivery. These actions do not enter the DLQ. Database and lookup failures
+still retry; they are not treated as a missing invocation. Dropped actions
+are counted by
+`hermetiq_remote_actions_dropped_total{reason="unknown_invocation"}`
+without a per-action log line.
+
+Enable this only when actions without ingested BEP invocations are expected
+and their analytics are not needed. An action can arrive before its BEP
+invocation: dropping on the first miss loses that action's analytics even
+if the invocation arrives later. Changing the value rolls the subscriber
+Deployments. Configure this through the value above, rather than duplicating
+the variable in `subscriber.env`.
 
 ## Observability
 
@@ -3264,6 +3303,60 @@ rejected and confirming that they do not need to be replayed:
 kubectl -n hermetiq exec -it "$NATS_BOX" \
   -- nats stream purge BEP_DLQ_STREAM --force
 ```
+
+### Repair the BB CAL dead-letter stream
+
+Hermetiq v1.0.0 created `ACTION_DLQ_STREAM` with
+`bb_*.bbcal_dlq.>`, which does not match its published subjects such as
+`bb_3.bbcal_dlq.0`. In NATS, [`*` matches a whole subject token](https://docs.nats.io/nats-concepts/subjects),
+so it cannot match the partition suffix in `bb_*`. Failed DLQ publishes
+log `nats: no response from stream`.
+
+The v1.0.2 application fixes fresh stream creation: it publishes to
+`bb.bbcal_dlq.<partition>.<project>` and creates the stream with
+`bb.bbcal_dlq.>`. An upgrade to v1.0.2 preserves an existing stream's
+subjects, so an older stream still needs repair. A manual subject edit
+also survives subscriber restarts on v1.0.2; startup does not
+delete and recreate the stream.
+
+Use explicit subjects to accept both versions during an upgrade:
+`bb.bbcal_dlq.>` plus `bb_0.bbcal_dlq.>` through
+`bb_15.bbcal_dlq.>` for 16 partitions. Adjust the prefix, stream name and
+partition count to the installation. Although `*.bbcal_dlq.>` matches both
+subject formats, it can overlap another installation's DLQ or be rejected
+by NATS for overlapping reserved JetStream API subjects. Keep the subjects
+scoped to this installation.
+
+Export the live configuration, remove the broken subject, and add the
+replacements while preserving other subject entries and settings. These
+commands use the `NATS_BOX` variable above, require local `jq`, and target
+the default stream and `bb` prefix with 16 partitions. Review the diff shown
+by `nats stream edit` before confirming it:
+
+```bash
+kubectl -n hermetiq exec "$NATS_BOX" \
+  -- nats stream info ACTION_DLQ_STREAM --json \
+  > ACTION_DLQ_STREAM.before.json
+jq '.config | .subjects |=
+  (map(select(. != "bb_*.bbcal_dlq.>")) + ["bb.bbcal_dlq.>"] +
+   [range(0; 16) | "bb_\(.).bbcal_dlq.>"] | unique)' \
+  ACTION_DLQ_STREAM.before.json > ACTION_DLQ_STREAM.config.json
+kubectl -n hermetiq exec -i "$NATS_BOX" \
+  -- sh -c 'cat > /tmp/action-dlq-config.json' \
+  < ACTION_DLQ_STREAM.config.json
+kubectl -n hermetiq exec -it "$NATS_BOX" \
+  -- nats stream edit ACTION_DLQ_STREAM --config /tmp/action-dlq-config.json
+kubectl -n hermetiq exec "$NATS_BOX" \
+  -- nats stream info ACTION_DLQ_STREAM
+```
+
+This updates the stream in place and preserves retained messages; no stream
+deletion is needed. Confirm its subjects and watch subscriber logs for new
+DLQ publish errors. Recovery of older failures depends on originals still
+being present in `ACTION_STREAM_<partition>`: the packaged defaults retain
+source action records for 30 minutes and DLQ records for 6 hours. Repairing
+the route does not restore expired records or automatically replay messages
+that have already exhausted their delivery attempts.
 
 ### Rotate Secrets
 

@@ -1322,6 +1322,11 @@ publisher:
 
 subscriber:
   replicas: 1
+  # Acknowledge and discard BB CAL actions immediately when their invocation
+  # is confirmed missing. Late BEP arrivals can then lose action analytics.
+  # Requires a service image supporting BBCAL_DROP_UNKNOWN_INVOCATIONS;
+  # the v1.0.2 image does not implement this option. Backend errors still retry.
+  dropUnknownInvocations: false
   # Additional environment variables for subscriber deployments.
   env: {}
   # Set to true/false to override serviceAccount.automountServiceAccountToken
