@@ -81,8 +81,12 @@ your main branch apart from pull requests. A client secret works where
 federation isn't available.
 
 **Buildbarn Browser.** An application assigned `Cache.Read`, with a client
-secret in a Secret named in `browser.backendAuth.oauth2`. The browser reads the
-cache through the frontend, so it needs a token once anonymous access is off.
+secret in a Secret named in `browser.backendAuth.oauth2`. The browser reads CAS
+through the frontend, so it needs a token once anonymous access is off, and it
+dials the frontend's public TLS address (`browser.backendAuth.oauth2.address`)
+because gRPC sends tokens only over TLS. It reads the Action Cache from storage
+directly, so its web UI must sit behind sign-in: the chart requires
+`browser.oauth2Proxy.enabled` when anonymous access is off.
 
 **Hermetiq's cache reader.** Hermetiq reads build logs and profiles from the
 cache. In each project's settings, configure the RPC client's OAuth2 client

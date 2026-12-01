@@ -1461,7 +1461,7 @@ calls should require a valid JWT. Keep `allow` only for clusters where another
 proxy layer is intentionally handling trust, or where open writes/execution are
 acceptable.
 
-### Reads are open by design
+### Reads are open by default
 
 With `frontend.jwks.enabled`, the frontend renders its authentication policy as
 `any: { policies: [ { jwt: ... }, { allow: {} } ] }`. An `any` policy admits a
@@ -1479,8 +1479,12 @@ If you want reads closed too, set `frontend.jwks.allowAnonymous: false`. The
 frontend then requires the JWT arm alone. Before doing it, check every caller.
 `bb-browser` reads CAS through the frontend, so give it a token with
 `browser.backendAuth.oauth2` (OAuth2 client credentials, the secret from an
-existing Secret), and make sure CI presents a token for reads too. bb-portal
-reads the storage shards directly and is not affected.
+existing Secret; the browser then dials the frontend's public TLS address,
+because gRPC sends tokens only over TLS), and make sure CI presents a token
+for reads too. bb-browser also reads the Action Cache from storage directly,
+so the chart requires `browser.oauth2Proxy.enabled` in this mode, and a claims
+check (`claimsValidationExpression` or `issuer`). bb-portal reads the storage
+shards directly and is not affected.
 
 `frontend.jwks.metadataExtractionExpression` replaces the fixed
 `canWriteToCache` metadata with your own expression over the token, and

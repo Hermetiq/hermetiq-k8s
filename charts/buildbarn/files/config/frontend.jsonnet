@@ -6,6 +6,14 @@ local common = import 'common.libsonnet';
     stopGracefully: true,
     {{- if .Values.frontend.jwks.enabled }}
     {{- $anonymous := ne (toString .Values.frontend.jwks.allowAnonymous) "false" }}
+    {{- if not $anonymous }}
+    {{- if not (or .Values.frontend.jwks.claimsValidationExpression .Values.frontend.jwks.issuer) }}
+    {{- fail "frontend.jwks.allowAnonymous=false needs frontend.jwks.claimsValidationExpression or issuer; without one, any token signed by the identity provider's keys is accepted" }}
+    {{- end }}
+    {{- if not .Values.browser.oauth2Proxy.enabled }}
+    {{- fail "frontend.jwks.allowAnonymous=false needs browser.oauth2Proxy.enabled: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in" }}
+    {{- end }}
+    {{- end }}
     authenticationPolicy: {
       {{- if $anonymous }}
       any: {

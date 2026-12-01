@@ -60,9 +60,15 @@ frontend:
 # The browser reads CAS through the frontend, so it needs its own token: an
 # Entra application assigned the Cache.Read role, with a client secret.
 browser:
+  # The browser reads the Action Cache from storage directly, so its web UI
+  # needs sign-in once anonymous access is off.
+  oauth2Proxy:
+    enabled: true
   backendAuth:
     oauth2:
       enabled: true
+      # The frontend's public TLS address: tokens are only sent over TLS.
+      address: bb.<domain>:443
       tokenEndpointUrl: https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token
       clientId: <browser-client-id>
       scopes: ["api://<buildbarn-api-client-id>/.default"]

@@ -1559,6 +1559,10 @@ browser:
   backendAuth:
     oauth2:
       enabled: false
+      # The frontend's public TLS address, host:port, for example
+      # bb.example.com:443. gRPC sends OAuth2 tokens only over TLS, and the
+      # in-cluster frontend Service is plaintext.
+      address: ""
       tokenEndpointUrl: ""
       clientId: ""
       scopes: []

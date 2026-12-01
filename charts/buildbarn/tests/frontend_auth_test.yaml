@@ -26,6 +26,8 @@ tests:
     set:
       frontend.jwks.enabled: true
       frontend.jwks.allowAnonymous: false
+      frontend.jwks.issuer: https://login.example.com/tenant/v2.0
+      browser.oauth2Proxy.enabled: true
       frontend.jwks.metadataExtractionExpression: '{"private": {"read": contains(payload.roles || `[]`, ''Cache.Read'')}}'
     documentSelector:
       path: metadata.name
@@ -69,6 +71,7 @@ tests:
   - it: gives the browser OAuth2 client credentials from a Secret
     set:
       browser.backendAuth.oauth2.enabled: true
+      browser.backendAuth.oauth2.address: bb.example.com:443
       browser.backendAuth.oauth2.tokenEndpointUrl: https://login.example.com/token
       browser.backendAuth.oauth2.clientId: browser-client
       browser.backendAuth.oauth2.scopes: ["api://bb/.default"]
@@ -81,7 +84,34 @@ tests:
         matchRegex:
           path: data["browser.jsonnet"]
           pattern: "clientSecret: std\\.extVar\\('BROWSER_OAUTH2_CLIENT_SECRET'\\)"
+      - template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+        matchRegex:
+          path: data["browser.jsonnet"]
+          pattern: "address: \"bb\\.example\\.com:443\",\\s*tls: \\{\\},"
       - template: templates/deployment-browser.yaml
         equal:
           path: spec.template.spec.containers[?(@.name == "browser")].env[?(@.name == "BROWSER_OAUTH2_CLIENT_SECRET")].valueFrom.secretKeyRef.name
           value: browser-oauth2
+
+  - it: refuses closed mode without a claims check
+    template: templates/configmaps.yaml
+    set:
+      frontend.jwks.enabled: true
+      frontend.jwks.allowAnonymous: false
+      browser.oauth2Proxy.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: frontend.jwks.allowAnonymous=false needs frontend.jwks.claimsValidationExpression or issuer; without one, any token signed by the identity provider's keys is accepted
+
+  - it: refuses closed mode while the browser UI has no sign-in
+    template: templates/configmaps.yaml
+    set:
+      frontend.jwks.enabled: true
+      frontend.jwks.allowAnonymous: false
+      frontend.jwks.issuer: https://login.example.com/tenant/v2.0
+    asserts:
+      - failedTemplate:
+          errorMessage: "frontend.jwks.allowAnonymous=false needs browser.oauth2Proxy.enabled: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in"

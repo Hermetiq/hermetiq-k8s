@@ -8,9 +8,10 @@ local common = import 'common.libsonnet';
     contentAddressableStorage: {
       grpc: {
         client: {
-          address: '{{ if .Values.frontend.internalService.enabled }}{{ .Values.frontend.internalService.name }}{{ else }}frontend-grpc{{ end }}:8980',
           {{- $oauth2 := (.Values.browser.backendAuth | default dict).oauth2 | default dict }}
           {{- if $oauth2.enabled }}
+          address: {{ required "browser.backendAuth.oauth2.address (the frontend's public TLS host:port) is required" $oauth2.address | quote }},
+          tls: {},
           oauth2: {
             clientCredentials: {
               clientId: {{ required "browser.backendAuth.oauth2.clientId is required" $oauth2.clientId | quote }},
@@ -19,6 +20,8 @@ local common = import 'common.libsonnet';
             },
             scopes: {{ $oauth2.scopes | default list | toJson }},
           },
+          {{- else }}
+          address: '{{ if .Values.frontend.internalService.enabled }}{{ .Values.frontend.internalService.name }}{{ else }}frontend-grpc{{ end }}:8980',
           {{- end }}
         },
       },

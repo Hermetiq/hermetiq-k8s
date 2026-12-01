@@ -17,6 +17,8 @@ dashboard:
     # The oauth2-proxy-client Secret holds the dashboard application's client
     # ID and secret.
     codeChallengeMethod: S256
+    # Entra puts group object IDs in the groups claim.
+    oidcGroupsClaim: groups
     scope: openid email profile offline_access
     # Admit members of these Entra groups (object IDs, not names). Roles come
     # from the authorization block below.
