@@ -1,0 +1,145 @@
+suite: declared project settings
+templates:
+  - templates/job-schema-bootstrap.yaml
+  - templates/validate.yaml
+values:
+  - ../ci-values/ci.yaml
+tests:
+  - it: leaves the bootstrap Job unchanged when no settings file is configured
+    template: templates/job-schema-bootstrap.yaml
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: apply-project-settings
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'exec /app/dbadmin migrate$'
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 1
+      - lengthEqual:
+          path: spec.template.spec.containers[0].volumeMounts
+          count: 1
+
+  - it: applies the pinned settings file after the migrations
+    template: templates/job-schema-bootstrap.yaml
+    set:
+      bootstrap.projectNamespace: buildbarn
+      projectSettings.configMap.name: hermetiq-project-settings
+      projectSettings.configMap.sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '(?s)\n\s*/app/dbadmin migrate\n\s*echo "applying declared project settings..."\n\s*exec /app/dbadmin apply-project-settings \\'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--file="/etc/hermetiq/project-settings/project-settings.json" \\'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--expect-sha256="a{64}" \\'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--source="configmap/hermetiq-project-settings#project-settings.json" \\'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--bootstrap-project-id="0" \\\n\s*--bootstrap-project-namespace="buildbarn" \\'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--secrets-dir=/etc/hermetiq/project-settings-secrets$'
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--dry-run'
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: project-settings
+            configMap:
+              name: hermetiq-project-settings
+              items:
+                - key: project-settings.json
+                  path: project-settings.json
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: project-settings
+            mountPath: /etc/hermetiq/project-settings
+            readOnly: true
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 2
+
+  - it: mounts the credentials Secret only when one is named
+    template: templates/job-schema-bootstrap.yaml
+    set:
+      projectSettings.configMap.name: hermetiq-project-settings
+      projectSettings.configMap.key: settings.json
+      projectSettings.configMap.sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      projectSettings.existingSecret: hermetiq-project-settings-credentials
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--file="/etc/hermetiq/project-settings/settings.json" \\'
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: project-settings-secrets
+            secret:
+              secretName: hermetiq-project-settings-credentials
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: project-settings-secrets
+            mountPath: /etc/hermetiq/project-settings-secrets
+            readOnly: true
+
+  - it: passes --dry-run when requested
+    template: templates/job-schema-bootstrap.yaml
+    set:
+      projectSettings.configMap.name: hermetiq-project-settings
+      projectSettings.configMap.sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      projectSettings.dryRun: true
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--dry-run \\'
+
+  - it: omits the bootstrap project check when the chart creates no project
+    template: templates/job-schema-bootstrap.yaml
+    set:
+      bootstrap.projectName: ""
+      bootstrap.projectId: ""
+      projectSettings.configMap.name: hermetiq-project-settings
+      projectSettings.configMap.sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: apply-project-settings
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--bootstrap-project-namespace'
+
+  - it: requires the sha256 of the settings file
+    template: templates/validate.yaml
+    set:
+      projectSettings.configMap.name: hermetiq-project-settings
+    asserts:
+      - failedTemplate:
+          errorMessage: projectSettings.configMap.sha256 must be the lowercase hex sha256 of the settings file (sha256sum project-settings.json) when projectSettings.configMap.name is set
+
+  - it: requires hook mode
+    template: templates/validate.yaml
+    set:
+      bootstrap.hook.enabled: false
+      projectSettings.configMap.name: hermetiq-project-settings
+      projectSettings.configMap.sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - failedTemplate:
+          errorMessage: "projectSettings requires bootstrap.hook.enabled=true: only the pre-upgrade hook applies the settings file before the pods start"
+
+  - it: rejects a Secret or dry run without a settings file
+    template: templates/validate.yaml
+    set:
+      projectSettings.existingSecret: hermetiq-project-settings-credentials
+    asserts:
+      - failedTemplate:
+          errorMessage: projectSettings.existingSecret and projectSettings.dryRun require projectSettings.configMap.name

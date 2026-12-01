@@ -503,6 +503,35 @@
         }
       }
     },
+    "projectSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "configMap": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[-._a-zA-Z0-9]+$"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{64})?$"
+            }
+          }
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "dryRun": {
+          "type": "boolean"
+        }
+      }
+    },
     "partitionMaintenance": {
       "type": "object",
       "properties": {
