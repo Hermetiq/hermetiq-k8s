@@ -3248,9 +3248,9 @@ ORDER BY covered_until;
 
 `covered_until` should be about `premake` times `partition_interval` after
 now. The tables have no default partition, so a row later than
-`covered_until` fails its insert. The BEP Ingest Performance dashboard plots
-the same measure for the main tables in its DB Partition Future Coverage
-panel. If `covered_until` is close to now, or a maintenance Job failed,
+`covered_until` fails its insert. The BEP Ingest Performance dashboard's DB
+Partition Future Coverage panel plots the same measure for every partitioned
+table. If `covered_until` is close to now, or a maintenance Job failed,
 inspect the maintenance CronJobs immediately:
 
 ```bash
