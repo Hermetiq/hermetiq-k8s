@@ -90,7 +90,7 @@ tests:
           value: buildbarn-config
         matchRegex:
           path: data["browser.jsonnet"]
-          pattern: "address: \"bb\\.example\\.com:443\",\\s*tls: \\{\\},"
+          pattern: "address: \"bb\\.example\\.com:443\",\\s*(//[^\\n]*\\s*)*tls: \\{ serverName: \"bb\\.example\\.com\" \\},"
       - template: templates/deployment-browser.yaml
         equal:
           path: spec.template.spec.containers[?(@.name == "browser")].env[?(@.name == "BROWSER_OAUTH2_CLIENT_SECRET")].valueFrom.secretKeyRef.name

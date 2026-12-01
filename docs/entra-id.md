@@ -133,8 +133,8 @@ In the Hermetiq values:
   Set `api.mcpAuthorizationServerMetadataUrl` to that endpoint's
   `/.well-known/openid-configuration`.
 - `api.mcpScopesSupported` is the MCP scope.
-- `api.credentialHelper.entra` makes Quickstart and the `get_hermetiq_setup`
-  MCP tool hand out the Entra credential helper.
+- `api.credentialHelper.entra` makes the dashboard's Quickstart hand out the
+  Entra credential helper.
 - `dashboard.oauth2Proxy.codeChallengeMethod: S256` turns on PKCE.
 - `authorization` binds roles to group object IDs and grants CI applications
   roles through `serviceAccounts`, named by their service principal's object
@@ -152,8 +152,10 @@ from a file, and Entra rotates them, so keep `frontend.jwks.sync` on.
 
 ## Developers and CI
 
-Developers commit the generated `tools/hermetiq-credential-helper` and run
-`tools/hermetiq-credential-helper login` once per machine. It opens the browser
+Developers download `tools/hermetiq-credential-helper` from the dashboard's
+Quickstart, commit it, and run `tools/hermetiq-credential-helper login` once
+per machine. The example values set up Quickstart's first step for this with
+`dashboard.quickstartConfig`. It opens the browser
 to sign in. Over SSH, `login --device` prints a code instead. The sign-in is kept
 in the macOS Keychain or in `pass`. `check` gets a token for each endpoint
 without calling it.

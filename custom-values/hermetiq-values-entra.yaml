@@ -24,6 +24,23 @@ dashboard:
     # from the authorization block below.
     emailDomains: ["*"]
     allowedGroups: ["<hermetiq-users-group-object-id>"]
+  # Quickstart hands out the generated Entra credential helper. It holds no
+  # secrets, so developers commit it and sign in once per machine.
+  quickstartConfig:
+    data:
+      step1:
+        title: Download the Credential Helper
+        bullets:
+          - - text: "Save it as "
+            - code: tools/hermetiq-credential-helper
+            - text: " at the root of your Bazel workspace and commit it. It needs python3."
+          - - text: "Make it executable: "
+            - code: chmod +x tools/hermetiq-credential-helper
+          - - text: "Sign in once on each machine: "
+            - code: tools/hermetiq-credential-helper login
+            - text: ". Over SSH, add --device."
+        downloads:
+          helper: true
 
 api:
   jwt:
