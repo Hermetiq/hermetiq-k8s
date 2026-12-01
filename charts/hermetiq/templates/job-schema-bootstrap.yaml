@@ -16,6 +16,12 @@ kind: Job
      the ServiceAccount admission plugin rejects Pods that name a missing one,
      so the first install's hook Job falls back to the namespace default. */}}
 {{- $bindServiceAccount := or (not .Values.bootstrap.hook.enabled) (not .Values.serviceAccount.create) (not .Release.IsInstall) }}
+{{- /* Declared Project Settings: after the migrations, apply the operator's
+     settings file (validate.yaml enforces sha256 and hook mode). */}}
+{{- $projectSettings := .Values.projectSettings | default dict }}
+{{- $settingsConfigMap := dig "configMap" "name" "" $projectSettings }}
+{{- $settingsKey := dig "configMap" "key" "project-settings.json" $projectSettings }}
+{{- $settingsSecret := dig "existingSecret" "" $projectSettings }}
 metadata:
   name: {{ $jobName }}
   namespace: {{ include "hermetiq-core.namespace" . }}
@@ -105,7 +111,24 @@ spec:
                 esac
               fi
               echo "running database migrations..."
+              {{- if $settingsConfigMap }}
+              /app/dbadmin migrate
+              echo "applying declared project settings..."
+              exec /app/dbadmin apply-project-settings \
+              {{- if and .Values.bootstrap.projectName .Values.bootstrap.projectId }}
+                --bootstrap-project-id={{ .Values.bootstrap.projectId | quote }} \
+                --bootstrap-project-namespace={{ include "hermetiq-core.buildbarnNamespace" . | quote }} \
+              {{- end }}
+              {{- if eq (toString (dig "dryRun" false $projectSettings)) "true" }}
+                --dry-run \
+              {{- end }}
+                --file={{ printf "/etc/hermetiq/project-settings/%s" $settingsKey | quote }} \
+                --expect-sha256={{ dig "configMap" "sha256" "" $projectSettings | quote }} \
+                --source={{ printf "configmap/%s#%s" $settingsConfigMap $settingsKey | quote }} \
+                --secrets-dir=/etc/hermetiq/project-settings-secrets
+              {{- else }}
               exec /app/dbadmin migrate
+              {{- end }}
           env:
 {{- with .Values.bootstrap.env }}
 {{- include "hermetiq-core.extraEnv" (dict "root" $ "env" .) | trim | nindent 12 }}
@@ -132,7 +155,30 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if $settingsConfigMap }}
+            - name: project-settings
+              mountPath: /etc/hermetiq/project-settings
+              readOnly: true
+            {{- if $settingsSecret }}
+            - name: project-settings-secrets
+              mountPath: /etc/hermetiq/project-settings-secrets
+              readOnly: true
+            {{- end }}
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        {{- if $settingsConfigMap }}
+        - name: project-settings
+          configMap:
+            name: {{ $settingsConfigMap | quote }}
+            items:
+              - key: {{ $settingsKey | quote }}
+                path: {{ $settingsKey | quote }}
+        {{- if $settingsSecret }}
+        - name: project-settings-secrets
+          secret:
+            secretName: {{ $settingsSecret | quote }}
+        {{- end }}
+        {{- end }}
