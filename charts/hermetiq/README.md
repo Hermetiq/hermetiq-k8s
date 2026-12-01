@@ -578,8 +578,9 @@ installation is healthy:
 3. Sign in to the dashboard as an administrator and review Project Settings;
    see
    [post-installation configuration](https://github.com/Hermetiq/hermetiq-k8s#post-installation-configuration).
-4. After the first builds arrive, confirm that the default partitions stay
-   empty; see [Inspect database partitions](#inspect-database-partitions).
+4. After the first scheduled `partition-maintenance` run, confirm that it
+   completed and that every table's partitions reach ahead of now; see
+   [Inspect database partitions](#inspect-database-partitions).
 
 Come back to the reference sections below when your environment needs them.
 
@@ -839,10 +840,14 @@ has the partition arithmetic for long retention windows.
 | `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Refreshes target trends for the 3- and 7-day windows |
 | `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | `20 0 * * *` | Refreshes target trends for the 15- and 30-day windows |
 
-Watch their most recent Jobs. Default partitions must stay empty: rows
-accumulating in a `*_default` table mean a partition is missing or maintenance
-is failing. [Inspect database partitions](#inspect-database-partitions) has
-the queries and the commands to run maintenance by hand.
+Watch their most recent Jobs. The partitioned tables have no default
+partition: the schema bootstrap Job (`dbadmin migrate`) and the maintenance
+Jobs drop every `*_default` table, rows included, and a row whose time falls
+outside every partition fails its own insert. Each table's partitions reach
+about `premake` intervals ahead of now, and that reach shrinks for as long as
+maintenance keeps failing.
+[Inspect database partitions](#inspect-database-partitions) has the queries
+and the commands to run maintenance by hand.
 
 ## Routing
 
@@ -2301,6 +2306,38 @@ Every rendered budget sets `unhealthyPodEvictionPolicy: AlwaysAllow`, so a
 node drain can evict an unready Pod even when the healthy Pod budget is
 exhausted. Healthy Pods still follow `maxUnavailable`.
 
+### API gRPC response size
+
+`api.grpc.maxSendMessageBytes` sets the API server's maximum serialized gRPC
+response size in bytes. It defaults to `20971520` (20 MiB) and renders
+`GRPC_MAX_SEND_MESSAGE_BYTES` in the API container. For example, to allow
+responses up to 32 MiB:
+
+```yaml
+api:
+  grpc:
+    maxSendMessageBytes: 33554432
+```
+
+This requires an API image that implements `GRPC_MAX_SEND_MESSAGE_BYTES`.
+Older API images with a hardcoded 10 MiB limit ignore this setting. Deploy
+the API image containing this setting and the bounded Build History list
+responses together with the updated chart and dashboard image. The dashboard
+labels truncated lists as previews and retains the original pattern count.
+Changing only chart values on older API images does not remove their hardcoded
+10 MiB send limit.
+
+An API error such as `RESOURCE_EXHAUSTED: trying to send message larger than
+max (... vs. 20971520)` comes from this application limit, including when
+traffic uses kgateway. Route timeouts and request-body limits do not change
+it. The chart's auth proxy independently caps messages at 64 MiB
+(`67108864` bytes); keep this value at or below that limit for requests
+through the proxy, and ensure any external gRPC client accepts the intended
+response size. Larger limits increase memory needed for concurrent responses.
+
+An explicit `api.env.GRPC_MAX_SEND_MESSAGE_BYTES` takes precedence over
+`api.grpc.maxSendMessageBytes`.
+
 ### Additional environment variables
 
 Use the workload `env` maps for application flags that are not modeled as
@@ -2668,8 +2705,8 @@ WHERE parent_table = 'public.progresses';
 ```
 
 Progress rows are the highest-volume rows Hermetiq writes. Before increasing
-database retention, check database size, I/O, WAL, autovacuum, partition
-maintenance, and the default partitions.
+database retention, check database size, I/O, WAL, autovacuum, and partition
+maintenance.
 
 Three optional `subscriber.env` variables tune chunk sizing. Their defaults
 suit typical CI volumes and rarely need changing:
@@ -3265,8 +3302,27 @@ FROM public.part_config
 ORDER BY parent_table;
 ```
 
-Default partitions should remain empty. If a `*_default` table grows, inspect
-the maintenance CronJobs immediately:
+Check how far ahead each table's partitions reach. `covered_until` is the end
+of the newest partition:
+
+```sql
+SELECT c.parent_table, c.partition_interval, c.premake,
+       max(substring(pg_get_expr(p.relpartbound, p.oid)
+                     FROM 'TO \(''([^'']+)''\)')::timestamptz) AS covered_until
+FROM public.part_config c
+JOIN pg_inherits i ON i.inhparent = to_regclass(c.parent_table)
+JOIN pg_class p ON p.oid = i.inhrelid
+WHERE pg_get_expr(p.relpartbound, p.oid) <> 'DEFAULT'
+GROUP BY c.parent_table, c.partition_interval, c.premake
+ORDER BY covered_until;
+```
+
+`covered_until` should be about `premake` times `partition_interval` after
+now. The tables have no default partition, so a row later than
+`covered_until` fails its insert. The BEP Ingest Performance dashboard's DB
+Partition Future Coverage panel plots the same measure for every partitioned
+table. If `covered_until` is close to now, or a maintenance Job failed,
+inspect the maintenance CronJobs immediately:
 
 ```bash
 kubectl -n hermetiq get cronjob,job | grep -E 'partition|target-trends'
@@ -3283,6 +3339,10 @@ kubectl -n hermetiq create job \
   "progresses-partition-maintenance-$(date +%s)" \
   --from=cronjob/progresses-partition-maintenance
 ```
+
+A `*_default` table that is still present after a maintenance run could not
+be dropped within its lock timeout. The Job log shows the sessions that held
+the lock, and the next run retries the drop.
 
 ### Inspect NATS and the dead-letter queue
 
@@ -3466,10 +3526,11 @@ README describes, by symptom.
 | `helm upgrade --wait` never returns | Pods are unready, often for the license reason above | [Status and expiry](#status-and-expiry) |
 | A BES upload fails at the end of an otherwise successful build | A route timeout shorter than the publisher's drain | [Route timeouts](#route-timeouts) |
 | `413 request_payload_too_large` through Envoy Gateway | Buffer limit or HTTP/2 windows too small for the upload | [Client connection tuning](#client-connection-tuning-for-high-rtt-clients) |
+| Build History fails with `RESOURCE_EXHAUSTED: trying to send message larger than max` | The API response exceeds the application send limit | [API gRPC response size](#api-grpc-response-size) |
 | MCP clients are refused, for example with Auth0's `Service not found` | The IdP's resource identifier does not match `https://mcp.<domainBase>/mcp` exactly | [MCP authentication](#mcp-authentication) |
 | Signing out of the dashboard signs the user straight back in | `backendLogoutUrl` is not set | [Dashboard sign-in](#dashboard-sign-in) |
 | Dashboard API calls return HTTP 505 while `/auth/me` succeeds | Envoy translated gRPC-web before the dashboard's HTTP/1.1 BFF | [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding); verify the patch-policy extension, listener names, and `Programmed` status |
-| Rows accumulate in `*_default` tables | A partition is missing or maintenance is failing | [Inspect database partitions](#inspect-database-partitions) |
+| Subscriber logs show `no partition of relation "..." found for row` | No partition covers the row's time, usually because partition maintenance is failing and the premade partitions ran out | [Inspect database partitions](#inspect-database-partitions) |
 | Cache views are empty | Shard counts differ, Action Cache Hit Tracker is off, or `app.cacheEventsEnabled` is `false` | [Cache-event analytics](#cache-event-analytics) |
 | A completed build's logs are empty | The build is older than its project's log retention | [Progress log storage](#progress-log-storage) |
 | The RBE Infrastructure page is missing or has no fleet data | No access policy for the project, `rbac.rules.rbeFleet` is off, or metrics are not namespace-scoped | [RBE Infrastructure](#rbe-infrastructure) |

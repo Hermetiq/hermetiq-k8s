@@ -4,6 +4,37 @@ templates:
 values:
   - ../ci-values/ci.yaml
 tests:
+  - it: sets the default 20 MiB API response limit
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "GRPC_MAX_SEND_MESSAGE_BYTES")].value
+          value: "20971520"
+
+  - it: renders a configurable API response limit with kgateway compatible routing
+    set:
+      routing.provider: gateway
+      gateway.cors.enabled: false
+      gateway.timeouts.enabled: false
+      gateway.healthChecks.enabled: false
+      gateway.clientTrafficPolicy.enabled: false
+      gateway.dashboardGrpcWeb.enabled: false
+      api.grpc.maxSendMessageBytes: 33554432
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "GRPC_MAX_SEND_MESSAGE_BYTES")].value
+          value: "33554432"
+
+  - it: preserves an explicit API environment response limit override
+    set:
+      api.grpc.maxSendMessageBytes: 33554432
+      api.env.GRPC_MAX_SEND_MESSAGE_BYTES: "16777216"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "GRPC_MAX_SEND_MESSAGE_BYTES")]
+          value:
+            name: GRPC_MAX_SEND_MESSAGE_BYTES
+            value: "16777216"
+
   - it: renders the api Deployment with the configured bep-nats apiTag
     set:
       images.bepNats.apiTag: test-api-tag

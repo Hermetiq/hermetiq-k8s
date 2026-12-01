@@ -43,6 +43,15 @@ expect_schema_failure 'assistant.streamTimeoutSeconds=0' \
   "streamTimeoutSeconds: Must be greater than or equal to 1|streamTimeoutSeconds': minimum: got 0, want 1"
 expect_schema_failure 'subscriber.dropUnknownInvocations="true"' \
   "dropUnknownInvocations.*(boolean|type)"
+expect_schema_success --set-json 'api.grpc.maxSendMessageBytes=33554432'
+expect_schema_failure 'api.grpc.maxSendMessageBytes=0' \
+  "maxSendMessageBytes.*(greater than or equal|minimum)"
+expect_schema_failure 'api.grpc.maxSendMessageBytes=-1' \
+  "maxSendMessageBytes.*(greater than or equal|minimum)"
+expect_schema_failure 'api.grpc.maxSendMessageBytes=2147483648' \
+  "maxSendMessageBytes.*(less than or equal|maximum)"
+expect_schema_failure 'api.grpc.maxSendMessageBytes="32Mi"' \
+  "maxSendMessageBytes.*(integer|type)"
 expect_schema_failure 'gateway.timeouts.apiWeb.requestTimeout="five-minutes"' \
   "apiWeb\.requestTimeout: Does not match pattern|apiWeb/requestTimeout': .* does not match pattern"
 expect_schema_failure 'gateway.timeouts.mcp.maxStreamDuration="forever"' \

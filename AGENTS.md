@@ -104,7 +104,7 @@ Verify every data path and service boundary against the 10 invariants establishe
 4. **Log Chunk Offloading**: `bep-nats-sub` uploads progress log chunks directly to GCS (with DB progress fallback); PostgreSQL stores metadata only and never writes directly to GCS.
 5. **OIDC Isolation**: OIDC Provider connects exclusively to Edge Gateway and application pods for auth/SSO; it has no link to telemetry pipelines or metrics scrapers.
 6. **1:1 Partition Mapping**: NATS JetStream partitions `Stream 0..N-1` map 1:1 to dedicated subscriber deployments `bep-nats-sub-0..N-1` (`replica: 1 each`).
-7. **Default Partition**: PostgreSQL conveyor partition timeline explicitly displays the `<parent>_default` catch-all partition with an alert indicator if rows > 0.
+7. **No Default Partition**: PostgreSQL conveyor partition timeline ends with a `NO DEFAULT PARTITION` box stating that dbadmin (`migrate` and `run-maintenance`) drops any `*_default` partition and that a row outside every partition fails its INSERT. No label describes a default or catch-all bucket.
 8. **Buildbarn Frontend RPCs**: `bb-frontend` routes Execute RPCs to `bb-scheduler:8982` and CAS/AC to `bb-storage:8981`; `bb-browser` reads directly from storage (:8981).
 9. **Buildbarn Storage RPC Traffic**: Worker storage connections (`:8981 CAS · AC · FSAC`) use blue data conduits, distinct from magenta event streams.
 10. **KEDA PromQL Backlog**: KEDA queries VictoriaMetrics via PromQL for queue backlog (`tasks_scheduled_total`); no connection to worker local disks, PVCs, or NVMe chassis.
