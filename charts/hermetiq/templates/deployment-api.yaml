@@ -170,6 +170,10 @@ spec:
 {{- with .Values.api.env }}
 {{- include "hermetiq-core.extraEnv" (dict "root" $ "env" .) | trim | nindent 12 }}
 {{- end }}
+            {{- if not (hasKey .Values.api.env "GRPC_MAX_SEND_MESSAGE_BYTES") }}
+            - name: GRPC_MAX_SEND_MESSAGE_BYTES
+              value: {{ .Values.api.grpc.maxSendMessageBytes | int | quote }}
+            {{- end }}
 {{- with include "hermetiq-core.s3StorageEnv" (dict "root" $ "env" .Values.api.env) | trim }}
 {{- . | nindent 12 }}
 {{- end }}
