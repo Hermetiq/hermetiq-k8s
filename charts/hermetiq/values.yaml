@@ -1057,6 +1057,13 @@ api:
   replicas: 4
   # Additional environment variables for the API deployment.
   env: {}
+  grpc:
+    # Maximum serialized response size in bytes (20 MiB by default).
+    # Requires an API image supporting GRPC_MAX_SEND_MESSAGE_BYTES. Older API
+    # images with a hardcoded 10 MiB limit ignore this setting.
+    # The auth proxy relays at most 64 MiB per message.
+    # api.env.GRPC_MAX_SEND_MESSAGE_BYTES takes precedence when set.
+    maxSendMessageBytes: 20971520
   # Set to true/false to override serviceAccount.automountServiceAccountToken
   # for the API pod. null preserves the ServiceAccount default.
   automountServiceAccountToken: null

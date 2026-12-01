@@ -2267,6 +2267,38 @@ Every rendered budget sets `unhealthyPodEvictionPolicy: AlwaysAllow`, so a
 node drain can evict an unready Pod even when the healthy Pod budget is
 exhausted. Healthy Pods still follow `maxUnavailable`.
 
+### API gRPC response size
+
+`api.grpc.maxSendMessageBytes` sets the API server's maximum serialized gRPC
+response size in bytes. It defaults to `20971520` (20 MiB) and renders
+`GRPC_MAX_SEND_MESSAGE_BYTES` in the API container. For example, to allow
+responses up to 32 MiB:
+
+```yaml
+api:
+  grpc:
+    maxSendMessageBytes: 33554432
+```
+
+This requires an API image that implements `GRPC_MAX_SEND_MESSAGE_BYTES`.
+Older API images with a hardcoded 10 MiB limit ignore this setting. Deploy
+the API image containing this setting and the bounded Build History list
+responses together with the updated chart and dashboard image. The dashboard
+labels truncated lists as previews and retains the original pattern count.
+Changing only chart values on older API images does not remove their hardcoded
+10 MiB send limit.
+
+An API error such as `RESOURCE_EXHAUSTED: trying to send message larger than
+max (... vs. 20971520)` comes from this application limit, including when
+traffic uses kgateway. Route timeouts and request-body limits do not change
+it. The chart's auth proxy independently caps messages at 64 MiB
+(`67108864` bytes); keep this value at or below that limit for requests
+through the proxy, and ensure any external gRPC client accepts the intended
+response size. Larger limits increase memory needed for concurrent responses.
+
+An explicit `api.env.GRPC_MAX_SEND_MESSAGE_BYTES` takes precedence over
+`api.grpc.maxSendMessageBytes`.
+
 ### Additional environment variables
 
 Use the workload `env` maps for application flags that are not modeled as
@@ -3401,6 +3433,7 @@ README describes, by symptom.
 | `helm upgrade --wait` never returns | Pods are unready, often for the license reason above | [Status and expiry](#status-and-expiry) |
 | A BES upload fails at the end of an otherwise successful build | A route timeout shorter than the publisher's drain | [Route timeouts](#route-timeouts) |
 | `413 request_payload_too_large` through Envoy Gateway | Buffer limit or HTTP/2 windows too small for the upload | [Client connection tuning](#client-connection-tuning-for-high-rtt-clients) |
+| Build History fails with `RESOURCE_EXHAUSTED: trying to send message larger than max` | The API response exceeds the application send limit | [API gRPC response size](#api-grpc-response-size) |
 | MCP clients are refused, for example with Auth0's `Service not found` | The IdP's resource identifier does not match `https://mcp.<domainBase>/mcp` exactly | [MCP authentication](#mcp-authentication) |
 | Signing out of the dashboard signs the user straight back in | `backendLogoutUrl` is not set | [Dashboard sign-in](#dashboard-sign-in) |
 | Dashboard API calls return HTTP 505 while `/auth/me` succeeds | Envoy translated gRPC-web before the dashboard's HTTP/1.1 BFF | [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding); verify the patch-policy extension, listener names, and `Programmed` status |
