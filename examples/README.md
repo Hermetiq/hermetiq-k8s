@@ -9,6 +9,7 @@ container-dependent workflows.
 
 - [Chromium (Siso)](#chromium-siso)
 - [Testcontainers](#testcontainers)
+- [rules_itest](#rules_itest)
 - [Sysbox Runner Image](#sysbox-runner-image)
 - [Drake Runner Image](#drake-runner-image)
 - [abseil-cpp](#abseil-cpp)
@@ -45,6 +46,24 @@ Start here when validating that Docker-capable Buildbarn workers are wired
 end-to-end:
 
 - [testcontainers/README.md](testcontainers/README.md)
+
+## rules_itest
+
+`rules_itest/` runs integration tests with
+[rules_itest](https://github.com/hermeticbuild/rules_itest) through Buildbarn
+remote execution on FUSE-backed `RbeWorker` pools, with no Docker daemon. Each
+test starts its own Redis, PostgreSQL and first-party Go service as child
+processes of one remote test action, and its result is cacheable.
+
+It includes:
+
+- Redis built from source with a hermetic LLVM toolchain.
+- A throwaway PostgreSQL cluster with a schema task, and a Go HTTP service
+  that depends on both stores.
+- What the FUSE virtual build directory changes for services that keep state
+  in `TEST_TMPDIR`, and how the tests behave under concurrency and timeouts.
+
+- [rules_itest/README.md](rules_itest/README.md)
 
 ## Sysbox Runner Image
 
