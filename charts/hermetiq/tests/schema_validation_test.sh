@@ -123,13 +123,13 @@ expect_schema_failure 'authorization.serviceAccounts=[{"issuer":"https://issuer.
   "projectRoles.*(minItems|at least 1|minimum)"
 expect_schema_failure 'api.jwt.profiles=[{"name":"p","issuer":"https://issuer.example","audiences":[""],"jwksUrl":"https://issuer.example/jwks","credentialUse":"browser","principalKind":"human"}]' \
   "audiences.*(minLength|length|minimum)"
-expect_schema_success --set-json 'projectSettings={"configMap":{"name":"hermetiq-project-settings","key":"project-settings.json","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"existingSecret":"hermetiq-project-settings","dryRun":true}'
-expect_schema_failure 'projectSettings.configMap.sha256="ABC"' \
+expect_schema_success --set-json 'bootstrap.projectSettings={"configMap":{"name":"hermetiq-project-settings","key":"project-settings.json","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"existingSecret":"hermetiq-project-settings","dryRun":true}'
+expect_schema_failure 'bootstrap.projectSettings.configMap.sha256="ABC"' \
   "sha256.*(Does not match pattern|does not match pattern)"
-expect_schema_failure 'projectSettings.configMap.key="nested/settings.json"' \
+expect_schema_failure 'bootstrap.projectSettings.configMap.key="nested/settings.json"' \
   "key.*(Does not match pattern|does not match pattern)"
-expect_schema_failure 'projectSettings.dryRun="true"' \
+expect_schema_failure 'bootstrap.projectSettings.dryRun="true"' \
   "dryRun.*(boolean|type)"
-expect_schema_failure 'projectSettings.rolloutChecksum="1"' \
+expect_schema_failure 'bootstrap.projectSettings.rolloutChecksum="1"' \
   "rolloutChecksum.*(not allowed|additionalProperties)|additional properties.*rolloutChecksum"
 echo 'Assistant, RBE, publisher, authorization, OAuth admission, artifact storage, and declared project settings values schema checks passed'

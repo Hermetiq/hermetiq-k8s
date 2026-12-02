@@ -500,35 +500,35 @@
         },
         "hook": {
           "type": "object"
-        }
-      }
-    },
-    "projectSettings": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "configMap": {
+        },
+        "projectSettings": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "name": {
+            "configMap": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string",
+                  "pattern": "^[-._a-zA-Z0-9]+$"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^([0-9a-f]{64})?$"
+                }
+              }
+            },
+            "existingSecret": {
               "type": "string"
             },
-            "key": {
-              "type": "string",
-              "pattern": "^[-._a-zA-Z0-9]+$"
-            },
-            "sha256": {
-              "type": "string",
-              "pattern": "^([0-9a-f]{64})?$"
+            "dryRun": {
+              "type": "boolean"
             }
           }
-        },
-        "existingSecret": {
-          "type": "string"
-        },
-        "dryRun": {
-          "type": "boolean"
         }
       }
     },
@@ -1028,7 +1028,10 @@
           "description": "Additional scalar environment variables for the publisher core. ENFORCE_PUB_AUTHZ defaults to true and may be overridden with false without disabling API/browser authorization. With app.grpcAuthUserProvider=jwks and publisher.jwks.enabled=false, validation requires exactly one GRPC_AUTH_JWKS source plus GRPC_AUTH_ISSUER and GRPC_AUTH_AUDIENCE here.",
           "properties": {
             "ENFORCE_PUB_AUTHZ": {
-              "type": ["boolean", "string"],
+              "type": [
+                "boolean",
+                "string"
+              ],
               "description": "Publisher project-role and credential-scope enforcement. Defaults to true; strings may use Helm templates but must resolve to true or false."
             }
           }

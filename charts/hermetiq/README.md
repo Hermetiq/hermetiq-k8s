@@ -829,13 +829,33 @@ Requirements:
 
 | Value | Default | Purpose |
 |---|---|---|
-| `projectSettings.configMap.name` | `""` | ConfigMap holding the file. Empty leaves the feature off. |
-| `projectSettings.configMap.key` | `project-settings.json` | Key of the file in the ConfigMap |
-| `projectSettings.configMap.sha256` | `""` | Required with `name`: the file's sha256 (`sha256sum project-settings.json`). The Job refuses any other content, so update the ConfigMap and this value together. |
-| `projectSettings.existingSecret` | `""` | Secret holding the credentials the file references. Mounted only into the bootstrap Job. |
-| `projectSettings.dryRun` | `false` | Log what the file would change and apply nothing: no settings and no locks |
+| `bootstrap.projectSettings.configMap.name` | `""` | ConfigMap holding the file. Empty leaves the feature off. |
+| `bootstrap.projectSettings.configMap.key` | `project-settings.json` | Key of the file in the ConfigMap |
+| `bootstrap.projectSettings.configMap.sha256` | `""` | Required with `name`: the file's sha256 (`sha256sum project-settings.json`). The Job refuses any other content, so update the ConfigMap and this value together. |
+| `bootstrap.projectSettings.existingSecret` | `""` | Secret holding the credentials the file references. Mounted only into the bootstrap Job. |
+| `bootstrap.projectSettings.dryRun` | `false` | Log what the file would change and apply nothing: no settings and no locks |
 
 #### The settings file
+
+For a **new install**, copy and customize
+[`custom-values/project-settings.json`](../../custom-values/project-settings.json).
+It declares project `0` and the `hermetiq` namespace, matching the installation
+guide's namespace and the chart's default project. Replace the `example.com`
+URLs and adjust both namespace references if Buildbarn runs elsewhere; also
+set `bootstrap.projectNamespace` to that namespace. The starter contains no
+credentials, CAS/ByteStream clients or artifact storage. Add those settings
+for your installation before applying the file, or leave them at their
+defaults. Create the ConfigMap from your customized file and use its sha256
+in `bootstrap.projectSettings.configMap.sha256`.
+
+For an **existing install**, follow
+[Adopting on an existing install](#adopting-on-an-existing-install) to export
+the saved settings first. Applying the starter would reset omitted fields.
+
+The following example adds a CAS client with TLS and Secret references, plus
+an artifact bucket. It uses a separate `buildbarn` namespace, so it also needs
+`bootstrap.projectNamespace: buildbarn`. Replace the example addresses,
+certificate, bucket and Secret key with your installation's values:
 
 ```json
 {
@@ -877,7 +897,7 @@ Requirements:
   such as a build ID mode in lower case, is rejected with the expected form.
 - **Credentials are never in the file.** A client's `clientKeyPair.privateKey`,
   `oauth2ClientCredentials.clientSecret`, and headers that carry credentials
-  take `{"secretKey": "<key>"}`, a key of `projectSettings.existingSecret`.
+  take `{"secretKey": "<key>"}`, a key of `bootstrap.projectSettings.existingSecret`.
   Store header values and client secrets without a trailing newline, for
   example with `kubectl create secret --from-literal`.
 
@@ -974,10 +994,12 @@ rm project-settings-secret.yaml
 the file's sha256. The Secret manifest holds live credentials, so delete it once
 applied.
 
-Then set `projectSettings.configMap.name`, `projectSettings.configMap.sha256`,
-`projectSettings.existingSecret` and `projectSettings.dryRun: true`, and run
-`helm upgrade`. The bootstrap Job's log must report `0 change(s)`. Set
-`dryRun: false` and upgrade again to apply and lock.
+Then set `bootstrap.projectSettings.configMap.name`,
+`bootstrap.projectSettings.configMap.sha256`,
+`bootstrap.projectSettings.existingSecret` and
+`bootstrap.projectSettings.dryRun: true`, and run `helm upgrade`. The bootstrap
+Job's log must report `0 change(s)`. Set
+`bootstrap.projectSettings.dryRun: false` and upgrade again to apply and lock.
 
 To check a file before you commit it, run
 `dbadmin apply-project-settings --file project-settings.json --check` (add
@@ -986,15 +1008,15 @@ To check a file before you commit it, run
 #### Operating
 
 - **Change a setting:** edit the file, update the ConfigMap and
-  `projectSettings.configMap.sha256`, and run `helm upgrade`. Running Pods pick
-  up the change within about 15 seconds; nothing restarts.
+  `bootstrap.projectSettings.configMap.sha256`, and run `helm upgrade`. Running
+  Pods pick up the change within about 15 seconds; nothing restarts.
 - **Rotate a credential:** update the Secret and run `helm upgrade`.
 - **Roll back:** settings roll forward only. `helm rollback` runs no
   pre-upgrade hook, so the database keeps the last applied file. To revert a
   setting, upgrade with the previous file.
 - **Unlock:** remove the project or namespace from the file, or apply `{}`, and
   upgrade. It keeps its last values and becomes editable. Removing
-  `projectSettings.configMap.name` alone does not unlock anything.
+  `bootstrap.projectSettings.configMap.name` alone does not unlock anything.
 - **Rebuild:** after the database is recreated, run `helm upgrade`. The Job
   recreates the schema and the bootstrap project, then reapplies the file.
 - **Failure:** an invalid file, a sha256 mismatch or a missing Secret key fails
