@@ -1168,3 +1168,17 @@ spec:
 {{- define "hermetiq-core.rbeAccessPolicyChecksum" -}}
 {{- dict "name" (include "hermetiq-core.rbeAccessPolicyName" .) "key" .Values.rbe.accessPolicy.configMapKey "projects" .Values.rbe.accessPolicy.projects "externalChecksum" .Values.rbe.accessPolicy.rolloutChecksum | toJson | sha256sum -}}
 {{- end -}}
+
+{{/* Share the exact API SCIM configuration with the post-rollout reconciler. */}}
+{{- define "hermetiq-core.scimConfigJSON" -}}
+{{- dict "issuer" .Values.api.scim.issuer "userIdPrefix" .Values.api.scim.userIdPrefix "bearerTokenFile" "/config/scim/token" "groups" .Values.api.scim.groups | mustToJson -}}
+{{- end -}}
+
+{{- define "hermetiq-core.administratorRosterName" -}}
+{{- printf "%s-admin-roster" .Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "hermetiq-core.administratorRosterConfigJSON" -}}
+{{- $roster := .Values.bootstrap.administratorRoster -}}
+{{- dict "apiBaseUrl" (printf "http://%s.%s.svc/api/v1/scim/v2" (include "hermetiq-core.apiName" .) (include "hermetiq-core.namespace" .)) "namespace" (include "hermetiq-core.namespace" .) "deployment" (include "hermetiq-core.apiName" .) "issuer" .Values.api.scim.issuer "userIdPrefix" .Values.api.scim.userIdPrefix "groupId" $roster.groupId "subjects" $roster.subjects "expectedScimConfig" (include "hermetiq-core.scimConfigJSON" . | fromJson) "expectedAuthorizationPolicy" (include "hermetiq-core.projectAuthorizationJSON" . | fromJson) "timeoutSeconds" $roster.timeoutSeconds | mustToJson -}}
+{{- end -}}

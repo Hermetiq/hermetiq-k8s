@@ -132,4 +132,20 @@ expect_schema_failure 'projectSettings.dryRun="true"' \
   "dryRun.*(boolean|type)"
 expect_schema_failure 'projectSettings.rolloutChecksum="1"' \
   "rolloutChecksum.*(not allowed|additionalProperties)|additional properties.*rolloutChecksum"
-echo 'Assistant, RBE, publisher, authorization, OAuth admission, artifact storage, and declared project settings values schema checks passed'
+expect_schema_failure 'bootstrap.administratorRoster.enabled="true"' \
+  "enabled.*(boolean|type)"
+expect_schema_failure 'bootstrap.administratorRoster.subjects=[123]' \
+  "subjects.*(string|type)"
+expect_schema_failure 'bootstrap.administratorRoster.subjects=[""]' \
+  "subjects.*(length|minLength|pattern)"
+expect_schema_failure 'bootstrap.administratorRoster.subjects=["same-subject","same-subject"]' \
+  "subjects.*(unique|duplicat|are equal)|items.*(unique|duplicat)"
+expect_schema_failure 'bootstrap.administratorRoster.timeoutSeconds=0' \
+  "timeoutSeconds.*(greater than or equal|minimum)"
+expect_schema_failure 'bootstrap.administratorRoster.groupId=""' \
+  "groupId.*(length|minLength|pattern)"
+expect_schema_failure 'bootstrap.administratorRoster.token="not-a-values-secret"' \
+  "token.*(not allowed|additionalProperties)|additional properties.*token"
+expect_schema_failure 'bootstrap.administratorRoster.image.pullPolicy="Sometimes"' \
+  "pullPolicy.*(one of|enum)"
+echo 'Assistant, RBE, publisher, authorization, OAuth admission, artifact storage, declared project settings, and administrator roster values schema checks passed'

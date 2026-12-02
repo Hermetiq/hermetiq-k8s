@@ -1,0 +1,366 @@
+suite: optional Helm-managed administrator roster
+release:
+  name: hmq
+  namespace: hermetiq
+templates:
+  - templates/configmap-admin-roster.yaml
+  - templates/job-admin-roster.yaml
+  - templates/admin-roster-rbac.yaml
+  - templates/deployment-api.yaml
+  - templates/deployment-publisher.yaml
+  - templates/networkpolicy.yaml
+  - templates/networkpolicy-admin-roster.yaml
+  - templates/validate.yaml
+values:
+  - ../ci-values/ci.yaml
+set:
+  bootstrap.administratorRoster.enabled: true
+  bootstrap.administratorRoster.subjects: ["google-sub-1", "google-sub-2"]
+  api.scim:
+    enabled: true
+    issuer: https://accounts.google.com
+    userIdPrefix: "google:"
+    existingSecret: scim-provisioning
+    existingSecretKey: bearer
+    groups:
+      - {id: hermetiq-helm-admin, displayName: Helm administrators}
+  authorization.administratorGroups:
+    - {issuer: "https://accounts.google.com", group: hermetiq-helm-admin, source: scim}
+tests:
+  - it: creates no reconciler resources when the option is disabled
+    set:
+      bootstrap.administratorRoster.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/configmap-admin-roster.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/job-admin-roster.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/admin-roster-rbac.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/networkpolicy-admin-roster.yaml
+
+  - it: runs only after install upgrade and rollback using a dedicated service account
+    template: templates/job-admin-roster.yaml
+    asserts:
+      - isKind:
+          of: Job
+      - equal:
+          path: metadata.name
+          value: hmq-admin-roster
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,post-upgrade,post-rollback
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: hmq-admin-roster
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: true
+      - equal:
+          path: spec.backoffLimit
+          value: 0
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 270
+      - equal:
+          path: spec.template.spec.restartPolicy
+          value: Never
+
+  - it: mounts the existing provisioning credential read-only instead of putting it in arguments
+    template: templates/job-admin-roster.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: scim-credential
+            secret:
+              secretName: scim-provisioning
+              defaultMode: 292
+              items:
+                - {key: bearer, path: token}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: scim-credential
+            mountPath: /config/scim
+            readOnly: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop
+          value: [ALL]
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: '^python:3\.13-slim-bookworm@sha256:[0-9a-f]{64}$'
+
+  - it: grants only get on the API deployment in the same namespace
+    template: templates/admin-roster-rbac.yaml
+    documentSelector:
+      path: kind
+      value: Role
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: hermetiq
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [apps]
+              resources: [deployments]
+              resourceNames: [grpc-api]
+              verbs: [get]
+
+  - it: binds the role only to the dedicated reconciler service account
+    template: templates/admin-roster-rbac.yaml
+    documentSelector:
+      path: kind
+      value: RoleBinding
+    asserts:
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: hmq-admin-roster
+              namespace: hermetiq
+      - equal:
+          path: roleRef
+          value:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: hmq-admin-roster
+
+  - it: supplies exact desired subjects and API configuration for the rollout gate
+    template: templates/configmap-admin-roster.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: hmq-admin-roster
+      - matchRegex:
+          path: data["roster.json"]
+          pattern: '"apiBaseUrl":"http://grpc-api\.hermetiq\.svc[^\"]*/api/v1/scim/v2"'
+      - matchRegex:
+          path: data["roster.json"]
+          pattern: '"deployment":"grpc-api"'
+      - matchRegex:
+          path: data["roster.json"]
+          pattern: '"subjects":\["google-sub-1","google-sub-2"\]'
+      - matchRegex:
+          path: data["roster.json"]
+          pattern: '"userIdPrefix":"google:"'
+      - matchRegex:
+          path: data["roster.json"]
+          pattern: '"expectedScimConfig":\{'
+      - matchRegex:
+          path: data["roster.json"]
+          pattern: '"expectedAuthorizationPolicy":\{'
+      - matchRegex:
+          path: data["roster.json"]
+          pattern: '"timeoutSeconds":240'
+      - notMatchRegex:
+          path: data["roster.json"]
+          pattern: '"bearerToken":'
+
+  - it: accepts an empty roster so a later upgrade can revoke every managed grant
+    template: templates/configmap-admin-roster.yaml
+    set:
+      bootstrap.administratorRoster.subjects: []
+    asserts:
+      - matchRegex:
+          path: data["roster.json"]
+          pattern: '"subjects":\[\]'
+
+  - it: follows namespaceOverride for API discovery and RBAC
+    set:
+      namespaceOverride: customer-hermetiq
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: customer-hermetiq
+        template: templates/job-admin-roster.yaml
+      - matchRegex:
+          path: data["roster.json"]
+          pattern: '"apiBaseUrl":"http://grpc-api\.customer-hermetiq\.svc[^\"]*/api/v1/scim/v2"'
+        template: templates/configmap-admin-roster.yaml
+      - matchRegex:
+          path: data["roster.json"]
+          pattern: '"namespace":"customer-hermetiq"'
+        template: templates/configmap-admin-roster.yaml
+      - equal:
+          path: subjects[0].namespace
+          value: customer-hermetiq
+        template: templates/admin-roster-rbac.yaml
+        documentSelector:
+          path: kind
+          value: RoleBinding
+
+  - it: preserves the existing backend administrator group policy without adding a runtime user roster
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "PROJECT_AUTHORIZATION_CONFIG")].value
+          value: '{"administratorGroups":[{"group":"hermetiq-helm-admin","issuer":"https://accounts.google.com","source":"scim"}],"defaultAccess":"viewer","groupBindings":[],"instanceBindings":[],"mode":"enforced","serviceAccounts":[]}'
+        template: templates/deployment-api.yaml
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "PROJECT_AUTHORIZATION_CONFIG")].value
+          value: '{"administratorGroups":[{"group":"hermetiq-helm-admin","issuer":"https://accounts.google.com","source":"scim"}],"defaultAccess":"viewer","groupBindings":[],"instanceBindings":[],"mode":"enforced","serviceAccounts":[]}'
+        template: templates/deployment-publisher.yaml
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "SCIM_CONFIG")].value
+          value: '{"bearerTokenFile":"/config/scim/token","groups":[{"displayName":"Helm administrators","id":"hermetiq-helm-admin"}],"issuer":"https://accounts.google.com","userIdPrefix":"google:"}'
+        template: templates/deployment-api.yaml
+
+  - it: permits the hook through restricted REST ingress only
+    template: templates/networkpolicy-admin-roster.yaml
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.ingressFrom:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress-system}
+    asserts:
+      - equal:
+          path: spec
+          value:
+            podSelector:
+              matchLabels:
+                app: grpc-api
+            policyTypes: [Ingress]
+            ingress:
+              - from:
+                  - podSelector:
+                      matchLabels:
+                        app.kubernetes.io/instance: hmq
+                        app.kubernetes.io/component: admin-roster
+                ports:
+                  - {protocol: TCP, port: 8008}
+
+  - it: leaves ordinary API ingress unchanged when enabling the roster
+    template: templates/networkpolicy.yaml
+    documentSelector:
+      path: metadata.name
+      value: grpc-api
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.ingressFrom:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress-system}
+    asserts:
+      - equal:
+          path: spec.ingress[0].from
+          value:
+            - namespaceSelector:
+                matchLabels: {kubernetes.io/metadata.name: ingress-system}
+            - podSelector:
+                matchLabels: {app: web-ui}
+      - equal:
+          path: spec.ingress[1].from
+          value:
+            - namespaceSelector:
+                matchLabels: {kubernetes.io/metadata.name: ingress-system}
+            - podSelector:
+                matchLabels: {app: web-ui}
+
+  - it: creates no additional network policy when network policies are disabled
+    template: templates/networkpolicy-admin-roster.yaml
+    set:
+      networkPolicy.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: scopes job names and service accounts to the release name
+    release:
+      name: customer
+    asserts:
+      - equal:
+          path: metadata.name
+          value: customer-admin-roster
+        template: templates/job-admin-roster.yaml
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: customer-admin-roster
+        template: templates/job-admin-roster.yaml
+      - equal:
+          path: metadata.name
+          value: customer-admin-roster
+        template: templates/configmap-admin-roster.yaml
+      - equal:
+          path: roleRef.name
+          value: customer-admin-roster
+        template: templates/admin-roster-rbac.yaml
+        documentSelector:
+          path: kind
+          value: RoleBinding
+
+  - it: requires SCIM provisioning to be enabled
+    template: templates/validate.yaml
+    set:
+      api.scim.enabled: false
+      authorization.administratorGroups: []
+    asserts:
+      - failedTemplate:
+          errorPattern: administratorRoster.*api.scim.enabled
+
+  - it: requires the managed group to be configured in SCIM
+    template: templates/validate.yaml
+    set:
+      api.scim.groups: []
+      authorization.administratorGroups: []
+    asserts:
+      - failedTemplate:
+          errorPattern: administratorRoster.*api.scim.groups
+
+  - it: requires an existing provisioning credential Secret
+    template: templates/validate.yaml
+    set:
+      api.scim.existingSecret: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: api.scim requires existingSecret
+
+  - it: rejects a disabled API deployment
+    template: templates/validate.yaml
+    set:
+      api.replicas: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: administratorRoster.*api.replicas
+
+  - it: requires an installation administrator binding for the same group and issuer
+    template: templates/validate.yaml
+    set:
+      authorization.administratorGroups: []
+    asserts:
+      - failedTemplate:
+          errorPattern: administratorRoster.*administratorGroups
+
+  - it: rejects a binding for the same group from another issuer
+    template: templates/validate.yaml
+    set:
+      authorization.administratorGroups:
+        - {issuer: "https://other.example", group: hermetiq-helm-admin, source: scim}
+    asserts:
+      - failedTemplate:
+          errorPattern: administratorRoster.*administratorGroups
+
+  - it: rejects JWT authority as a substitute for the managed SCIM group
+    template: templates/validate.yaml
+    set:
+      authorization.administratorGroups:
+        - {issuer: "https://accounts.google.com", group: hermetiq-helm-admin, source: jwt}
+    asserts:
+      - failedTemplate:
+          errorPattern: administratorRoster.*administratorGroups

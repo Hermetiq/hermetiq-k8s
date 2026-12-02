@@ -369,3 +369,26 @@
 {{- end -}}
 {{- include "hermetiq-core.validateOauth2Admission" . -}}
 {{- include "hermetiq-core.validateAuthorizationImages" . -}}
+
+{{- with .Values.bootstrap.administratorRoster -}}
+  {{- if .enabled -}}
+    {{- if not $.Values.api.scim.enabled -}}
+      {{- fail "bootstrap.administratorRoster requires api.scim.enabled=true" -}}
+    {{- end -}}
+    {{- if not (hasKey $scimGroups .groupId) -}}
+      {{- fail "bootstrap.administratorRoster.groupId must be listed in api.scim.groups" -}}
+    {{- end -}}
+    {{- $bound := false -}}
+    {{- range (default list $.Values.authorization.administratorGroups) -}}
+      {{- if and (eq .issuer $.Values.api.scim.issuer) (eq .group $.Values.bootstrap.administratorRoster.groupId) (eq .source "scim") -}}
+        {{- $bound = true -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if not $bound -}}
+      {{- fail "bootstrap.administratorRoster requires authorization.administratorGroups to bind its groupId with source=scim and the api.scim.issuer" -}}
+    {{- end -}}
+    {{- if lt (int $.Values.api.replicas) 1 -}}
+      {{- fail "bootstrap.administratorRoster requires api.replicas greater than zero" -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}

@@ -28,6 +28,18 @@ bootstrap:
   # projectId: "0"
   # projectName: "build-analytics"
 
+  # Optional: manage one dedicated installation-admin group through Helm.
+  # Also configure api.scim and authorization.administratorGroups below.
+  # These are quoted stable JWT subjects, never email addresses. The hook
+  # replaces the group's membership on install/upgrade/rollback; subjects: []
+  # clears that group while enabled. Disabling alone leaves memberships intact.
+  # See "Optional Helm-managed administrator roster" in the chart README.
+  # administratorRoster:
+  #   enabled: true
+  #   groupId: hermetiq-helm-admin
+  #   subjects: ["109876543210987654321"]
+  #   timeoutSeconds: 240
+
 # Optional: keep Project Settings (cache client, build-log bucket, ...) in git.
 # The bootstrap Job applies this ConfigMap's file on every upgrade and the UI
 # shows those projects read-only. See "Declared project settings" in the chart
@@ -132,6 +144,11 @@ authorization:
     - issuer: https://issuer.example.com/
       group: hermetiq-admins
       source: jwt
+    # If enabling bootstrap.administratorRoster, add its dedicated SCIM grant.
+    # Preserve other administrator groups you still intend to trust.
+    # - issuer: https://issuer.example.com/
+    #   group: hermetiq-helm-admin
+    #   source: scim
   # Give build uploaders builder access to the actual project before installation.
   groupBindings:
     - projectId: "0"
@@ -140,6 +157,19 @@ authorization:
       roles: [builder]
 
 api:
+  # Required only when enabling the optional administrator roster above.
+  # The issuer and prefix must match the verified JWT identity mapping.
+  # Pre-create the token Secret; do not put the provisioning token in values.
+  # Keep this dedicated group out of external directory synchronization.
+  # scim:
+  #   enabled: true
+  #   issuer: https://issuer.example.com/
+  #   userIdPrefix: ""
+  #   existingSecret: hermetiq-scim
+  #   existingSecretKey: token
+  #   groups:
+  #     - id: hermetiq-helm-admin
+  #       displayName: Helm administrators
   # Example capacity for grpc-api; size requests and replica counts to load.
   replicas: 2
   resources:

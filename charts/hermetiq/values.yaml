@@ -72,6 +72,34 @@ bootstrap:
   # User-facing overview dashboard URL. Empty defaults to
   # https://<hosts.grafana or grafana.domainBase>/d/hermetiq-demo.
   namespaceDashboardUrl: ""
+
+  # Optional static installation-admin roster, reconciled through the existing
+  # SCIM API after install/upgrade/rollback. Configure api.scim and an explicit
+  # authorization.administratorGroups binding for groupId before enabling.
+  # This group must have a single writer. An empty subjects list removes every
+  # member of this group; disabling the Job alone does not revoke memberships.
+  administratorRoster:
+    enabled: false
+    groupId: hermetiq-helm-admin
+    # Stable JWT subjects (Google sub), not emails. Quote numeric subjects.
+    subjects: []
+    # Total API rollout + reconciliation deadline; Helm's timeout must allow it.
+    timeoutSeconds: 240
+    image:
+      repository: python
+      tag: 3.13-slim-bookworm
+      digest: "sha256:a5a7017efc5969e00ae2b91c8eb0631049a569652aa4ffc4501769049ae45c72"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 128Mi
+    nodeSelector: null
+    tolerations: null
+
   retentionDays: 30
   premake: 30
   partitionInterval: 6 hour

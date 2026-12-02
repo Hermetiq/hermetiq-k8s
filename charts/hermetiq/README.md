@@ -1709,7 +1709,7 @@ their chart defaults in the starter.
 ## Authentication and SSO
 
 **Values:** `oidc`, `api.jwt`, `publisher.jwks`, `publisher.trustedCalCidrs`,
-`authorization`, `api.scim`, `dashboard.oauth2Proxy`,
+`authorization`, `api.scim`, `bootstrap.administratorRoster`, `dashboard.oauth2Proxy`,
 `grafana.oauth2Proxy`. The starter sets the issuer and the OAuth client Secret;
 configure project grants and administrator groups for your installation.
 
@@ -1720,6 +1720,7 @@ These controls answer different questions:
 | `dashboard.oauth2Proxy.emailDomains` and `allowedGroups` | Who may sign in through the shared UI proxies. Passing this gate grants no Hermetiq or Grafana role. |
 | `api.jwt.groupsClaim`, `publisher.jwks.groupsClaim` | Which verified JWT claim contains group names. These fields name a claim; they do not grant a role. |
 | `authorization.administratorGroups` or the default verified admin group | Who administers the Hermetiq installation. See [Admin access](#admin-access). |
+| `bootstrap.administratorRoster` | Optionally maintains the members of one dedicated SCIM administrator group from Helm values. See [Administrator roster](#optional-helm-managed-administrator-roster). |
 | `authorization.defaultAccess`, project memberships, `groupBindings`, and `serviceAccounts` | Which projects a principal may access and whether they have Viewer, Builder, or project Admin permissions. |
 | Grafana's own organization roles | What a signed-in user may do in Grafana. Hermetiq project and installation roles do not assign Grafana roles. |
 
@@ -2101,8 +2102,10 @@ authorization:
 
 Create `hermetiq-scim` separately in the release namespace with a `token` key
 containing a random provisioning credential (32–4096 non-whitespace bytes).
-The chart mounts the Secret read-only into the API container; the token is never
-placed in values, policy JSON, environment variables, or publisher/subscriber pods.
+The chart mounts the Secret read-only into the API container and, when enabled,
+the [administrator roster Job](#optional-helm-managed-administrator-roster).
+The token is never placed in values, policy JSON, environment variables, or
+publisher/subscriber pods.
 Point the IdP at `https://<API host>/api/v1/scim/v2`, using that bearer token.
 The SCIM `userName` must equal the issuer's stable JWT subject (or configured stable
 ID claim), never an email alias; `userIdPrefix` must match the JWT trust profile.
@@ -2203,6 +2206,105 @@ single-issuer configuration).
 `app.adminEmails` has no effect on installation administration; grant it
 through a trusted group as above. Direct project Admin memberships grant
 administration of those projects, not installation-wide administration.
+
+### Optional Helm-managed administrator roster
+
+`bootstrap.administratorRoster` is disabled by default. Enable it when you want
+to keep a small, explicit list of installation administrators in Helm values,
+without adding group claims to their login tokens. It uses the existing SCIM
+API to manage one dedicated group; ordinary JWT verification and the
+issuer-qualified administrator policy still decide access.
+
+Use stable JWT subjects, quoted as strings even when they contain only digits.
+Do not use email addresses or prepend the internal user ID prefix. Set the
+SCIM issuer and `userIdPrefix` to the same values used by that issuer's verified
+JWT identity mapping. The group must appear in `api.scim.groups` and in an
+explicit `authorization.administratorGroups` entry with `source: scim`:
+
+```yaml
+bootstrap:
+  administratorRoster:
+    enabled: true
+    groupId: hermetiq-helm-admin
+    subjects:
+      - "109876543210987654321"
+      - "101234567890123456789"
+    timeoutSeconds: 240
+
+api:
+  scim:
+    enabled: true
+    issuer: https://idp.example.com/
+    userIdPrefix: "" # Match the verified JWT identity mapping.
+    existingSecret: hermetiq-scim
+    existingSecretKey: token
+    groups:
+      - id: hermetiq-helm-admin
+        displayName: Helm administrators
+
+authorization:
+  administratorGroups:
+    - issuer: https://idp.example.com/
+      group: hermetiq-helm-admin
+      source: scim
+```
+
+Merge these blocks into your full values file, preserving existing SCIM groups
+and any other explicit administrator groups. An explicit administrator group
+list replaces the chart's default JWT administrator-group trust; include that
+JWT grant too if you intend to retain it. Pre-create the provisioning Secret as
+described in [Optional SCIM provisioning](#optional-scim-provisioning). The
+roster Job mounts that same Secret; its token does not belong in Helm values.
+
+| Value under `bootstrap.administratorRoster` | Default | Purpose |
+|---|---|---|
+| `enabled` | `false` | Reconcile the dedicated administrator group during Helm install, upgrade and rollback |
+| `groupId` | `hermetiq-helm-admin` | Dedicated, allowlisted SCIM group trusted by the administrator policy |
+| `subjects` | `[]` | Exact desired member list, using quoted stable JWT subjects; an empty list removes all members from this group |
+| `timeoutSeconds` | `240` | Total deadline for waiting for the API rollout and reconciling the roster |
+| `image.repository`, `image.tag` | `python`, `3.13-slim-bookworm` | Python runtime for the hook; use the chart-pinned digest or mirror it to your registry |
+| `image.digest` | chart-pinned sha256 | Immutable runtime image; a nonempty digest takes precedence over the tag |
+| `image.pullPolicy` | `IfNotPresent` | Image pull policy |
+| `resources` | 50m CPU / 64Mi memory requested; 250m CPU / 128Mi limited | Hook container resources |
+| `nodeSelector`, `tolerations` | `null` | Optional scheduling overrides; otherwise inherit the chart's scheduling settings |
+
+The chart runs `<release>-admin-roster` as a `post-install`, `post-upgrade`
+and `post-rollback` hook. It waits for the complete API Deployment rollout,
+including the expected SCIM and authorization configuration, ensures the
+desired users exist through SCIM, then replaces the dedicated group's
+membership with the exact roster. Its Kubernetes permissions allow only
+`get` on that named Deployment, with no Secret-read permission. The token is
+provided by the mounted Secret.
+
+SCIM requests go to `http://grpc-api.<namespace>.svc/api/v1/scim/v2`.
+There is no external endpoint override.
+With `networkPolicy.enabled`, the chart permits the same release's roster Pod
+to reach API port 8008. Custom egress policies must also permit DNS, the
+Kubernetes API and that internal API Service. Set Helm's timeout to cover
+rollout and roster work; `timeoutSeconds` bounds both within the hook, and
+does not extend Helm's timeout. The Job's hard deadline adds 30 seconds to
+that limit.
+
+The Job leaves existing user records unchanged. An inactive desired user fails
+the run instead of being reactivated. A subject absent from SCIM is created;
+under the existing SCIM API, this can reprovision a previously deleted user
+with the same issuer and subject. Removing someone from the roster only
+removes this group's membership: it does not delete or suspend the user, or
+revoke access granted by another administrator group.
+
+Use the dedicated group only for this roster. An external directory sync or
+another writer would compete with Helm's exact membership replacement. There
+is no scheduled sync: changes take effect when the Helm hook runs. To retire
+the feature, apply `subjects: []` while it is still enabled, then disable it
+on a later upgrade. Disabling it alone leaves stored memberships intact.
+
+A rollback reconciles the target revision's roster only when that revision
+has the feature enabled. Rolling back to an older or disabled revision does
+not undo already stored group membership. The completed hook Job remains
+available until the next hook run. For release `hmq` in namespace `hermetiq`,
+inspect its result with `kubectl -n hermetiq logs job/hmq-admin-roster`.
+For a Google Workspace deployment,
+see [Assessing a Google Workspace administrator roster](../../docs/google-workspace-admin-roster.md).
 
 ### Dashboard sign-in
 
