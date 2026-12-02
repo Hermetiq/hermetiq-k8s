@@ -825,9 +825,9 @@ them.
 
 Requirements only when enabling this option:
 
-- Images that include this feature for the bootstrap Job, the API, publisher
-  and subscribers, and the dashboard. <!-- TODO(release): name the minimum
-  Hermetiq version once the cloud-native change ships. -->
+- The chart's default application images for the bootstrap Job, the API,
+  publisher and subscribers, and the dashboard. If you pin images, use the same
+  release for all of them.
 - `bootstrap.hook.enabled: true`, the default. Only the pre-upgrade hook applies
   the file before the Pods start; rendering fails otherwise.
 - The ConfigMap, and the Secret if any, exist before the upgrade starts, like
@@ -1479,8 +1479,8 @@ Each of the first four has a dead-letter stream (`BEP_DLQ_STREAM`,
 Only the build-tool stream is replicated, because the whole ingest path
 depends on it; that is why [NATS needs three servers](#nats-jetstream). At
 startup, Hermetiq updates managed streams' `maxAge` and any configured
-positive `maxBytes` limit in place. In v1.0.3 it also repairs action dead-letter
-subjects to accept current and legacy publishers. Other subjects, storage,
+positive `maxBytes` limit in place. It also repairs the action dead-letter
+stream's subjects to accept current and legacy publishers. Other subjects, storage,
 replicas and retention policy keep their live values; changing the JSON alone
 does not update them. The
 [BB CAL dead-letter repair](#repair-the-bb-cal-dead-letter-stream) below
@@ -1530,9 +1530,7 @@ subscriber:
   dropUnknownInvocations: true
 ```
 
-This sets `BBCAL_DROP_UNKNOWN_INVOCATIONS=true` on every subscriber. It
-is supported by the chart's v1.0.3 application images; v1.0.2 images do not
-implement this flag.
+This sets `BBCAL_DROP_UNKNOWN_INVOCATIONS=true` on every subscriber.
 
 When enabled, the subscriber acknowledges and drops an action as soon as
 the invocation lookup confirms it is missing, including on the first
