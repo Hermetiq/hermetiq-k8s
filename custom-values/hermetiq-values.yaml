@@ -28,6 +28,17 @@ bootstrap:
   # projectId: "0"
   # projectName: "build-analytics"
 
+# Optional: keep Project Settings (cache client, build-log bucket, ...) in git.
+# The bootstrap Job applies this ConfigMap's file on every upgrade and the UI
+# shows those projects read-only. See "Declared project settings" in the chart
+# README; create the ConfigMap (and Secret) before upgrading.
+# projectSettings:
+#   configMap:
+#     name: hermetiq-project-settings
+#     key: project-settings.json
+#     sha256: "<sha256sum of project-settings.json>"
+#   existingSecret: hermetiq-project-settings
+
 postgres:
   # PostgreSQL 16+ primary with pg_partman installed for this database.
   host: <db-host>

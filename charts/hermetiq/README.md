@@ -36,7 +36,7 @@ How this README is organized:
 
 - [Licensing and trials](#licensing-and-trials)
 - [Hosts](#hosts)
-- [PostgreSQL and schema management](#postgresql-and-schema-management)
+- [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, declared project settings, partitions
 - [Routing](#routing): providers, TLS, Envoy Gateway policies, timeouts
 - [Redis-compatible cache](#redis-compatible-cache)
 - [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration)
@@ -803,6 +803,153 @@ project creation, clear both `bootstrap.projectName` and
 | `bootstrap.projectId` | `"0"` | ID of that project. Buildbarn configuration and the RBE access policy refer to it, so change it there too. Leave it empty to have a UUID generated. Rendering fails if it is set without `projectName`. |
 | `bootstrap.projectNamespace` | release namespace | Namespace Buildbarn runs in. Set it when Buildbarn is installed elsewhere. The bundled Grafana dashboards use it for their initial Buildbarn metrics filter. |
 | `bootstrap.namespaceBrowserUrl`, `bootstrap.namespaceDashboardUrl` | derived from `hosts.domainBase` | Buildbarn Browser and Grafana links stored with the namespace; see [Hosts](#hosts) |
+
+These values only create the project. To keep its settings, such as the cache
+client and the build-log bucket, in git and reapply them on every upgrade, see
+[Declared project settings](#declared-project-settings).
+
+### Declared project settings
+
+Project Settings can live in a JSON file under version control instead of being
+set by hand in the UI. You keep the file in a ConfigMap, and the bootstrap Job
+applies it on every install and upgrade, after the migrations. Projects and
+managed namespaces in the file become read-only in Project Settings, and the
+page names the file. If the database is rebuilt, the next `helm upgrade`
+restores them.
+
+Requirements:
+- Images that include this feature for the bootstrap Job, the API, publisher
+  and subscribers, and the dashboard. <!-- TODO(release): name the minimum
+  Hermetiq version once the cloud-native change ships. -->
+- `bootstrap.hook.enabled: true`, the default. Only the pre-upgrade hook applies
+  the file before the Pods start; rendering fails otherwise.
+- The ConfigMap, and the Secret if any, exist before the upgrade starts, like
+  `postgres.password.existingSecret`. Under Argo CD, create them in an earlier
+  sync wave or a separate application, not in the same sync as this chart.
+
+| Value | Default | Purpose |
+|---|---|---|
+| `projectSettings.configMap.name` | `""` | ConfigMap holding the file. Empty leaves the feature off. |
+| `projectSettings.configMap.key` | `project-settings.json` | Key of the file in the ConfigMap |
+| `projectSettings.configMap.sha256` | `""` | Required with `name`: the file's sha256 (`sha256sum project-settings.json`). The Job refuses any other content, so update the ConfigMap and this value together. |
+| `projectSettings.existingSecret` | `""` | Secret holding the credentials the file references. Mounted only into the bootstrap Job. |
+| `projectSettings.dryRun` | `false` | Log what the file would change and apply nothing: no settings and no locks |
+
+#### The settings file
+
+```json
+{
+  "managedNamespaces": {
+    "buildbarn": {
+      "browserUrl": "https://browser.example.com",
+      "casClient": {
+        "address": "frontend.buildbarn.svc.cluster.local:8980",
+        "instanceName": "main",
+        "serverCertificateAuthorities": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n",
+        "metadata": [{"key": "authorization", "secretKey": "buildbarn-cas-authorization"}],
+        "supportsBytestream": true
+      }
+    }
+  },
+  "projects": {
+    "0": {
+      "name": "build-analytics",
+      "namespace": "buildbarn",
+      "artifactStorage": {"provider": "gcs", "bucket": "acme-build-logs",
+                          "traceProfilesEnabled": true, "compressedLogsEnabled": true}
+    }
+  }
+}
+```
+
+- **Each entry is complete.** An omitted field gets the value a new project
+  gets, not what was set in the UI. Write `""`, `[]` or `{}` to declare a field
+  empty. This includes the Browser and Grafana URLs that
+  `bootstrap.namespaceBrowserUrl` and `bootstrap.namespaceDashboardUrl` seed:
+  a declared namespace that omits `browserUrl` or `dashboardUrl` clears them.
+  An export captures them.
+- **The file is self-contained.** Every project's `namespace` must also appear
+  under `managedNamespaces` (`{}` if it has no settings). If the file declares
+  the project from `bootstrap.projectId`, its namespace must be the chart's
+  Buildbarn namespace, which the Grafana dashboards use.
+- **Values are stored as written, or rejected.** Instance names are kept as
+  written. Unknown fields are errors. A value Hermetiq would store differently,
+  such as a build ID mode in lower case, is rejected with the expected form.
+- **Credentials are never in the file.** A client's `clientKeyPair.privateKey`,
+  `oauth2ClientCredentials.clientSecret`, and headers that carry credentials
+  take `{"secretKey": "<key>"}`, a key of `projectSettings.existingSecret`.
+  Store header values and client secrets without a trailing newline, for
+  example with `kubectl create secret --from-literal`.
+
+Project fields: `name`, `namespace`, `description`, `browserUrl`,
+`dashboardUrl`, `storeSuccessfulActionsFromBepEnabled` (default `false`),
+`completedActionLogEnabled` (`true`), `cacheEventsEnabled` (`true`),
+`outputFilesEnabled` (`false`), `mcpEnabled` (`true`), `artifactStorage`
+(`provider`, `bucket`, `prefix`, `azureStorageAccount`, `traceProfilesEnabled`,
+`compressedLogsEnabled`, `targetGraphEnabled`, `s3`), `casClient`,
+`bytestreamClient`, `buildIdMode`, `buildUrlBuildIdRegex`, `metadata`,
+`promotedMetadataKeys`, `leaderboardBotExclusions`,
+`cacheDetailIncludePatterns`, `cacheDetailExcludePatterns` and
+`forwardBepEndpoints`. Managed namespace fields: `description`, `metadata`,
+`browserUrl`, `dashboardUrl`, `casClient` and `bytestreamClient`. Client
+fields: `address`, `instanceName`, `insecure`, `serverCertificateAuthorities`,
+`clientKeyPair`, `maxMsgSizeBytes`, `metadata`, `supportsBytestream`,
+`bytestreamUriHostAliases` and `oauth2ClientCredentials`.
+
+The file never changes the default project, the Access tab's group bindings
+(use `authorization.groupBindings`; see [Project access policy](#project-access-policy)), dashboard
+customizations, the Config Editor link, or the cache full-capture window. The
+whole Project Settings page is read-only for a declared project, so the
+full-capture window cannot be set there either.
+
+#### Adopting on an existing install
+
+Export the settings you already have, so the first apply changes nothing.
+`dbadmin` ships in the API image:
+
+```bash
+kubectl -n hermetiq exec deploy/grpc-api -c api -- \
+  /app/dbadmin export-project-settings --project 0 > project-settings.json
+kubectl -n hermetiq exec deploy/grpc-api -c api -- \
+  /app/dbadmin export-project-settings --project 0 \
+  --secret-manifest hermetiq-project-settings > project-settings-secret.yaml
+kubectl -n hermetiq create configmap hermetiq-project-settings \
+  --from-file=project-settings.json=project-settings.json
+kubectl -n hermetiq apply -f project-settings-secret.yaml
+rm project-settings-secret.yaml
+```
+
+`--project` brings the project's managed namespace with it; with no
+`--project` or `--namespace`, everything is exported. The first command prints
+the file's sha256. The Secret manifest holds live credentials, so delete it once
+applied.
+
+Then set `projectSettings.configMap.name`, `projectSettings.configMap.sha256`,
+`projectSettings.existingSecret` and `projectSettings.dryRun: true`, and run
+`helm upgrade`. The bootstrap Job's log must report `0 change(s)`. Set
+`dryRun: false` and upgrade again to apply and lock.
+
+To check a file before you commit it, run
+`dbadmin apply-project-settings --file project-settings.json --check` (add
+`--secrets-dir` to check credentials too). It needs no database.
+
+#### Operating
+
+- **Change a setting:** edit the file, update the ConfigMap and
+  `projectSettings.configMap.sha256`, and run `helm upgrade`. Running Pods pick
+  up the change within about 15 seconds; nothing restarts.
+- **Rotate a credential:** update the Secret and run `helm upgrade`.
+- **Roll back:** settings roll forward only. `helm rollback` runs no
+  pre-upgrade hook, so the database keeps the last applied file. To revert a
+  setting, upgrade with the previous file.
+- **Unlock:** remove the project or namespace from the file, or apply `{}`, and
+  upgrade. It keeps its last values and becomes editable. Removing
+  `projectSettings.configMap.name` alone does not unlock anything.
+- **Rebuild:** after the database is recreated, run `helm upgrade`. The Job
+  recreates the schema and the bootstrap project, then reapplies the file.
+- **Failure:** an invalid file, a sha256 mismatch or a missing Secret key fails
+  the Job before anything changes, and Helm stops the upgrade before any Pod
+  rolls.
 
 ### Partition policy
 
@@ -2586,7 +2733,9 @@ cacheTtl:
 ## Progress log storage
 
 Build stdout and stderr (BEP progress events) are stored in one of two places.
-The choice is made per project in Project Settings, not by a chart value.
+The choice is made per project in Project Settings, not by a chart value. To
+keep it in git, declare the project's `artifactStorage` in a
+[declared project settings](#declared-project-settings) file.
 
 | Mode | Where the logs live | How long a completed build's logs stay readable |
 |---|---|---|
