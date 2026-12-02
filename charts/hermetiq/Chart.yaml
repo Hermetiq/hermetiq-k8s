@@ -22,6 +22,8 @@ annotations:
       description: "Add an opt-in policy to discard completed actions whose build invocation is missing"
     - kind: added
       description: "Add opt-in declared Project Settings: the bootstrap Job applies a settings file from an operator ConfigMap on every upgrade, and those projects become read-only in Project Settings"
+    - kind: added
+      description: "Add an opt-in Helm-managed administrator roster: list stable user subjects in values, and a post-install/upgrade Job keeps a SCIM administrator group in sync for identity providers whose tokens carry no groups, such as Google Workspace"
     - kind: changed
       description: "Database migrations and maintenance now drop default partitions, including their rows; inserts outside managed partition ranges fail"
     - kind: fixed
