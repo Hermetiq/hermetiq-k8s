@@ -23,7 +23,7 @@
 
   <!-- Title -->
   <text class="t h1" x="40" y="54">macOS remote execution with Buildbarn</text>
-  <text class="t sub" x="40" y="82">Bazel actions for darwin/arm64 run on Apple Silicon Macs that connect out to Buildbarn on Kubernetes</text>
+  <text class="t sub" x="40" y="82">Bazel actions for darwin/arm64 run on Apple Silicon VMs from a Mac VM provider, connecting out to Buildbarn on Kubernetes</text>
 
   <!-- Legend -->
   <g transform="translate(1110,38)">
@@ -133,7 +133,7 @@
 
   <!-- ===== Zone C: macOS workers ===== -->
   <rect x="1090" y="110" width="470" height="780" rx="14" fill="#F7F5FF" stroke="#E4DDFB"/>
-  <text class="t zone" x="1114" y="142">macOS WORKERS · APPLE SILICON</text>
+  <text class="t zone" x="1114" y="142">MAC VM PROVIDER · APPLE SILICON</text>
 
   <!-- instance stack -->
   <rect x="1130" y="186" width="422" height="530" rx="12" fill="#ffffff" stroke="#DDD6FE" stroke-width="1.2"/>
@@ -141,8 +141,8 @@
   <g filter="url(#sh)">
     <rect x="1114" y="170" width="422" height="530" rx="12" fill="#ffffff" stroke="#7C3AED" stroke-width="1.8"/>
   </g>
-  <text class="t bt" x="1134" y="200">macOS 15 Mac</text>
-  <text class="t bs" x="1134" y="222">cloud Mac VM or own hardware · outbound only</text>
+  <text class="t bt" x="1134" y="200">macOS 15 VM</text>
+  <text class="t bs" x="1134" y="222">from your Mac VM provider · outbound connections only</text>
 
   <!-- bb_worker -->
   <rect x="1134" y="240" width="382" height="140" rx="9" fill="#F5F3FF" stroke="#DDD6FE"/>

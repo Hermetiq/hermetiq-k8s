@@ -1,9 +1,9 @@
 # macOS workers
 
 This example runs Buildbarn workers on Apple Silicon Macs outside the cluster,
-so Bazel actions that need macOS or Xcode can run remotely. The Macs can be
-cloud Mac VMs or your own hardware; anything you can reach over SSH as a user
-with passwordless sudo works.
+so Bazel actions that need macOS or Xcode can run remotely. The Macs are VMs
+from a Mac VM provider (or your own hardware); anything you can reach over SSH
+as a user with passwordless sudo works.
 
 - tested with: Buildbarn chart 1.0.x, bb-remote-execution
   `20261113T075319Z-f22e022`, Envoy Gateway v1.7, macOS 15 with Xcode 15.4 to
@@ -89,7 +89,7 @@ export WORKER_SUB=<client-id>@clients WORKER_CIDRS=<cidr>,<cidr>
 
 Use the issuer and audience from the chart's `frontend.jwks`, so the same
 token works on the frontend. `WORKER_CIDRS` are the addresses the Macs connect
-from; cloud Mac providers usually publish fixed egress ranges.
+from; Mac VM providers usually publish fixed egress ranges.
 
 Then check that it rejects what it should, from a machine outside those ranges:
 
