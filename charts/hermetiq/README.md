@@ -881,20 +881,70 @@ Requirements:
   Store header values and client secrets without a trailing newline, for
   example with `kubectl create secret --from-literal`.
 
-Project fields: `name`, `namespace`, `description`, `browserUrl`,
-`dashboardUrl`, `storeSuccessfulActionsFromBepEnabled` (default `false`),
-`completedActionLogEnabled` (`true`), `cacheEventsEnabled` (`true`),
-`outputFilesEnabled` (`false`), `mcpEnabled` (`true`), `artifactStorage`
-(`provider`, `bucket`, `prefix`, `azureStorageAccount`, `traceProfilesEnabled`,
-`compressedLogsEnabled`, `targetGraphEnabled`, `s3`), `casClient`,
-`bytestreamClient`, `buildIdMode`, `buildUrlBuildIdRegex`, `metadata`,
-`promotedMetadataKeys`, `leaderboardBotExclusions`,
-`cacheDetailIncludePatterns`, `cacheDetailExcludePatterns` and
-`forwardBepEndpoints`. Managed namespace fields: `description`, `metadata`,
-`browserUrl`, `dashboardUrl`, `casClient` and `bytestreamClient`. Client
-fields: `address`, `instanceName`, `insecure`, `serverCertificateAuthorities`,
-`clientKeyPair`, `maxMsgSizeBytes`, `metadata`, `supportsBytestream`,
-`bytestreamUriHostAliases` and `oauth2ClientCredentials`.
+**Project fields** (`projects.<project-id>`):
+
+| Field | Purpose |
+|---|---|
+| `name` | Project name |
+| `namespace` | Managed Buildbarn namespace, also declared under `managedNamespaces` |
+| `description` | Project description |
+| `browserUrl` | Buildbarn Browser URL |
+| `dashboardUrl` | Grafana dashboard URL |
+| `storeSuccessfulActionsFromBepEnabled` | Store successful actions from BEP; default `false` |
+| `completedActionLogEnabled` | Enable completed-action logs; default `true` |
+| `cacheEventsEnabled` | Enable cache events; default `true` |
+| `outputFilesEnabled` | Enable output files; default `false` |
+| `mcpEnabled` | Enable MCP access; default `true` |
+| `artifactStorage` | Artifact storage configuration; see the fields below |
+| `casClient` | CAS client configuration; see Client fields below |
+| `bytestreamClient` | ByteStream client configuration; see Client fields below |
+| `buildIdMode` | Build ID mode |
+| `buildUrlBuildIdRegex` | Regular expression for extracting the build ID from a build URL |
+| `metadata` | Project metadata key-value pairs |
+| `promotedMetadataKeys` | Metadata keys to promote |
+| `leaderboardBotExclusions` | Bot identities to exclude from leaderboards |
+| `cacheDetailIncludePatterns` | Patterns to include in cache detail |
+| `cacheDetailExcludePatterns` | Patterns to exclude from cache detail |
+| `forwardBepEndpoints` | BEP forwarding endpoints |
+
+**Artifact storage fields** (`projects.<project-id>.artifactStorage`):
+
+| Field | Purpose |
+|---|---|
+| `provider` | Object storage provider |
+| `bucket` | Storage bucket or Azure container |
+| `prefix` | Object key prefix |
+| `azureStorageAccount` | Azure storage account |
+| `traceProfilesEnabled` | Enable trace profile storage |
+| `compressedLogsEnabled` | Enable compressed log storage |
+| `targetGraphEnabled` | Enable target graph storage |
+| `s3` | S3-specific storage options |
+
+**Managed namespace fields** (`managedNamespaces.<namespace>`):
+
+| Field | Purpose |
+|---|---|
+| `description` | Managed namespace description |
+| `metadata` | Namespace metadata key-value pairs |
+| `browserUrl` | Buildbarn Browser URL |
+| `dashboardUrl` | Grafana dashboard URL |
+| `casClient` | CAS client configuration; see Client fields below |
+| `bytestreamClient` | ByteStream client configuration; see Client fields below |
+
+**Client fields** (within any `casClient` or `bytestreamClient`):
+
+| Field | Purpose |
+|---|---|
+| `address` | gRPC server address |
+| `instanceName` | Buildbarn instance name, stored as written |
+| `insecure` | Connect without TLS |
+| `serverCertificateAuthorities` | Trusted server CA certificates in PEM format |
+| `clientKeyPair` | Client TLS certificate and private key; the private key must reference a Secret key |
+| `maxMsgSizeBytes` | Maximum gRPC message size in bytes |
+| `metadata` | gRPC metadata headers; credential values must reference Secret keys |
+| `supportsBytestream` | Whether the client supports ByteStream |
+| `bytestreamUriHostAliases` | Host aliases recognized in ByteStream URIs |
+| `oauth2ClientCredentials` | OAuth 2 client-credentials configuration; the client secret must reference a Secret key |
 
 The file never changes the default project, the Access tab's group bindings
 (use `authorization.groupBindings`; see [Project access policy](#project-access-policy)), dashboard
