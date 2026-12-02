@@ -1,0 +1,8 @@
+# Remote execution on the macOS workers. Pass the endpoint, instance name and
+# credential helper on the command line or in a user.bazelrc:
+#   bazel build --remote_executor=grpcs://bb.<your-domain> \
+#     --remote_instance_name=<instance> \
+#     --credential_helper=bb.<your-domain>=<helper> //...
+build --extra_execution_platforms=//:darwin_arm64
+build --remote_download_toplevel
+try-import %workspace%/user.bazelrc

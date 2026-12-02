@@ -8,6 +8,7 @@ container-dependent workflows.
 ## Table of Contents
 
 - [Chromium (Siso)](#chromium-siso)
+- [macOS Workers](#macos-workers)
 - [Testcontainers](#testcontainers)
 - [rules_itest](#rules_itest)
 - [Sysbox Runner Image](#sysbox-runner-image)
@@ -27,6 +28,16 @@ Buildbarn values they need, the client configuration, and the build times to
 expect.
 
 - [chromium-siso/README.md](chromium-siso/README.md)
+
+## macOS Workers
+
+`macos-workers/` runs Buildbarn workers on Apple Silicon Macs outside the
+cluster, so actions that need macOS or Xcode run remotely. It includes the
+Gateway route and policy for the scheduler's worker API, scripts that set up
+Namespace macOS instances, and a Bazel workspace that checks the workers and
+their isolation.
+
+- [macos-workers/README.md](macos-workers/README.md)
 
 ## Testcontainers
 

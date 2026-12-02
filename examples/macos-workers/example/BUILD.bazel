@@ -1,0 +1,62 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+# Matches the runner platform in ../bb_worker.jsonnet.
+platform(
+    name = "darwin_arm64",
+    constraint_values = [
+        "@platforms//cpu:arm64",
+        "@platforms//os:macos",
+    ],
+    exec_properties = {
+        "Arch": "arm64",
+        "OSFamily": "Darwin",
+    },
+)
+
+# Runs on a Mac worker and records what it ran on.
+genrule(
+    name = "host_info",
+    outs = ["host_info.txt"],
+    cmd = "(sw_vers; uname -m; xcrun --show-sdk-version) > $@",
+    exec_compatible_with = [
+        "@platforms//cpu:arm64",
+        "@platforms//os:macos",
+    ],
+)
+
+# Compiled and linked with Xcode on a Mac worker. Build it from a Mac client.
+cc_binary(
+    name = "hello",
+    srcs = ["hello.cc"],
+    target_compatible_with = ["@platforms//os:macos"],
+)
+
+# Proves an action can't reach the worker's secrets or cache. Run it after
+# every worker change: bazel build //:isolation_check
+genrule(
+    name = "isolation_check",
+    srcs = ["hello.cc"],
+    outs = ["isolation_check.txt"],
+    cmd = """
+r=0
+echo "user: $$(id -un)" > $@
+# The input must be readable, so the denials below are not about a missing file.
+if [ -r $(execpath hello.cc) ]; then echo "ok: input readable" >> $@; else echo "FAIL: input missing" >> $@; r=1; fi
+if cat /var/bb/worker/headers.json >/dev/null 2>&1; then echo "FAIL: credentials readable" >> $@; r=1; else echo "ok: credentials not readable" >> $@; fi
+if cat /var/bb/worker/env >/dev/null 2>&1; then echo "FAIL: worker env readable" >> $@; r=1; else echo "ok: worker env not readable" >> $@; fi
+if ls /var/bb/cache >/dev/null 2>&1; then echo "FAIL: input cache listable" >> $@; r=1; else echo "ok: input cache not listable" >> $@; fi
+if sudo -n true >/dev/null 2>&1; then echo "FAIL: sudo works" >> $@; r=1; else echo "ok: no sudo" >> $@; fi
+if chmod u+w $(execpath hello.cc) 2>/dev/null; then echo "FAIL: input chmod allowed" >> $@; r=1; else echo "ok: input chmod denied" >> $@; fi
+if (echo x >> $(execpath hello.cc)) 2>/dev/null; then echo "FAIL: input writable" >> $@; r=1; else echo "ok: input not writable" >> $@; fi
+cat $@
+exit $$r
+""",
+    exec_compatible_with = [
+        "@platforms//cpu:arm64",
+        "@platforms//os:macos",
+    ],
+    tags = [
+        "manual",
+        "no-cache",
+    ],
+)
