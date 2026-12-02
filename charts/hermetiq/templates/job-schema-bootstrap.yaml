@@ -18,7 +18,7 @@ kind: Job
 {{- $bindServiceAccount := or (not .Values.bootstrap.hook.enabled) (not .Values.serviceAccount.create) (not .Release.IsInstall) }}
 {{- /* Declared Project Settings: after the migrations, apply the operator's
      settings file (validate.yaml enforces sha256 and hook mode). */}}
-{{- $projectSettings := .Values.projectSettings | default dict }}
+{{- $projectSettings := .Values.bootstrap.projectSettings | default dict }}
 {{- $settingsConfigMap := dig "configMap" "name" "" $projectSettings }}
 {{- $settingsKey := dig "configMap" "key" "project-settings.json" $projectSettings }}
 {{- $settingsSecret := dig "existingSecret" "" $projectSettings }}

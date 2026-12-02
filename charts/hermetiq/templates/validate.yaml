@@ -354,18 +354,41 @@
 {{- if not .Values.dashboard.oauth2Proxy.enabled -}}
 {{- fail "this Helm chart requires dashboard.oauth2Proxy.enabled=true for browser authorization" -}}
 {{- end -}}
-{{- with .Values.projectSettings -}}
+{{- with .Values.bootstrap.projectSettings -}}
   {{- $settingsConfigMap := dig "configMap" "name" "" . -}}
   {{- if $settingsConfigMap -}}
     {{- if not (regexMatch "^[0-9a-f]{64}$" (toString (dig "configMap" "sha256" "" .))) -}}
-      {{- fail "projectSettings.configMap.sha256 must be the lowercase hex sha256 of the settings file (sha256sum project-settings.json) when projectSettings.configMap.name is set" -}}
+      {{- fail "bootstrap.projectSettings.configMap.sha256 must be the lowercase hex sha256 of the settings file (sha256sum project-settings.json) when bootstrap.projectSettings.configMap.name is set" -}}
     {{- end -}}
     {{- if ne (toString $.Values.bootstrap.hook.enabled) "true" -}}
-      {{- fail "projectSettings requires bootstrap.hook.enabled=true: only the pre-upgrade hook applies the settings file before the pods start" -}}
+      {{- fail "bootstrap.projectSettings requires bootstrap.hook.enabled=true: only the pre-upgrade hook applies the settings file before the pods start" -}}
     {{- end -}}
   {{- else if or (dig "existingSecret" "" .) (eq (toString (dig "dryRun" false .)) "true") -}}
-    {{- fail "projectSettings.existingSecret and projectSettings.dryRun require projectSettings.configMap.name" -}}
+    {{- fail "bootstrap.projectSettings.existingSecret and bootstrap.projectSettings.dryRun require bootstrap.projectSettings.configMap.name" -}}
   {{- end -}}
 {{- end -}}
 {{- include "hermetiq-core.validateOauth2Admission" . -}}
 {{- include "hermetiq-core.validateAuthorizationImages" . -}}
+
+{{- with .Values.bootstrap.administratorRoster -}}
+  {{- if .enabled -}}
+    {{- if not $.Values.api.scim.enabled -}}
+      {{- fail "bootstrap.administratorRoster requires api.scim.enabled=true" -}}
+    {{- end -}}
+    {{- if not (hasKey $scimGroups .groupId) -}}
+      {{- fail "bootstrap.administratorRoster.groupId must be listed in api.scim.groups" -}}
+    {{- end -}}
+    {{- $bound := false -}}
+    {{- range (default list $.Values.authorization.administratorGroups) -}}
+      {{- if and (eq .issuer $.Values.api.scim.issuer) (eq .group $.Values.bootstrap.administratorRoster.groupId) (eq .source "scim") -}}
+        {{- $bound = true -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if not $bound -}}
+      {{- fail "bootstrap.administratorRoster requires authorization.administratorGroups to bind its groupId with source=scim and the api.scim.issuer" -}}
+    {{- end -}}
+    {{- if lt (int $.Values.api.replicas) 1 -}}
+      {{- fail "bootstrap.administratorRoster requires api.replicas greater than zero" -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
