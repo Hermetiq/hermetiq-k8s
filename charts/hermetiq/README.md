@@ -984,8 +984,22 @@ has the partition arithmetic for long retention windows.
 |---|---|---|---|
 | `partition-maintenance` | `partitionMaintenance` | `0 1 * * *` | `pg_partman` maintenance for the analytics tables |
 | `progresses-partition-maintenance` | `progressesPartitionMaintenance` | `15 * * * *` | The same for `public.progresses` |
-| `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Refreshes target trends for the 3- and 7-day windows |
-| `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | `20 0 * * *` | Refreshes target trends for the 15- and 30-day windows |
+| `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Refreshes the hourly rollups shared by every target-trends window |
+| `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | Disabled (`""`) | Optional extra legacy schedule; repeats the same all-window refresh |
+
+Target refresh uses a five-minute per-statement limit, a 45-minute Kubernetes
+active deadline, and no immediate failed-Job retries. The hourly schedule tries
+again on its next tick. `statementTimeout`, `activeDeadlineSeconds` and
+`backoffLimit` can be overridden under `targetTrendsRefresh`.
+
+The newest-first refresh order, per-bucket commits and 40-minute refresh-pass
+budget require a BEP image containing the refreshed `dbadmin` implementation;
+updating the chart alone does not change the command inside an older image.
+The chart passes only the existing `--statement-timeout` flag so images without
+the new optional `--run-timeout` flag still start. Those images remain bounded
+by Kubernetes' 45-minute active deadline; the updated image also applies its
+40-minute command default. A scheduled refresh can continue remaining history
+on subsequent runs.
 
 Watch their most recent Jobs. The partitioned tables have no default
 partition: the schema bootstrap Job (`dbadmin migrate`) and the maintenance

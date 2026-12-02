@@ -864,14 +864,17 @@ progressesPartitionMaintenance:
 targetTrendsRefresh:
   enabled: true
   shortSchedule: "5 * * * *"
-  longSchedule: "20 0 * * *"
+  # All windows share one hourly refresh; enable only for an extra legacy schedule.
+  longSchedule: ""
+  statementTimeout: 5m
+  backoffLimit: 0
   # Additional environment variables for target trends refresh CronJobs.
   env: {}
   # Set to true/false to override serviceAccount.automountServiceAccountToken
   # for these CronJobs. Defaults to false (CIS 5.1.6).
   automountServiceAccountToken: false
   startingDeadlineSeconds: 600
-  activeDeadlineSeconds: 21600
+  activeDeadlineSeconds: 2700
   resources:
     requests:
       cpu: 100m
