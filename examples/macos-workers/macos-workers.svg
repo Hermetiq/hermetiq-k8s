@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1600" height="960" viewBox="0 0 1600 960" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+  .t{font-family:'Noto Sans','DejaVu Sans',sans-serif;fill:#0F172A}
+  .m{font-family:'Noto Sans Mono','DejaVu Sans Mono',monospace;fill:#334155}
+  .h1{font-size:28px;font-weight:700}
+  .sub{font-size:15px;fill:#475569}
+  .zone{font-size:12.5px;font-weight:700;letter-spacing:1.6px;fill:#475569}
+  .bt{font-size:17px;font-weight:700}
+  .bs{font-size:13px;fill:#475569}
+  .mono{font-size:12px}
+  .lbl{font-size:12.5px;font-weight:600}
+  .num{font-size:13px;font-weight:700;fill:#ffffff;text-anchor:middle;dominant-baseline:central}
+  .leg{font-size:12.5px;fill:#334155}
+</style>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563EB"/></marker>
+    <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7C3AED"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748B"/></marker>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0F172A" flood-opacity="0.10"/></filter>
+  </defs>
+  <rect width="1600" height="960" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text class="t h1" x="40" y="54">macOS remote execution on Namespace</text>
+  <text class="t sub" x="40" y="82">Bazel actions for darwin/arm64 run on Namespace Apple Silicon instances that connect out to Buildbarn on GKE</text>
+
+  <!-- Legend -->
+  <g transform="translate(1110,38)">
+    <line x1="0" y1="8" x2="34" y2="8" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+    <text class="t leg" x="44" y="12">client traffic, gRPC over TLS</text>
+    <line x1="230" y1="8" x2="264" y2="8" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+    <text class="t leg" x="274" y="12">worker traffic, outbound only</text>
+    <line x1="0" y1="34" x2="34" y2="34" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+    <text class="t leg" x="44" y="38">in-cluster / provisioning</text>
+    <circle cx="241" cy="34" r="10" fill="#0F172A"/><text class="t num" x="241" y="34">1</text>
+    <text class="t leg" x="258" y="38">path of one action</text>
+  </g>
+
+  <!-- ===== Zone A: build client ===== -->
+  <rect x="40" y="110" width="330" height="780" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="t zone" x="64" y="142">BUILD CLIENT</text>
+
+  <g filter="url(#sh)">
+    <rect x="64" y="166" width="282" height="168" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+  </g>
+  <text class="t bt" x="84" y="196">Bazel</text>
+  <text class="t bs" x="84" y="218">Mac laptop or CI runner</text>
+  <text class="m mono" x="84" y="248">--remote_executor=</text>
+  <text class="m mono" x="84" y="265">  grpcs://bb.&lt;domain&gt;</text>
+  <text class="m mono" x="84" y="290">--remote_default_exec_properties</text>
+  <text class="m mono" x="84" y="307">  OSFamily=Darwin, Arch=arm64</text>
+
+  <g filter="url(#sh)">
+    <rect x="64" y="372" width="282" height="86" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  </g>
+  <text class="t bt" x="84" y="402">Credential helper</text>
+  <text class="t bs" x="84" y="424">Bazel helper protocol</text>
+  <text class="t bs" x="84" y="443">returns a bearer JWT</text>
+  <line x1="205" y1="372" x2="205" y2="338" stroke="#64748B" stroke-width="1.6" marker-end="url(#ag)"/>
+
+  <g filter="url(#sh)">
+    <rect x="64" y="680" width="282" height="150" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  </g>
+  <text class="t bt" x="84" y="710">Operator</text>
+  <text class="m mono" x="84" y="738">up.sh  /  down.sh</text>
+  <text class="t bs" x="84" y="764">drives the nsc CLI</text>
+  <text class="t bs" x="84" y="785">sends each worker its token</text>
+  <text class="t bs" x="84" y="806">over SSH stdin at startup</text>
+
+  <!-- ===== Zone B: Buildbarn on GKE ===== -->
+  <rect x="410" y="110" width="640" height="780" rx="14" fill="#F5F8FF" stroke="#D6E2F8"/>
+  <text class="t zone" x="434" y="142">HERMETIQ BUILDBARN · GKE</text>
+
+  <!-- Gateway -->
+  <g filter="url(#sh)">
+    <rect x="434" y="166" width="592" height="184" rx="10" fill="#ffffff" stroke="#2563EB" stroke-width="1.8"/>
+  </g>
+  <text class="t bt" x="454" y="196">Envoy Gateway</text>
+  <text class="t bs" x="590" y="196">TLS :443</text>
+  <!-- route 1 -->
+  <rect x="454" y="214" width="150" height="30" rx="15" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text class="m mono" x="529" y="233" text-anchor="middle" style="fill:#1D4ED8">bb.&lt;domain&gt;</text>
+  <line x1="612" y1="229" x2="650" y2="229" stroke="#94A3B8" stroke-width="1.4" marker-end="url(#ag)"/>
+  <text class="t bs" x="660" y="234">frontend · CAS, Action Cache, Execute</text>
+  <!-- route 2 -->
+  <rect x="454" y="262" width="150" height="30" rx="15" fill="#F5F3FF" stroke="#DDD6FE"/>
+  <text class="m mono" x="529" y="281" text-anchor="middle" style="fill:#6D28D9">workers.&lt;domain&gt;</text>
+  <line x1="612" y1="277" x2="650" y2="277" stroke="#94A3B8" stroke-width="1.4" marker-end="url(#ag)"/>
+  <text class="t bs" x="660" y="282">scheduler:8983 · Synchronize only</text>
+  <rect x="454" y="304" width="552" height="32" rx="6" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="t bs" x="468" y="325">SecurityPolicy: JWT for the worker client (sub)  +  Namespace egress CIDRs</text>
+
+  <!-- frontend / scheduler -->
+  <g filter="url(#sh)">
+    <rect x="434" y="400" width="276" height="112" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect x="750" y="400" width="276" height="112" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+  </g>
+  <text class="t bt" x="454" y="430">bb-frontend</text>
+  <text class="t bs" x="454" y="453">verifies JWTs (JWKS)</text>
+  <text class="t bs" x="454" y="473">CAS · Action Cache · Execute</text>
+  <text class="t bt" x="770" y="430">bb-scheduler</text>
+  <text class="t bs" x="770" y="453">platform queues</text>
+  <text class="m mono" x="770" y="476">OSFamily=Darwin, Arch=arm64</text>
+  <text class="t bs" x="770" y="497">plus the Linux pool queues</text>
+
+  <!-- storage / linux pools -->
+  <g filter="url(#sh)">
+    <rect x="434" y="562" width="276" height="102" rx="10" fill="#ffffff" stroke="#CBD5E1" stroke-width="1.5"/>
+  </g>
+  <text class="t bt" x="454" y="592">Storage shards</text>
+  <text class="t bs" x="454" y="615">CAS + Action Cache</text>
+  <text class="t bs" x="454" y="635">content-defined chunking</text>
+  <rect x="750" y="562" width="276" height="102" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="t bt" x="770" y="592">In-cluster Linux pools</text>
+  <text class="t bs" x="770" y="615">RbeWorker operator</text>
+  <text class="t bs" x="770" y="635">dial scheduler:8983 directly</text>
+
+  <!-- IdP -->
+  <rect x="434" y="724" width="592" height="88" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="t bt" x="454" y="754">OIDC identity provider</text>
+  <text class="t bs" x="454" y="777">issues client and worker tokens · Gateway and frontend check them against its JWKS</text>
+  <text class="t bs" x="454" y="797" style="fill:#64748B">external to the cluster</text>
+
+  <!-- in-cluster arrows -->
+  <line x1="575" y1="350" x2="575" y2="398" stroke="#2563EB" stroke-width="2" marker-end="url(#ab)"/>
+  <line x1="888" y1="350" x2="888" y2="398" stroke="#7C3AED" stroke-width="2" marker-end="url(#ap)"/>
+  <line x1="710" y1="446" x2="748" y2="446" stroke="#2563EB" stroke-width="2" marker-end="url(#ab)"/>
+  <circle cx="729" cy="474" r="11" fill="#0F172A"/><text class="t num" x="729" y="474">2</text>
+  <line x1="572" y1="512" x2="572" y2="560" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+  <line x1="580" y1="560" x2="580" y2="514" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+  <line x1="888" y1="562" x2="888" y2="514" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+
+  <!-- ===== Zone C: Namespace ===== -->
+  <rect x="1090" y="110" width="470" height="780" rx="14" fill="#F7F5FF" stroke="#E4DDFB"/>
+  <text class="t zone" x="1114" y="142">NAMESPACE · macOS ON APPLE SILICON</text>
+
+  <!-- instance stack -->
+  <rect x="1130" y="186" width="422" height="530" rx="12" fill="#ffffff" stroke="#DDD6FE" stroke-width="1.2"/>
+  <rect x="1122" y="178" width="422" height="530" rx="12" fill="#ffffff" stroke="#DDD6FE" stroke-width="1.2"/>
+  <g filter="url(#sh)">
+    <rect x="1114" y="170" width="422" height="530" rx="12" fill="#ffffff" stroke="#7C3AED" stroke-width="1.8"/>
+  </g>
+  <text class="t bt" x="1134" y="200">macOS 15 instance</text>
+  <text class="t bs" x="1134" y="222">short-lived VM · makes outbound connections only</text>
+
+  <!-- bb_worker -->
+  <rect x="1134" y="240" width="382" height="140" rx="9" fill="#F5F3FF" stroke="#DDD6FE"/>
+  <text class="t bt" x="1152" y="268">bb_worker</text>
+  <text class="t bs" x="1244" y="268">root · launchd</text>
+  <text class="t bs" x="1152" y="292">credentials and local CAS in root-only /var/bb</text>
+  <text class="t bs" x="1152" y="313">one executor per vCPU</text>
+  <text class="m mono" x="1152" y="337">OSFamily=Darwin, Arch=arm64</text>
+  <text class="t bs" x="1152" y="361">Spotlight indexing off</text>
+
+  <!-- NFS -->
+  <rect x="1134" y="400" width="316" height="82" rx="9" fill="#ffffff" stroke="#CBD5E1"/>
+  <text class="t bt" x="1152" y="428">NFSv4 build directory</text>
+  <text class="t bs" x="1152" y="450">inputs appear on demand</text>
+  <text class="t bs" x="1152" y="470">no hardlinks between actions</text>
+  <line x1="1290" y1="380" x2="1290" y2="398" stroke="#64748B" stroke-width="1.6" marker-end="url(#ag)"/>
+
+  <!-- unix socket lane -->
+  <line x1="1490" y1="380" x2="1490" y2="500" stroke="#7C3AED" stroke-width="1.8" marker-end="url(#ap)"/>
+  <text class="t bs" x="1506" y="440" text-anchor="middle" transform="rotate(-90 1506 440)" style="font-size:12px">unix socket</text>
+
+  <!-- bb_runner -->
+  <rect x="1134" y="502" width="382" height="140" rx="9" fill="#F5F3FF" stroke="#DDD6FE"/>
+  <text class="t bt" x="1152" y="530">bb_runner</text>
+  <text class="t bs" x="1248" y="530">_bbrunner · no sudo</text>
+  <text class="t bs" x="1152" y="554">runs each action: rustc, clang, Xcode tools</text>
+  <text class="t bs" x="1152" y="575">per-action TMPDIR</text>
+  <text class="t bs" x="1152" y="596">cannot read credentials or the local CAS</text>
+  <circle cx="1488" cy="620" r="11" fill="#0F172A"/><text class="t num" x="1488" y="620">4</text>
+  <line x1="1290" y1="500" x2="1290" y2="484" stroke="#64748B" stroke-width="1.6" marker-end="url(#ag)"/>
+
+  <text class="t bs" x="1134" y="680" style="fill:#64748B">8 vCPU / 14 GB tested · 28 GB recommended for large links</text>
+
+  <!-- Namespace control plane -->
+  <g filter="url(#sh)">
+    <rect x="1114" y="752" width="422" height="96" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  </g>
+  <text class="t bt" x="1134" y="782">Namespace control plane</text>
+  <text class="t bs" x="1134" y="805">creates and deletes the Mac VMs (nsc CLI, API)</text>
+  <text class="t bs" x="1134" y="826">fixed egress IP ranges · plan limits VM lifetime</text>
+  <line x1="1325" y1="752" x2="1325" y2="718" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+
+  <!-- ===== Cross-zone arrows ===== -->
+  <!-- 1: Bazel -> gateway bb -->
+  <line x1="346" y1="229" x2="450" y2="229" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <circle cx="368" cy="206" r="11" fill="#0F172A"/><text class="t num" x="368" y="206">1</text>
+
+  <!-- 5: frontend -> Bazel results -->
+  <path d="M434,486 C390,486 390,318 348,318" fill="none" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <circle cx="392" cy="404" r="11" fill="#0F172A"/><text class="t num" x="392" y="404">5</text>
+
+  <!-- 3: worker -> gateway workers (Synchronize) -->
+  <line x1="1134" y1="277" x2="1028" y2="277" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <circle cx="1062" cy="298" r="11" fill="#0F172A"/><text class="t num" x="1062" y="298">3</text>
+  <text class="t bs" x="1081" y="206" text-anchor="middle" style="font-size:11.5px;fill:#6D28D9">CAS · AC</text>
+
+  <!-- 4b: worker -> gateway bb (CAS) -->
+  <path d="M1134,322 C1080,322 1080,229 1028,229" fill="none" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+
+  <!-- operator -> namespace (provisioning), along the bottom -->
+  <path d="M205,830 L205,918 L1325,918 L1325,850" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+  <rect x="560" y="906" width="420" height="24" rx="4" fill="#ffffff"/>
+  <text class="t bs" x="770" y="923" text-anchor="middle">up.sh: create instance, install bb_worker and bb_runner</text>
+
+  <!-- step key -->
+  <g transform="translate(64,500)">
+    <text class="t zone" x="0" y="0">ONE ACTION</text>
+    <circle cx="10" cy="24" r="9" fill="#0F172A"/><text class="t num" x="10" y="24" style="font-size:11px">1</text>
+    <text class="t bs" x="28" y="28">Bazel uploads inputs, calls Execute</text>
+    <circle cx="10" cy="50" r="9" fill="#0F172A"/><text class="t num" x="10" y="50" style="font-size:11px">2</text>
+    <text class="t bs" x="28" y="54">frontend queues it on the Darwin queue</text>
+    <circle cx="10" cy="76" r="9" fill="#0F172A"/><text class="t num" x="10" y="76" style="font-size:11px">3</text>
+    <text class="t bs" x="28" y="80">bb_worker claims it via Synchronize</text>
+    <circle cx="10" cy="102" r="9" fill="#0F172A"/><text class="t num" x="10" y="102" style="font-size:11px">4</text>
+    <text class="t bs" x="28" y="106">runs as _bbrunner, uploads outputs</text>
+    <circle cx="10" cy="128" r="9" fill="#0F172A"/><text class="t num" x="10" y="128" style="font-size:11px">5</text>
+    <text class="t bs" x="28" y="132">Bazel gets the result from the cache</text>
+  </g>
+</svg>

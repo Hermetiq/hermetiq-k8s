@@ -4,7 +4,10 @@
 // pools:
 // - Scheduler, CAS and AC go through the public gateway with the client's
 //   credential headers instead of scheduler:8983 and storage-N:8981.
-// - Native build directory. No FUSE on macOS.
+// - Virtual build directory over NFSv4 (macOS has no FUSE). A native build
+//   directory hardlinks inputs into every action, and macOS reports a
+//   hardlinked executable's path as any of its links, so toolchains that load
+//   libraries from @executable_path (rustc, for one) find the wrong files.
 // - No FSAC prefetching (the frontend doesn't serve it) and no Completed
 //   Action Logger.
 //
@@ -115,13 +118,25 @@ local frontend = { grpc: { client: client(std.extVar('BB_FRONTEND_HOST')) } };
     },
     setUmask: { umask: 0 },
   },
+  // Pages of files that actions write.
+  filePool: {
+    blockDevice: { file: { path: root + '/filepool', sizeBytes: 16 * 1024 * 1024 * 1024 } },
+  },
   buildDirectories: [{
-    native: {
-      buildDirectoryPath: root + '/build',
-      cacheDirectoryPath: root + '/cache',
-      maximumCacheFileCount: 100000,
-      maximumCacheSizeBytes: 20 * 1024 * 1024 * 1024,
-      cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+    // Inputs appear on demand instead of being hardlinked into each action.
+    // NFSv4.0: minor version 1 fails to mount on Namespace macOS VMs.
+    virtual: {
+      mount: {
+        mountPath: root + '/build',
+        nfsv4: {
+          enforcedLeaseTime: '120s',
+          announcedLeaseTime: '60s',
+          darwin: { socketPath: root + '/nfsv4.sock' },
+        },
+      },
+      maximumExecutionTimeoutCompensation: '3600s',
+      maximumWritableFileUploadDelay: '60s',
+      shuffleDirectoryListings: false,
     },
     runners: [{
       endpoint: { address: 'unix://' + root + '/sock/runner' },
@@ -139,6 +154,8 @@ local frontend = { grpc: { client: client(std.extVar('BB_FRONTEND_HOST')) } };
         provider: 'namespace',
         instance: std.extVar('BB_INSTANCE_ID'),
       },
+      maximumFilePoolFileCount: 200000,
+      maximumFilePoolSizeBytes: 12 * 1024 * 1024 * 1024,
     }],
   }],
   inputDownloadConcurrency: 16,

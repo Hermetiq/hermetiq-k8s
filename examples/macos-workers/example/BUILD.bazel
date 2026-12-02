@@ -44,10 +44,14 @@ echo "user: $$(id -un)" > $@
 if [ -r $(execpath hello.cc) ]; then echo "ok: input readable" >> $@; else echo "FAIL: input missing" >> $@; r=1; fi
 if cat /var/bb/worker/headers.json >/dev/null 2>&1; then echo "FAIL: credentials readable" >> $@; r=1; else echo "ok: credentials not readable" >> $@; fi
 if cat /var/bb/worker/env >/dev/null 2>&1; then echo "FAIL: worker env readable" >> $@; r=1; else echo "ok: worker env not readable" >> $@; fi
-if ls /var/bb/cache >/dev/null 2>&1; then echo "FAIL: input cache listable" >> $@; r=1; else echo "ok: input cache not listable" >> $@; fi
+if ls /var/bb/cas >/dev/null 2>&1; then echo "FAIL: worker CAS listable" >> $@; r=1; else echo "ok: worker CAS not listable" >> $@; fi
 if sudo -n true >/dev/null 2>&1; then echo "FAIL: sudo works" >> $@; r=1; else echo "ok: no sudo" >> $@; fi
-if chmod u+w $(execpath hello.cc) 2>/dev/null; then echo "FAIL: input chmod allowed" >> $@; r=1; else echo "ok: input chmod denied" >> $@; fi
+# The virtual build directory accepts chmod on inputs as a no-op, so try to
+# make the input writable, write to it, and check its contents didn't change.
+before=$$(shasum $(execpath hello.cc))
+chmod u+w $(execpath hello.cc) 2>/dev/null
 if (echo x >> $(execpath hello.cc)) 2>/dev/null; then echo "FAIL: input writable" >> $@; r=1; else echo "ok: input not writable" >> $@; fi
+if [ "$$before" = "$$(shasum $(execpath hello.cc))" ]; then echo "ok: input unchanged" >> $@; else echo "FAIL: input changed" >> $@; r=1; fi
 cat $@
 exit $$r
 """,

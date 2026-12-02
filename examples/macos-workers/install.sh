@@ -4,12 +4,12 @@
 # with the credential helper's JSON ({"headers": {...}}) on stdin.
 # Installs bb_worker and bb_runner as launchd daemons:
 #
-# - bb_worker runs as root. The credentials, local CAS, input cache and worker
-#   config live under /var/bb and are readable by root only. (A Namespace
+# - bb_worker runs as root. The credentials, local CAS and worker config live
+#   under /var/bb and are readable by root only. (A Namespace
 #   login user has passwordless sudo, so it is no weaker a boundary than root.)
 # - bb_runner, and so every action, runs as _bbrunner: no sudo, no access to
-#   the credentials, and no write access to the root-owned inputs bb_worker
-#   hardlinks from its cache into each action directory.
+#   the credentials or the worker's local CAS. Actions see their inputs
+#   read-only through bb_worker's NFSv4 build directory.
 set -euo pipefail
 die() { echo "$*" >&2; exit 1; }
 [[ $# -eq 5 ]] || die "usage: install.sh <release> <instance-id> <frontend-host> <scheduler-host> <browser-url> < helper-output.json"
@@ -64,11 +64,14 @@ for job in worker runner; do
   done
 done
 
+# Spotlight indexes the build directory churn and costs a couple of cores.
+mdutil -a -i off >/dev/null 2>&1 || true
+
 # /var/bb is traverse-only for other users; only build/, sock/ and bin/ are
 # reachable by _bbrunner.
 install -d -o root -g wheel -m 0711 "$root"
 install -d -o root -g wheel -m 0755 "$root/bin" "$root/build" "$root/log"
-install -d -o root -g wheel -m 0700 "$root/worker" "$root/cache" "$root/cas" "$root/cas/persistent_state"
+install -d -o root -g wheel -m 0700 "$root/worker" "$root/cas" "$root/cas/persistent_state"
 install -d -o "$runner_user" -g "$runner_user" -m 0755 "$root/sock"
 install -d -o "$runner_user" -g "$runner_user" -m 0700 "$root/home"
 

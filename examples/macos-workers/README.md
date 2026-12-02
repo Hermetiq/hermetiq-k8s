@@ -7,7 +7,11 @@ specific to Namespace except `up.sh` and `down.sh`.
 
 - tested with: Buildbarn chart 1.0.x, bb-remote-execution
   `20261113T075319Z-f22e022`, Envoy Gateway v1.7, macOS 15 with Xcode 15.4 to
-  16.4, Bazel 9.2
+  16.4, Bazel 9.2 and 9.3
+
+![macOS remote execution on Namespace](macos-workers.png)
+
+[`macos-workers.svg`](macos-workers.svg) is the editable source of the diagram.
 
 ## How it connects
 
@@ -37,18 +41,27 @@ shorter than the token lifetime. `up.sh` checks that for bearer JWTs.
 | --- | --- | --- |
 | `/var/bb` | root, 0711 | traverse only for other users |
 | `/var/bb/worker` | root, 0700 | credentials, worker config |
-| `/var/bb/cas`, `/var/bb/cache` | root, 0700 | local CAS, hardlinked input cache |
-| `/var/bb/build` | root, 0755 | action directories |
+| `/var/bb/cas` | root, 0700 | local CAS |
+| `/var/bb/build` | NFSv4 mount | action directories, served by `bb_worker` |
 | `/var/bb/bin` | root, 0755 | binaries, `run.sh`, `bb_runner.jsonnet`, `xcode.json` |
 | `/var/bb/sock` | `_bbrunner`, 0755 | runner socket |
 | `/var/bb/log` | root, 0755 | `worker.log`, `runner.log` |
 
 `bb_worker` runs as root. The Namespace login user has passwordless sudo, so
 root is no weaker a boundary. `bb_runner`, and so every action, runs as
-`_bbrunner`, a hidden account with no sudo, no access to the credentials or
-caches, and no write access to the root-owned inputs that `bb_worker`
-hardlinks from its cache. Concurrent actions on one Mac share `_bbrunner`, as
-actions in an in-cluster pod share a user.
+`_bbrunner`, a hidden account with no sudo and no access to the credentials or
+the local CAS. Concurrent actions on one Mac share `_bbrunner`, as actions in
+an in-cluster pod share a user.
+
+The build directory is bb_worker's virtual build directory over NFSv4: inputs
+appear read-only and on demand. A native build directory doesn't work here.
+It hardlinks every input into each action, and macOS reports a hardlinked
+executable's path as any of its links, so a toolchain that loads libraries
+from `@executable_path` (rustc does) intermittently finds another action's or
+the cache's copy. It also spends most of the worker's CPU creating and
+removing links. NFSv4 minor version 1 fails to mount on Namespace VMs, so the
+config uses 4.0. `install.sh` also turns off Spotlight, which otherwise
+indexes the build churn.
 
 `install.sh` also maps each `/Applications/Xcode_*.app` to the
 `XCODE_VERSION_OVERRIDE` value Bazel sends (`16.0.0.16A242d`) for
@@ -108,7 +121,12 @@ DURATION=4h ./up.sh 1      # SHAPE=6x14 MACOS=15.x
 appear in a command line. It prints each instance ID as soon as the instance
 exists. `down.sh` only destroys the IDs you pass.
 
-Use macOS 15 or later. Set `BB_RELEASE` to the bb-remote-execution tag of the
+Use macOS 15 or later. Large links need memory: a 14 GB instance slowed to a
+crawl linking a ~1 GB debug binary once its memory filled, so prefer 28 GB for
+big Rust or C++ targets. Namespace plans cap instance lifetime (three hours on
+the plan this was tested on), and `nsc extend` can't go past the cap.
+
+Set `BB_RELEASE` to the bb-remote-execution tag of the
 cluster's bb-worker image; `install.sh` pins the digests of the default tag and
 falls back to the release's `sha256` file for others.
 
@@ -134,11 +152,41 @@ cat bazel-bin/host_info.txt bazel-bin/isolation_check.txt
 
 - `host_info` prints the worker's macOS version, architecture and SDK.
 - `isolation_check` runs as `_bbrunner` and fails if the action can read the
-  credentials, list the cache, use sudo or change its input. It is never
+  credentials, list the worker's CAS, use sudo or change its input. It is never
   cached, so run it after any change to the worker setup.
 - `hello` is a `cc_binary` compiled and linked with Xcode on the worker. Build
   it from a Mac whose Xcode version is installed on the worker; Bazel
   configures the toolchain from the client's Xcode.
+
+## Codex
+
+[openai/codex](https://github.com/openai/codex) builds on these workers
+unchanged. Its macOS toolchain is hermetic (LLVM and a macOS SDK from the
+module graph), so the Mac client needs only Bazel. Bazel's host platform has
+no exec properties, so `--remote_default_exec_properties` sends every remote
+action to the Darwin queue. Don't use Codex's `--config=remote`, which targets
+its Linux platform.
+
+```
+# codex/user.bazelrc on a Mac client
+build --remote_executor=grpcs://bb.<your-domain>
+build --remote_instance_name=<instance>
+build --credential_helper=bb.<your-domain>=<helper>
+build --remote_default_exec_properties=OSFamily=Darwin
+build --remote_default_exec_properties=Arch=arm64
+```
+
+`bazel build //codex-rs/cli:codex` with one 8 vCPU / 14 GB worker:
+
+| Build | Time |
+| --- | --- |
+| From zero, every action executed | 26.6 min |
+| Cached, after `bazel clean` | 42 s |
+| Edit in `codex-rs/cli` | 36 s |
+| Edit in `codex-rs/core` | 9.5 min |
+
+The full build follows its critical path, so more workers won't shorten it
+much.
 
 ## Troubleshooting
 
@@ -149,11 +197,11 @@ cat bazel-bin/host_info.txt bazel-bin/isolation_check.txt
 | `RBAC: access denied` | Source address outside `WORKER_CIDRS`, or the token's `sub` isn't `WORKER_SUB`. |
 | `Attempted to use Xcode installation with version "..." while only [] are supported` | `/var/bb/bin/xcode.json` doesn't list that Xcode. |
 | `launchctl submit` fails | It doesn't work from SSH; `install.sh` uses system LaunchDaemons. |
+| `Library not loaded: @rpath/... (errno=13)` | A native build directory with hardlinked toolchains. Use the NFSv4 build directory. |
+| `Mounting NFS volume failed: invalid argument` | NFSv4 minor version 1; leave `minorVersion` unset. |
 
 ## Limits
 
-- Workers use a native build directory. bb_worker's NFSv4 virtual build
-  directory (macOS 15 and later) isn't set up.
 - Instances are started by hand. Namespace's Compute API can create them for
   an autoscaler.
 - Workers don't send Completed Action Logger events.
