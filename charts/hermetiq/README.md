@@ -36,7 +36,7 @@ How this README is organized:
 
 - [Licensing and trials](#licensing-and-trials)
 - [Hosts](#hosts)
-- [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, declared project settings, partitions
+- [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, optional declared project settings, partitions
 - [Routing](#routing): providers, TLS, Envoy Gateway policies, timeouts
 - [Redis-compatible cache](#redis-compatible-cache)
 - [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration)
@@ -804,20 +804,27 @@ project creation, clear both `bootstrap.projectName` and
 | `bootstrap.projectNamespace` | release namespace | Namespace Buildbarn runs in. Set it when Buildbarn is installed elsewhere. The bundled Grafana dashboards use it for their initial Buildbarn metrics filter. |
 | `bootstrap.namespaceBrowserUrl`, `bootstrap.namespaceDashboardUrl` | derived from `hosts.domainBase` | Buildbarn Browser and Grafana links stored with the namespace; see [Hosts](#hosts) |
 
-These values only create the project. To keep its settings, such as the cache
-client and the build-log bucket, in git and reapply them on every upgrade, see
-[Declared project settings](#declared-project-settings).
+These values only create the project. Configure its settings in the UI after
+installation. If you prefer to automate that configuration, such as the cache
+client and build-log bucket, see the optional
+[Declared project settings](#declared-project-settings) feature below.
 
 ### Declared project settings
 
-Project Settings can live in a JSON file under version control instead of being
-set by hand in the UI. You keep the file in a ConfigMap, and the bootstrap Job
-applies it on every install and upgrade, after the migrations. Projects and
-managed namespaces in the file become read-only in Project Settings, and the
-page names the file. If the database is rebuilt, the next `helm upgrade`
-restores them.
+**Optional and disabled by default.** This feature is not required for an
+initial install. Most users can leave `bootstrap.projectSettings` at its
+defaults and configure Project Settings manually in the UI after installing;
+no settings JSON file, ConfigMap or credential Secret is needed for this feature.
 
-Requirements:
+Opt in when you want to automate Project Settings instead of entering them by
+hand. You keep a JSON file in a ConfigMap, and the bootstrap Job applies it on
+every install and upgrade, after the migrations. Projects and managed
+namespaces in the file become read-only in Project Settings, and the page
+names the file. If the database is rebuilt, the next `helm upgrade` restores
+them.
+
+Requirements only when enabling this option:
+
 - Images that include this feature for the bootstrap Job, the API, publisher
   and subscribers, and the dashboard. <!-- TODO(release): name the minimum
   Hermetiq version once the cloud-native change ships. -->
@@ -837,7 +844,7 @@ Requirements:
 
 #### The settings file
 
-For a **new install**, copy and customize
+If you choose to enable this option for a **new install**, copy and customize
 [`custom-values/project-settings.json`](../../custom-values/project-settings.json).
 It declares project `0` and the `hermetiq` namespace, matching the installation
 guide's namespace and the chart's default project. Replace the `example.com`
@@ -851,7 +858,7 @@ add those settings if your installation needs them. Create the ConfigMap
 from your customized file and use its sha256
 in `bootstrap.projectSettings.configMap.sha256`.
 
-For an **existing install**, follow
+If you choose to enable it for an **existing install**, follow
 [Adopting on an existing install](#adopting-on-an-existing-install) to export
 the saved settings first. Applying the starter would reset omitted fields.
 

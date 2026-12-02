@@ -73,15 +73,17 @@ bootstrap:
   # https://<hosts.grafana or grafana.domainBase>/d/hermetiq-demo.
   namespaceDashboardUrl: ""
 
-  # Declared Project Settings (opt-in). Keep project and managed-namespace
-  # settings in a JSON file, in a ConfigMap you create. The bootstrap Job applies
+  # Optional automation, disabled by default and not needed for initial install.
+  # Leave configMap.name empty to configure Project Settings manually in the UI.
+  # To automate that configuration, keep project and managed-namespace settings
+  # in a JSON file, in a ConfigMap you create. The bootstrap Job applies
   # the file on every install and upgrade, and Project Settings becomes read-only
   # for the projects and namespaces it declares. Needs bootstrap.hook.enabled=true.
   # See "Declared project settings" in the chart README for the file format and
   # the adoption steps.
   projectSettings:
     configMap:
-      # ConfigMap holding the settings file. Create it, and the Secret below,
+      # ConfigMap holding the settings file. Create it, and any referenced Secret,
       # before upgrading. Empty leaves the feature off.
       name: ""
       key: project-settings.json

@@ -477,13 +477,19 @@ Sign in as an administrator and review **Project Settings** for each project:
 - cloud object storage for progress logs and its lifecycle policy
 - CAS and bytestream endpoints, instance names, aliases, TLS, and metadata
 
-Project settings are stored in Hermetiq's database. Manage them in the UI, or
-keep a JSON declaration in a ConfigMap and have `bootstrap.projectSettings`
-apply it on each Helm upgrade. Declared projects become read-only in the UI;
-see [Declared project settings](charts/hermetiq/README.md#declared-project-settings)
-and the [starter JSON](custom-values/project-settings.json). Review settings
-after adding a Buildbarn namespace or changing public endpoints. Several
-settings depend on cluster configuration:
+Project settings are stored in Hermetiq's database. For most installs, configure
+them in the UI after installation. No `project-settings.json` file or settings
+ConfigMap is required for the initial install.
+
+If you want to automate this configuration instead of entering it manually in
+the UI, you can opt in to `bootstrap.projectSettings`. It applies a JSON file
+from a ConfigMap on each install and upgrade, and makes the declared settings
+read-only in the UI. This option is disabled by default; see
+[Declared project settings](charts/hermetiq/README.md#declared-project-settings)
+and the [optional starter JSON](custom-values/project-settings.json).
+
+Review settings after adding a Buildbarn namespace or changing public
+endpoints. Several settings depend on cluster configuration:
 
 - **Completed Action Log** only receives data when the publisher admits
   Buildbarn workers through `publisher.trustedCalCidrs`; see
