@@ -33,7 +33,8 @@ bootstrap:
   # shows those projects read-only. See "Declared project settings" in the chart
   # README; create the ConfigMap (and any credential Secret) before upgrading.
   # New install: copy and customize ./project-settings.json (project 0 in the
-  # hermetiq namespace; replace example.com URLs). Existing install: export the
+  # hermetiq namespace; replace example.com URLs and adjust the CAS Service
+  # address if Buildbarn runs elsewhere). Existing install: export the
   # saved settings first, rather than applying the starter's defaults.
   # projectSettings:
   #   configMap:

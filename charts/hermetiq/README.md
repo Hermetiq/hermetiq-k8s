@@ -842,10 +842,13 @@ For a **new install**, copy and customize
 It declares project `0` and the `hermetiq` namespace, matching the installation
 guide's namespace and the chart's default project. Replace the `example.com`
 URLs and adjust both namespace references if Buildbarn runs elsewhere; also
-set `bootstrap.projectNamespace` to that namespace. The starter contains no
-credentials, CAS/ByteStream clients or artifact storage. Add those settings
-for your installation before applying the file, or leave them at their
-defaults. Create the ConfigMap from your customized file and use its sha256
+set `bootstrap.projectNamespace` to that namespace. Its namespace CAS client
+uses the Buildbarn chart's default internal frontend Service at
+`frontend-internal.hermetiq.svc.cluster.local:8980`, with plaintext in-cluster
+gRPC and ByteStream support. Adjust the address if the Service name or
+namespace differs. The starter contains no credentials or artifact storage;
+add those settings if your installation needs them. Create the ConfigMap
+from your customized file and use its sha256
 in `bootstrap.projectSettings.configMap.sha256`.
 
 For an **existing install**, follow

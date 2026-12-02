@@ -3,7 +3,12 @@
     "hermetiq": {
       "description": "Buildbarn namespace",
       "browserUrl": "https://browser.example.com",
-      "dashboardUrl": "https://grafana.example.com/d/hermetiq-demo"
+      "dashboardUrl": "https://grafana.example.com/d/hermetiq-demo",
+      "casClient": {
+        "address": "frontend-internal.hermetiq.svc.cluster.local:8980",
+        "insecure": true,
+        "supportsBytestream": true
+      }
     }
   },
   "projects": {
