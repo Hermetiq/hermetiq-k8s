@@ -12,8 +12,10 @@
 {{- end }}
 {{- if .Values.targetTrendsRefresh.enabled }}
 {{- $root := . }}
-{{- range $job := list (dict "name" (include "hermetiq-core.targetTrendsShortName" $root) "schedule" $root.Values.targetTrendsRefresh.shortSchedule "windows" "3d,7d") (dict "name" (include "hermetiq-core.targetTrendsLongName" $root) "schedule" $root.Values.targetTrendsRefresh.longSchedule "windows" "15d,30d") }}
-{{ include "hermetiq-core.dbadminCronJob" (dict "root" $root "name" $job.name "schedule" $job.schedule "workload" $root.Values.targetTrendsRefresh "args" (list "refresh-target-trends" (printf "--windows=%s" $job.windows | quote) "--concurrently")) }}
+{{- range $job := list (dict "name" (include "hermetiq-core.targetTrendsShortName" $root) "schedule" $root.Values.targetTrendsRefresh.shortSchedule) (dict "name" (include "hermetiq-core.targetTrendsLongName" $root) "schedule" $root.Values.targetTrendsRefresh.longSchedule) }}
+{{- if $job.schedule }}
+{{ include "hermetiq-core.dbadminCronJob" (dict "root" $root "name" $job.name "schedule" $job.schedule "workload" $root.Values.targetTrendsRefresh "args" (list "refresh-target-trends" (printf "--statement-timeout=%s" $root.Values.targetTrendsRefresh.statementTimeout | quote))) }}
 ---
+{{- end }}
 {{- end }}
 {{- end }}
