@@ -6,22 +6,21 @@
 # dialing scheduler:8983 directly and are not affected.
 #
 # Usage: ./gateway.sh | kubectl apply -f -
-# Env:   NAMESPACE      Buildbarn release namespace (scheduler Service)
-#        GATEWAY_NAME   Gateway the chart's routes attach to; its HTTPS
-#                       listener must cover workers.$BB_DOMAIN
-#        BB_DOMAIN      hosts.domainBase
+# Env:   RELEASE_NAMESPACE  Kubernetes namespace of the Buildbarn release
+#        GATEWAY_NAME       Gateway the chart's routes attach to; its HTTPS
+#                           listener must cover workers.$BB_DOMAIN
+#        BB_DOMAIN          hosts.domainBase
 #        JWT_ISSUER, JWT_AUDIENCE, JWKS_URI
-#                       the token issuer the frontend trusts (frontend.jwks)
-#        WORKER_SUB     sub claim of the client the workers use
-#        WORKER_CIDRS   comma-separated egress ranges of the worker machines
-#                       (Namespace: dashboard, Networking)
+#                           the token issuer the frontend trusts (frontend.jwks)
+#        WORKER_SUB         sub claim of the client the workers use
+#        WORKER_CIDRS       comma-separated egress ranges of the worker Macs
 set -euo pipefail
 
 die() { echo "$*" >&2; exit 1; }
-for v in NAMESPACE GATEWAY_NAME BB_DOMAIN JWT_ISSUER JWT_AUDIENCE JWKS_URI WORKER_SUB WORKER_CIDRS; do
+for v in RELEASE_NAMESPACE GATEWAY_NAME BB_DOMAIN JWT_ISSUER JWT_AUDIENCE JWKS_URI WORKER_SUB WORKER_CIDRS; do
   [[ -n "${!v:-}" ]] || die "set $v"
 done
-[[ "$NAMESPACE$GATEWAY_NAME" =~ ^[a-z0-9-]+$ ]] || die "invalid NAMESPACE or GATEWAY_NAME"
+[[ "$RELEASE_NAMESPACE$GATEWAY_NAME" =~ ^[a-z0-9-]+$ ]] || die "invalid RELEASE_NAMESPACE or GATEWAY_NAME"
 [[ "$BB_DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || die "invalid BB_DOMAIN"
 for v in JWT_ISSUER JWT_AUDIENCE JWKS_URI WORKER_SUB; do
   [[ "${!v}" =~ ^[A-Za-z0-9:/._@-]+$ ]] || die "invalid $v"
@@ -38,7 +37,7 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: GRPCRoute
 metadata:
   name: workers-bb-cloud-grpc
-  namespace: $NAMESPACE
+  namespace: $RELEASE_NAMESPACE
   labels:
     app.kubernetes.io/part-of: buildbarn
     app.kubernetes.io/component: external-workers
@@ -70,7 +69,7 @@ apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
 metadata:
   name: workers-bb-cloud-grpc-timeouts
-  namespace: $NAMESPACE
+  namespace: $RELEASE_NAMESPACE
   labels:
     app.kubernetes.io/part-of: buildbarn
     app.kubernetes.io/component: external-workers
@@ -90,7 +89,7 @@ apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
   name: workers-bb-cloud-grpc-auth
-  namespace: $NAMESPACE
+  namespace: $RELEASE_NAMESPACE
   labels:
     app.kubernetes.io/part-of: buildbarn
     app.kubernetes.io/component: external-workers

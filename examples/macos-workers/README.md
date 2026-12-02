@@ -1,15 +1,15 @@
 # macOS workers
 
 This example runs Buildbarn workers on Apple Silicon Macs outside the cluster,
-so Bazel actions that need macOS or Xcode can run remotely. It uses
-[Namespace](https://namespace.so) macOS instances, but nothing on the Mac is
-specific to Namespace except `up.sh` and `down.sh`.
+so Bazel actions that need macOS or Xcode can run remotely. The Macs can be
+cloud Mac VMs or your own hardware; anything you can reach over SSH as a user
+with passwordless sudo works.
 
 - tested with: Buildbarn chart 1.0.x, bb-remote-execution
   `20261113T075319Z-f22e022`, Envoy Gateway v1.7, macOS 15 with Xcode 15.4 to
   16.4, Bazel 9.2 and 9.3
 
-![macOS remote execution on Namespace](macos-workers.png)
+![macOS remote execution with Buildbarn](macos-workers.png)
 
 [`macos-workers.svg`](macos-workers.svg) is the editable source of the diagram.
 
@@ -29,9 +29,9 @@ HTTPS. Nothing connects in to the Mac.
 
 In-cluster pools keep dialing `scheduler:8983` directly and don't change.
 
-Each Mac gets its credentials once, when it starts. Instances are replaced
-before the token expires instead of refreshing it, so `DURATION` has to be
-shorter than the token lifetime. `up.sh` checks that for bearer JWTs.
+Each Mac gets its credentials once, at install. Nothing refreshes them, so
+replace or reinstall a worker before its token expires; `install-remote.sh`
+prints how long a bearer JWT has left.
 
 ## On the Mac
 
@@ -47,8 +47,8 @@ shorter than the token lifetime. `up.sh` checks that for bearer JWTs.
 | `/var/bb/sock` | `_bbrunner`, 0755 | runner socket |
 | `/var/bb/log` | root, 0755 | `worker.log`, `runner.log` |
 
-`bb_worker` runs as root. The Namespace login user has passwordless sudo, so
-root is no weaker a boundary. `bb_runner`, and so every action, runs as
+`bb_worker` runs as root, so keep the Mac dedicated to the worker: any account
+with sudo on it can read the credentials. `bb_runner`, and so every action, runs as
 `_bbrunner`, a hidden account with no sudo and no access to the credentials or
 the local CAS. Concurrent actions on one Mac share `_bbrunner`, as actions in
 an in-cluster pod share a user.
@@ -59,8 +59,8 @@ It hardlinks every input into each action, and macOS reports a hardlinked
 executable's path as any of its links, so a toolchain that loads libraries
 from `@executable_path` (rustc does) intermittently finds another action's or
 the cache's copy. It also spends most of the worker's CPU creating and
-removing links. NFSv4 minor version 1 fails to mount on Namespace VMs, so the
-config uses 4.0. `install.sh` also turns off Spotlight, which otherwise
+removing links. NFSv4 minor version 1 failed to mount on the macOS VMs this
+was tested on, so the config uses 4.0. `install.sh` also turns off Spotlight, which otherwise
 indexes the build churn.
 
 `install.sh` also maps each `/Applications/Xcode_*.app` to the
@@ -80,7 +80,7 @@ on the IP rule, check two things:
   `X-Forwarded-For` when hops are trusted.
 
 ```bash
-export NAMESPACE=<release-namespace> GATEWAY_NAME=<gateway> BB_DOMAIN=<your-domain>
+export RELEASE_NAMESPACE=<release-namespace> GATEWAY_NAME=<gateway> BB_DOMAIN=<your-domain>
 export JWT_ISSUER=<issuer> JWT_AUDIENCE=<audience> JWKS_URI=<jwks-url>
 export WORKER_SUB=<client-id>@clients WORKER_CIDRS=<cidr>,<cidr>
 ./gateway.sh | kubectl apply --dry-run=server -f -
@@ -88,8 +88,8 @@ export WORKER_SUB=<client-id>@clients WORKER_CIDRS=<cidr>,<cidr>
 ```
 
 Use the issuer and audience from the chart's `frontend.jwks`, so the same
-token works on the frontend. Namespace lists a workspace's egress ranges on the
-dashboard's Networking page.
+token works on the frontend. `WORKER_CIDRS` are the addresses the Macs connect
+from; cloud Mac providers usually publish fixed egress ranges.
 
 Then check that it rejects what it should, from a machine outside those ranges:
 
@@ -104,27 +104,29 @@ call -H "authorization: Bearer $TOKEN" -H 'x-forwarded-for: <cidr address>' "$u"
 
 A `13` means the request reached the scheduler, so the IP rule isn't enforced.
 
-## Start and stop workers
+## Install a worker
 
-You need `nsc` logged in to your Namespace workspace and a
+You need SSH access to the Mac as a user with passwordless sudo, and a
 [credential helper](https://github.com/EngFlow/credential-helper-spec) that
 returns the worker client's token for `https://bb.<your-domain>`.
 
 ```bash
 export BB_DOMAIN=<your-domain> CREDENTIAL_HELPER=<helper>
-DURATION=4h ./up.sh 1      # SHAPE=6x14 MACOS=15.x
-./down.sh                  # lists instance IDs
-./down.sh <instance-id>
+./install-remote.sh <user>@<mac> [worker-id]
 ```
 
-`up.sh` sends the credentials to `install.sh` over SSH stdin, so they never
-appear in a command line. It prints each instance ID as soon as the instance
-exists. `down.sh` only destroys the IDs you pass.
+`install-remote.sh` copies the configs and `install.sh` to the Mac and sends
+the credentials over SSH stdin, so they never appear in a command line.
+Running it again reinstalls the worker with fresh credentials. To stop a
+worker:
 
-Use macOS 15 or later. Large links need memory: a 14 GB instance slowed to a
-crawl linking a ~1 GB debug binary once its memory filled, so prefer 28 GB for
-big Rust or C++ targets. Namespace plans cap instance lifetime (three hours on
-the plan this was tested on), and `nsc extend` can't go past the cap.
+```bash
+ssh <user>@<mac> 'sudo launchctl bootout system/com.hermetiq.bb_worker; sudo launchctl bootout system/com.hermetiq.bb_runner'
+```
+
+Use macOS 15 or later. Large links need memory: a 14 GB Mac slowed to a crawl
+linking a ~1 GB debug binary once its memory filled, so prefer 28 GB for big
+Rust or C++ targets.
 
 Set `BB_RELEASE` to the bb-remote-execution tag of the
 cluster's bb-worker image; `install.sh` pins the digests of the default tag and
@@ -193,7 +195,7 @@ much.
 | Symptom | Cause |
 | --- | --- |
 | `transport: authentication handshake failed: EOF` | No SNI. Each client in `bb_worker.jsonnet` sets `tls.serverName`. |
-| `grpc-status 16` in `worker.log` | Missing or expired token. Replace the instance. |
+| `grpc-status 16` in `worker.log` | Missing or expired token. Reinstall the worker. |
 | `RBAC: access denied` | Source address outside `WORKER_CIDRS`, or the token's `sub` isn't `WORKER_SUB`. |
 | `Attempted to use Xcode installation with version "..." while only [] are supported` | `/var/bb/bin/xcode.json` doesn't list that Xcode. |
 | `launchctl submit` fails | It doesn't work from SSH; `install.sh` uses system LaunchDaemons. |
@@ -202,8 +204,7 @@ much.
 
 ## Limits
 
-- Instances are started by hand. Namespace's Compute API can create them for
-  an autoscaler.
+- Workers are installed by hand; nothing scales them with the queue.
 - Workers don't send Completed Action Logger events.
 - Give workers their own client. Anyone with the worker client's credentials
   and a machine in `WORKER_CIDRS` can register a worker, and a worker receives

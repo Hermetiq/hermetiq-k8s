@@ -33,9 +33,9 @@ expect.
 
 `macos-workers/` runs Buildbarn workers on Apple Silicon Macs outside the
 cluster, so actions that need macOS or Xcode run remotely. It includes the
-Gateway route and policy for the scheduler's worker API, scripts that set up
-Namespace macOS instances, and a Bazel workspace that checks the workers and
-their isolation.
+Gateway route and policy for the scheduler's worker API, a script that
+installs the worker on a Mac over SSH, a Bazel workspace that checks the
+workers and their isolation, and how to build openai/codex on them.
 
 - [macos-workers/README.md](macos-workers/README.md)
 

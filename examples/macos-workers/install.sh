@@ -1,26 +1,26 @@
 #!/bin/bash
-# Runs on the Mac as root, from up.sh:
-#   sudo bash install.sh <release> <instance-id> <frontend-host> <scheduler-host> <browser-url>
+# Runs on the Mac as root, from install-remote.sh:
+#   sudo bash install.sh <release> <worker-id> <frontend-host> <scheduler-host> <browser-url>
 # with the credential helper's JSON ({"headers": {...}}) on stdin.
 # Installs bb_worker and bb_runner as launchd daemons:
 #
 # - bb_worker runs as root. The credentials, local CAS and worker config live
-#   under /var/bb and are readable by root only. (A Namespace
-#   login user has passwordless sudo, so it is no weaker a boundary than root.)
+#   under /var/bb and are readable by root only. Keep the Mac dedicated to the
+#   worker: any account with sudo on it can read them.
 # - bb_runner, and so every action, runs as _bbrunner: no sudo, no access to
 #   the credentials or the worker's local CAS. Actions see their inputs
 #   read-only through bb_worker's NFSv4 build directory.
 set -euo pipefail
 die() { echo "$*" >&2; exit 1; }
-[[ $# -eq 5 ]] || die "usage: install.sh <release> <instance-id> <frontend-host> <scheduler-host> <browser-url> < helper-output.json"
+[[ $# -eq 5 ]] || die "usage: install.sh <release> <worker-id> <frontend-host> <scheduler-host> <browser-url> < helper-output.json"
 [[ "$(id -u)" -eq 0 ]] || die "run as root"
 release="$1"
-instance_id="$2"
+worker_id="$2"
 frontend_host="$3"
 scheduler_host="$4"
 browser_url="$5"
 [[ "$release" =~ ^[A-Za-z0-9._-]+$ ]] || die "invalid release"
-[[ "$instance_id" =~ ^[A-Za-z0-9._-]+$ ]] || die "invalid instance ID"
+[[ "$worker_id" =~ ^[A-Za-z0-9._-]+$ ]] || die "invalid worker ID"
 [[ "$frontend_host" =~ ^[A-Za-z0-9.-]+$ && "$scheduler_host" =~ ^[A-Za-z0-9.-]+$ ]] || die "invalid host"
 [[ "$browser_url" =~ ^https://[A-Za-z0-9.-]+$ ]] || die "invalid browser URL"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -78,7 +78,7 @@ install -d -o "$runner_user" -g "$runner_user" -m 0700 "$root/home"
 (umask 077 && jq -e '.headers | select(type == "object" and length > 0)' > "$root/worker/headers.json") \
   || die "expected credential helper JSON with headers on stdin"
 (umask 077 && cat > "$root/worker/env" <<ENV
-BB_INSTANCE_ID=$instance_id
+BB_WORKER_ID=$worker_id
 BB_FRONTEND_HOST=$frontend_host
 BB_SCHEDULER_HOST=$scheduler_host
 BB_BROWSER_URL=$browser_url

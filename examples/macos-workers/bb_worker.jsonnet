@@ -21,7 +21,7 @@
 //   BB_SCHEDULER_HOST  worker route from gateway.yaml, e.g. workers.example.com
 //   BB_BROWSER_URL     Buildbarn Browser, e.g. https://browser.example.com
 //   BB_CONCURRENCY     parallel actions, defaults to the CPU count
-//   BB_INSTANCE_ID     machine ID, shown as the worker ID
+//   BB_WORKER_ID       machine name, shown as the worker ID
 local root = std.extVar('BB_ROOT');
 
 // Headers from the credential helper ({"Authorization": ["Bearer ..."]}),
@@ -124,7 +124,8 @@ local frontend = { grpc: { client: client(std.extVar('BB_FRONTEND_HOST')) } };
   },
   buildDirectories: [{
     // Inputs appear on demand instead of being hardlinked into each action.
-    // NFSv4.0: minor version 1 fails to mount on Namespace macOS VMs.
+    // NFSv4.0: minor version 1 failed to mount on the macOS VMs this was
+    // tested on.
     virtual: {
       mount: {
         mountPath: root + '/build',
@@ -151,8 +152,7 @@ local frontend = { grpc: { client: client(std.extVar('BB_FRONTEND_HOST')) } };
       },
       environmentVariables: {},
       workerId: {
-        provider: 'namespace',
-        instance: std.extVar('BB_INSTANCE_ID'),
+        machine: std.extVar('BB_WORKER_ID'),
       },
       maximumFilePoolFileCount: 200000,
       maximumFilePoolSizeBytes: 12 * 1024 * 1024 * 1024,
