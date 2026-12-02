@@ -991,7 +991,7 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
-      backoffLimit: 1
+      backoffLimit: {{ if hasKey $workload "backoffLimit" }}{{ $workload.backoffLimit }}{{ else }}1{{ end }}
       {{- if $workload.activeDeadlineSeconds }}
       activeDeadlineSeconds: {{ $workload.activeDeadlineSeconds }}
       {{- end }}

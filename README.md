@@ -223,9 +223,9 @@ The following versions are released and tested together:
 
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
-| Hermetiq |       `1.0.2` |             `1.0.2` |
+| Hermetiq |       `1.0.3` |             `1.0.3` |
 | Buildbarn |       `1.0.2` |  `20261118T120531Z` |
-| BB Worker Operator |       `1.0.0` |            `v1.0.0` |
+| BB Worker Operator |       `1.0.1` |            `v1.0.1` |
 
 Run the three charts at these versions together. Hermetiq reads the
 configuration the Buildbarn chart renders, and the BB Worker Operator

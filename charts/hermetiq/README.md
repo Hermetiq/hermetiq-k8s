@@ -413,8 +413,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.0.2
-helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.0.2
+helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.0.3
+helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.0.3
 ```
 
 ## Install
@@ -479,7 +479,7 @@ values where they differ from the starter.
 
    ```bash
    helm template hmq oci://ghcr.io/hermetiq/hermetiq \
-     --version 1.0.2 \
+     --version 1.0.3 \
      --namespace hermetiq \
      --values hermetiq-values.yaml > /dev/null
    ```
@@ -491,7 +491,7 @@ Install the pinned OCI release:
 ```bash
 helm upgrade --install --namespace hermetiq hmq \
   oci://ghcr.io/hermetiq/hermetiq \
-  --version 1.0.2 \
+  --version 1.0.3 \
   --values hermetiq-values.yaml
 ```
 
@@ -837,8 +837,22 @@ has the partition arithmetic for long retention windows.
 |---|---|---|---|
 | `partition-maintenance` | `partitionMaintenance` | `0 1 * * *` | `pg_partman` maintenance for the analytics tables |
 | `progresses-partition-maintenance` | `progressesPartitionMaintenance` | `15 * * * *` | The same for `public.progresses` |
-| `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Refreshes target trends for the 3- and 7-day windows |
-| `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | `20 0 * * *` | Refreshes target trends for the 15- and 30-day windows |
+| `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Refreshes the hourly rollups shared by every target-trends window |
+| `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | Disabled (`""`) | Optional extra legacy schedule; repeats the same all-window refresh |
+
+Target refresh uses a five-minute per-statement limit, a 45-minute Kubernetes
+active deadline, and no immediate failed-Job retries. The hourly schedule tries
+again on its next tick. `statementTimeout`, `activeDeadlineSeconds` and
+`backoffLimit` can be overridden under `targetTrendsRefresh`.
+
+The newest-first refresh order, per-bucket commits and 40-minute refresh-pass
+budget require a BEP image containing the refreshed `dbadmin` implementation;
+updating the chart alone does not change the command inside an older image.
+The chart passes only the existing `--statement-timeout` flag so images without
+the new optional `--run-timeout` flag still start. Those images remain bounded
+by Kubernetes' 45-minute active deadline; the updated image also applies its
+40-minute command default. A scheduled refresh can continue remaining history
+on subsequent runs.
 
 Watch their most recent Jobs. The partitioned tables have no default
 partition: the schema bootstrap Job (`dbadmin migrate`) and the maintenance
@@ -1236,9 +1250,10 @@ Each of the first four has a dead-letter stream (`BEP_DLQ_STREAM`,
 Only the build-tool stream is replicated, because the whole ingest path
 depends on it; that is why [NATS needs three servers](#nats-jetstream). At
 startup, Hermetiq updates managed streams' `maxAge` and any configured
-positive `maxBytes` limit in place. Other settings, including subjects,
-storage, replicas and retention policy, keep their live values in v1.0.2;
-changing the JSON alone does not update them. The
+positive `maxBytes` limit in place. In v1.0.3 it also repairs action dead-letter
+subjects to accept current and legacy publishers. Other subjects, storage,
+replicas and retention policy keep their live values; changing the JSON alone
+does not update them. The
 [BB CAL dead-letter repair](#repair-the-bb-cal-dead-letter-stream) below
 covers streams created with the older subject pattern. To change the
 configuration file, copy the packaged file, edit it, and point
@@ -1287,9 +1302,8 @@ subscriber:
 ```
 
 This sets `BBCAL_DROP_UNKNOWN_INVOCATIONS=true` on every subscriber. It
-requires a service image that implements this flag; the chart's v1.0.2
-application image does not support it. Use a supporting application release
-before enabling the option.
+is supported by the chart's v1.0.3 application images; v1.0.2 images do not
+implement this flag.
 
 When enabled, the subscriber acknowledges and drops an action as soon as
 the invocation lookup confirms it is missing, including on the first
@@ -1807,7 +1821,7 @@ identity and cannot receive individual user revocation semantics.
 
 The API, publisher, schema bootstrap job, dashboard, and `grpc-auth-proxy`
 enforce the policy together, so their images must come from the same
-application release. The chart's default images are the `v1.0.2` release.
+application release. The chart's default images are the `v1.0.3` release.
 
 | Workload | Tag setting | Digest setting |
 |---|---|---|
@@ -2319,13 +2333,10 @@ api:
     maxSendMessageBytes: 33554432
 ```
 
-This requires an API image that implements `GRPC_MAX_SEND_MESSAGE_BYTES`.
-Older API images with a hardcoded 10 MiB limit ignore this setting. Deploy
-the API image containing this setting and the bounded Build History list
-responses together with the updated chart and dashboard image. The dashboard
-labels truncated lists as previews and retains the original pattern count.
-Changing only chart values on older API images does not remove their hardcoded
-10 MiB send limit.
+The chart's v1.0.3 API and dashboard images support this setting and bounded
+Build History list responses. The dashboard labels truncated lists as previews
+and retains the original pattern count. Older API images with a hardcoded
+10 MiB limit ignore this setting; upgrade the API and dashboard together.
 
 An API error such as `RESOURCE_EXHAUSTED: trying to send message larger than
 max (... vs. 20971520)` comes from this application limit, including when
@@ -3378,6 +3389,10 @@ The v1.0.2 application fixes fresh stream creation: it publishes to
 subjects, so an older stream still needs repair. A manual subject edit
 also survives subscriber restarts on v1.0.2; startup does not
 delete and recreate the stream.
+
+Hermetiq v1.0.3 repairs these subjects automatically at startup, preserving
+retained messages and unrelated subjects. Use the manual procedure below for
+older application images or to repair the stream before upgrading.
 
 Use explicit subjects to accept both versions during an upgrade:
 `bb.bbcal_dlq.>` plus `bb_0.bbcal_dlq.>` through
