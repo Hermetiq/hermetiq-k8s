@@ -1,15 +1,31 @@
-// bb_runner next to bb_worker on the same Mac, running as _bbrunner; see
-// bb_worker.jsonnet and install.sh.
+// bb_runner next to bb_worker on the same Mac. bb_runner runs as root, so
+// actions can't signal it or replace its socket, and starts every action as
+// _bbrunner. See bb_worker.jsonnet and install.sh.
+//
+// Environment variables (set by run.sh):
+//   BB_ROOT         /var/bb
+//   BB_RUNNER_UID   _bbrunner's user ID
+//   BB_RUNNER_GID   _bbrunner's primary group ID
 local root = std.extVar('BB_ROOT');
 
 {
   buildDirectoryPath: root + '/build',
   grpcServers: [{
-    // bb_worker (root) connects; sock/ is owned by _bbrunner.
+    // sock/ is root 0700, so only bb_worker (root) can connect.
     listenPaths: [root + '/sock/runner'],
     authenticationPolicy: { allow: {} },
     stopGracefully: true,
   }],
+  // Actions run as _bbrunner, without root's supplementary groups.
+  runCommandsAs: {
+    userId: std.parseInt(std.extVar('BB_RUNNER_UID')),
+    groupId: std.parseInt(std.extVar('BB_RUNNER_GID')),
+  },
+  // Each time no action is running, kill every _bbrunner process and remove
+  // the files _bbrunner owns outside the build directory (clean.sh), so
+  // nothing an action leaves behind reaches later actions.
+  cleanProcessTable: true,
+  runCommandCleaner: ['/bin/bash', root + '/bin/clean.sh'],
   // Each action gets its own TMPDIR inside its build directory instead of
   // sharing /tmp with other actions.
   setTmpdirEnvironmentVariable: true,

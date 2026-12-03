@@ -9,6 +9,7 @@
 //   BB_BROWSER_URL     Buildbarn Browser, e.g. https://browser.example.com
 //   BB_CONCURRENCY     parallel actions, defaults to CPU count
 //   BB_WORKER_ID       machine name shown as the worker ID
+//   BB_INSTANCE_NAME_PREFIX  the one instance name (tenant) this Mac serves
 local root = std.extVar('BB_ROOT');
 
 // Headers from the credential helper ({"Authorization": ["Bearer ..."]}),
@@ -103,7 +104,9 @@ local frontend = { grpc: { client: client(std.extVar('BB_FRONTEND_HOST')) } };
       // Loopback is reachable from actions; don't serve profiles there.
       enablePprof: false,
     },
-    setUmask: { umask: 0 },
+    // Files bb_worker creates (file pool, local CAS, sockets) are root-only;
+    // the file pool holds every action's output data.
+    setUmask: { umask: std.parseOctal('077') },
   },
   // Pages of files that actions write.
   filePool: {
@@ -118,7 +121,8 @@ local frontend = { grpc: { client: client(std.extVar('BB_FRONTEND_HOST')) } };
         nfsv4: {
           enforcedLeaseTime: '120s',
           announcedLeaseTime: '60s',
-          darwin: { socketPath: root + '/nfsv4.sock' },
+          // In root-only sock/, out of actions' reach.
+          darwin: { socketPath: root + '/sock/nfsv4' },
         },
       },
       maximumExecutionTimeoutCompensation: '3600s',
@@ -128,6 +132,9 @@ local frontend = { grpc: { client: client(std.extVar('BB_FRONTEND_HOST')) } };
     runners: [{
       endpoint: { address: 'unix://' + root + '/sock/runner' },
       concurrency: std.parseInt(std.extVar('BB_CONCURRENCY')),
+      // Every action on this Mac runs as the same _bbrunner account, so the
+      // Mac is one trust domain: serve one instance name (tenant) only.
+      instanceNamePrefix: std.extVar('BB_INSTANCE_NAME_PREFIX'),
       // Clients select this queue with exec_properties OSFamily=Darwin,
       // Arch=arm64. The scheduler matches the whole set exactly.
       platform: {

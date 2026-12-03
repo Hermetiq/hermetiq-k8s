@@ -165,10 +165,10 @@
   <!-- bb_runner -->
   <rect x="1134" y="482" width="382" height="144" rx="9" fill="#F5F3FF" stroke="#DDD6FE"/>
   <text class="t bt" x="1152" y="510">bb_runner</text>
-  <text class="t bs" x="1248" y="510">_bbrunner · no sudo</text>
-  <text class="t bs" x="1152" y="534">runs each action: rustc, clang, Xcode tools</text>
-  <text class="t bs" x="1152" y="555">per-action TMPDIR</text>
-  <text class="t bs" x="1152" y="576">cannot read credentials or the local CAS</text>
+  <text class="t bs" x="1248" y="510">root · launchd</text>
+  <text class="t bs" x="1152" y="534">starts each action as _bbrunner: no sudo, no home</text>
+  <text class="t bs" x="1152" y="555">per-action TMPDIR · clears leftovers when idle</text>
+  <text class="t bs" x="1152" y="576">actions can't read credentials, logs or the CAS</text>
   <circle cx="1488" cy="602" r="11" fill="#0F172A"/><text class="t num" x="1488" y="602">4</text>
   <line x1="1290" y1="482" x2="1290" y2="464" stroke="#64748B" stroke-width="1.6" marker-end="url(#ag)"/>
 

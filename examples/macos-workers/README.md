@@ -22,14 +22,23 @@ outbound over HTTPS:
 - **CAS and Action Cache:** uses the existing `bb.<your-domain>` frontend with
   the same credentials; no storage port is exposed.
 
-On the Mac, `bb_worker` runs as `root` with credentials and the local CAS in
-root-only paths under `/var/bb`, while `bb_runner` and all build actions run as
-an unprivileged `_bbrunner` account with no sudo and no access to credentials or
-the local CAS. Actions use `bb_worker`'s NFSv4 virtual build directory
+On the Mac, `bb_worker` and `bb_runner` run as `root`, with credentials, the
+local CAS, logs and their sockets in root-only paths under `/var/bb`. Build
+actions run as an unprivileged `_bbrunner` account with no sudo, no admin
+groups and no writable home; `install.sh` refuses to continue if the image
+gives it any of those. Actions use `bb_worker`'s NFSv4 virtual build directory
 (avoiding macOS hardlink issues with `@executable_path`), Spotlight indexing is
 disabled, and installed `/Applications/Xcode*.app` bundles are mapped into
 `/var/bb/bin/xcode.json`. Keep the Mac dedicated to the worker, since any user
 with sudo can read `/var/bb/worker`.
+
+Every action on a Mac runs as the same `_bbrunner` account, so one Mac is one
+trust domain. Each worker therefore serves a single instance name
+(`BB_INSTANCE_NAME`); give each tenant its own Macs. Whenever no action is
+running, `bb_runner` kills every `_bbrunner` process and `clean.sh` removes the
+files `_bbrunner` left outside the build directory, so leftovers from one build
+don't reach later ones. Actions running at the same time on one Mac can still
+see each other.
 
 ## 1. Expose the scheduler worker route
 
@@ -41,8 +50,16 @@ Your Gateway needs an HTTPS listener covering `workers.<your-domain>` (such as a
 - Verify no `ClientTrafficPolicy` trusts `X-Forwarded-For` hops (`SecurityPolicy`
   uses `clientCIDRs` because Envoy Gateway v1.7 ignores `sourceCIDRs`).
 - Create a dedicated OIDC client for workers (`WORKER_SUB`) using the same
-  issuer and audience configured in `frontend.jwks`. Anyone with that token from
-  `WORKER_CIDRS` can register a worker and receive build inputs.
+  issuer and audience configured in `frontend.jwks`, and never give its
+  credentials to a build client or credential helper. The scheduler trusts the
+  instance name, platform and worker ID a worker reports, so anyone holding
+  that token from `WORKER_CIDRS` can take actions from any queue, including the
+  in-cluster Linux pools, and return results for them. Keep the token only on
+  the Macs, where it is root-only.
+- Make sure only routes in the release namespace can attach to the listener
+  serving `workers.<your-domain>` (`allowedRoutes.namespaces.from: Same`, or a
+  selector for that namespace). Otherwise a route in another namespace can claim
+  the host and receive the workers' tokens without this policy.
 - If the scheduler `NetworkPolicy` is enabled, allow the Envoy Gateway pods via
   `scheduler.networkPolicy.additionalWorkerPeers`.
 
@@ -77,15 +94,16 @@ Requires SSH access to the Mac with passwordless sudo and a
 that returns headers for `https://bb.<your-domain>`.
 
 ```bash
-export BB_DOMAIN=<your-domain> CREDENTIAL_HELPER=<helper>
+export BB_DOMAIN=<your-domain> BB_INSTANCE_NAME=<instance> CREDENTIAL_HELPER=<helper>
 ./install-remote.sh <user>@<mac> [worker-id]
 ```
 
-`install-remote.sh` copies the configs and `install.sh` over SSH and sends
-credentials on stdin. Credentials are written once and not refreshed; re-run
-`install-remote.sh` to rotate them before expiry. Set `BB_RELEASE` to match your
-cluster's `bb-worker` image tag if it differs from the default in
-`install-remote.sh`.
+The worker serves only `BB_INSTANCE_NAME` (and instance names under it, such as
+`<instance>/ci`). `install-remote.sh` copies the configs and scripts over SSH
+and sends credentials on stdin. Credentials are written once and not
+refreshed; re-run `install-remote.sh` to rotate them before expiry. Set
+`BB_RELEASE` to match your cluster's `bb-worker` image tag if it differs from
+the default in `install-remote.sh`.
 
 To stop a worker:
 
@@ -106,18 +124,23 @@ build --remote_instance_name=<instance>
 build --credential_helper=bb.<your-domain>=<helper>
 ```
 
-Run the smoke and isolation checks:
+Run the smoke and isolation checks, with `--remote_instance_name` set to the
+worker's `BB_INSTANCE_NAME`:
 
 ```bash
 cd example
-bazel build //:host_info //:isolation_check
+bazel build //:host_info //:isolation_check --action_env=ISOLATION_RUN=$(uuidgen)
+bazel build //:isolation_check --action_env=ISOLATION_RUN=$(uuidgen)
 cat bazel-bin/host_info.txt bazel-bin/isolation_check.txt
 ```
 
 - `//:host_info` prints the worker's macOS version, architecture, and SDK.
 - `//:isolation_check` (never cached) verifies actions run as `_bbrunner` and
-  cannot read `/var/bb/worker`, list `/var/bb/cas`, use `sudo`, or mutate
-  inputs.
+  cannot read `/var/bb/worker`, the logs or the file pool, list `/var/bb/cas`,
+  use `sudo` or cron, signal `bb_runner` or reach its socket, hardlink
+  root-only files into outputs, write a home directory, or mutate inputs. It
+  leaves a process and a file behind, and the second run checks they were
+  cleaned up. A new `ISOLATION_RUN` value stops Bazel reusing the first result.
 - `//:hello` compiles and links a C++ binary with Xcode on the worker (run from
   a Mac client whose Xcode version is installed on the worker).
 
@@ -139,5 +162,7 @@ build --remote_default_exec_properties=Arch=arm64
 ## Caveats
 
 - No autoscaling: workers are provisioned and stopped manually.
+- One tenant per Mac: actions share one account, and cleanup runs only when the
+  Mac is idle.
 - Static credentials: tokens are injected at install time and not auto-refreshed.
 - No Completed Action Logger events are emitted by these workers.
