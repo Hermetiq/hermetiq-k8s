@@ -41,6 +41,12 @@ Rules for every diagram:
 - Number the arrows that make up the main path (1), (2), (3) in the order they
   happen. Put one numbered sentence per marker in the step list at the bottom
   of the diagram. One marker per step, and every marker has a step.
+- Under each box title, say in plain words what the component does for the
+  reader's build, as someone new to the system would put it. No ports,
+  Kubernetes object kinds, stream names or acronyms such as BFF or CAL in
+  boxes; put a port or setting only where the diagram is about it.
+- Every label needs to explain itself. If a shape (a pill, a dashed box) means
+  something, say what in the diagram.
 - Write steps as plain sentences: who does what to what, with the real
   component name. No adjectives, no marketing words, no "seamlessly" or
   "robust". A step should still make sense to someone who has not seen the

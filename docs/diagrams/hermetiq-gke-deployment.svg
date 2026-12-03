@@ -68,8 +68,8 @@
 
   <rect x="60" y="826" width="210" height="84" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
   <text class="t bt" x="78" y="854">OIDC provider</text>
-  <text class="t bs" x="78" y="876">issues every token; pods</text>
-  <text class="t bs" x="78" y="896">verify them with its JWKS</text>
+  <text class="t bs" x="78" y="876">your login service, which</text>
+  <text class="t bs" x="78" y="896">issues every sign-in token</text>
 
   <!-- client icons: brand marks from Simple Icons (CC0) -->
   <svg x="232" y="176" width="28" height="28" viewBox="0 0 24 24"><title>Bazel</title><path fill="#43A047" d="m11.7473 23.8198-5.4987-5.4987v-5.5349l5.4987 5.4986v5.535zm-.1036-17.6412-.0001-.0001.1768-.1768L5.9986.1799.1768 6.0018l.0001.0001 5.8217 5.8271 5.6451-5.6504zM0 6.5323v5.5347l5.7486 5.7539v-5.5347l-.1035-.1035.0001-.0001L0 6.5323zm17.6478 5.6504-5.6505-5.6505-5.6452 5.6504 5.6452 5.6453 5.6505-5.6452zm.1036 5.8885v-5.2853l-5.5042 5.4991v5.5351l5.5042-5.4991v-.2498zM24 6.5323l-5.6451 5.6503.0001.0001-.1036.1035v5.5346L24 12.067V6.5323zm-.1769-.5304.0001-.0001L18.0014.18l-5.8273 5.822 5.8273 5.8272 5.8217-5.8273z"/></svg>
@@ -114,32 +114,32 @@
     <rect x="620" y="686" width="430" height="110" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
   </g>
   <text class="t bt" x="640" y="196">bep-nats-pub</text>
-  <text class="t bs" x="640" y="218">Deployment · :50091</text>
-  <text class="t bs" x="640" y="240">checks tokens, publishes events to NATS</text>
-  <text class="t bs" x="640" y="262">also takes Buildbarn worker action logs (CAL)</text>
+  <text class="t bs" x="640" y="218">receives build events from Bazel and Buildbarn</text>
+  <text class="t bs" x="640" y="240">checks who sent them, then hands each event to</text>
+  <text class="t bs" x="640" y="262">NATS, so a slow database never loses data</text>
 
   <text class="t bt" x="640" y="326">bep-nats-sub-0 … bep-nats-sub-(N-1)</text>
-  <text class="t bs" x="640" y="348">one Deployment per partition, 1 replica each</text>
-  <text class="t bs" x="640" y="370">writes events to PostgreSQL in batches</text>
-  <text class="m mono" x="640" y="394">N = app.streamPartitionCount (default 9)</text>
+  <text class="t bs" x="640" y="348">save build events to PostgreSQL</text>
+  <text class="t bs" x="640" y="370">one per NATS partition, so the events of one</text>
+  <text class="t bs" x="640" y="394">build are always saved in order</text>
 
   <text class="t bt" x="640" y="456">web-ui</text>
-  <text class="t bs" x="640" y="478">dashboard · :80</text>
-  <text class="t bs" x="640" y="500">oauth2-proxy sign-in, then a BFF that</text>
-  <text class="t bs" x="640" y="520">sends the user's ID token to grpc-api</text>
+  <text class="t bs" x="640" y="478">the Hermetiq dashboard</text>
+  <text class="t bs" x="640" y="500">signs the user in, then asks grpc-api for the</text>
+  <text class="t bs" x="640" y="520">builds, tests and trends to show</text>
 
   <text class="t bt" x="640" y="586">grpc-api</text>
-  <text class="t bs" x="640" y="608">gRPC :50091 · REST :80 · MCP :5150</text>
-  <text class="t bs" x="640" y="630">query API and MCP server in one pod</text>
-  <text class="t bs" x="640" y="652">also serves api.&lt;domain&gt; for gRPC clients</text>
+  <text class="t bs" x="640" y="608">answers every question about stored builds</text>
+  <text class="t bs" x="640" y="630">serves the dashboard, AI assistants over MCP,</text>
+  <text class="t bs" x="640" y="652">and scripts that call the API directly</text>
 
   <text class="t bt" x="640" y="716">grafana-oauth2-proxy</text>
-  <text class="t bs" x="640" y="738">Deployment · :80</text>
-  <text class="t bs" x="640" y="760">reuses the dashboard sign-in session</text>
+  <text class="t bs" x="640" y="738">signs operators in to Grafana with the</text>
+  <text class="t bs" x="640" y="760">same login they use for the dashboard</text>
 
   <rect x="620" y="826" width="430" height="84" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
   <text class="t bt" x="640" y="854">Every Hermetiq pod</text>
-  <text class="t bs" x="640" y="878">pushes OTLP metrics to the collector</text>
+  <text class="t bs" x="640" y="878">reports its health metrics to the collector</text>
 
   <!-- ===== Zone D: installed separately ===== -->
   <rect x="1100" y="110" width="460" height="820" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
@@ -152,31 +152,31 @@
     <rect x="1120" y="826" width="420" height="84" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
   </g>
   <text class="t bt" x="1140" y="196">NATS JetStream</text>
-  <text class="t bs" x="1140" y="218">nats/nats Helm release, 3 servers</text>
-  <text class="m mono" x="1140" y="242">BEP_BUILD_TOOL_0 … BEP_BUILD_TOOL_(N-1)</text>
-  <text class="t bs" x="1140" y="264">one set of streams per partition</text>
+  <text class="t bs" x="1140" y="218">holds build events between receiving and saving</text>
+  <text class="t bs" x="1140" y="242">keeps them up to 30 minutes, so a restarting</text>
+  <text class="t bs" x="1140" y="264">subscriber picks up where it stopped</text>
 
   <text class="t zone" x="1140" y="324">DATA STORES</text>
   <rect x="1136" y="338" width="388" height="96" rx="9" fill="#F8FAFC" stroke="#E2E8F0"/>
   <text class="t bt" x="1154" y="364">PostgreSQL 16</text>
-  <text class="t bs" x="1154" y="386">system of record</text>
-  <text class="t bs" x="1154" y="408">time partitions managed by pg_partman</text>
+  <text class="t bs" x="1154" y="386">where all build data is stored</text>
+  <text class="t bs" x="1154" y="408">split by time, so old data is dropped on schedule</text>
   <rect x="1136" y="444" width="388" height="106" rx="9" fill="#F8FAFC" stroke="#E2E8F0"/>
   <text class="t bt" x="1154" y="470">Object storage</text>
-  <text class="t bs" x="1154" y="492">optional, set per project</text>
-  <text class="t bs" x="1154" y="514">GCS, S3-compatible or Azure Blob</text>
-  <text class="t bs" x="1154" y="536">holds progress logs</text>
+  <text class="t bs" x="1154" y="492">optional, chosen per project</text>
+  <text class="t bs" x="1154" y="514">keeps build logs out of PostgreSQL</text>
+  <text class="t bs" x="1154" y="536">GCS, S3-compatible or Azure Blob</text>
   <rect x="1136" y="560" width="388" height="92" rx="9" fill="#F8FAFC" stroke="#E2E8F0"/>
   <text class="t bt" x="1154" y="586">DragonflyDB</text>
-  <text class="t bs" x="1154" y="608">Redis-compatible cache</text>
-  <text class="t bs" x="1154" y="630">safe to lose, rebuilt on demand</text>
+  <text class="t bs" x="1154" y="608">cache that speeds up repeated lookups</text>
+  <text class="t bs" x="1154" y="630">safe to lose, it refills itself</text>
 
   <text class="t bt" x="1140" y="716">Grafana and VictoriaMetrics</text>
-  <text class="t bs" x="1140" y="738">vm-grafana dashboards</text>
-  <text class="t bs" x="1140" y="760">VictoriaMetrics stores the metrics</text>
+  <text class="t bs" x="1140" y="738">VictoriaMetrics stores service metrics,</text>
+  <text class="t bs" x="1140" y="760">Grafana shows them as dashboards</text>
 
   <text class="t bt" x="1140" y="854">OpenTelemetry Collector</text>
-  <text class="t bs" x="1140" y="878">receives OTLP on :4317</text>
+  <text class="t bs" x="1140" y="878">gathers metrics from every Hermetiq pod</text>
   <line x1="1330" y1="826" x2="1330" y2="800" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
 
   <!-- ===== Client arrows into the Gateway ===== -->
@@ -219,19 +219,19 @@
   <text class="t zone" x="64" y="992">HOW A BUILD GETS IN AND GETS READ</text>
   <g transform="translate(64,1026)">
     <circle cx="11" cy="0" r="11" fill="#0F172A"/><text class="t num" x="11" y="0">1</text>
-    <text class="t step" x="34" y="5">Bazel streams build events to bep.&lt;domain&gt; with a bearer JWT. The Gateway ends TLS and routes them to bep-nats-pub on :50091.</text>
+    <text class="t step" x="34" y="5">Bazel sends its build events to bep.&lt;domain&gt; with a sign-in token. The Gateway passes them to bep-nats-pub.</text>
     <circle cx="11" cy="28" r="11" fill="#0F172A"/><text class="t num" x="11" y="28">2</text>
-    <text class="t step" x="34" y="33">bep-nats-pub checks the token against the identity provider's JWKS and publishes each event to the partition picked from its invocation ID.</text>
+    <text class="t step" x="34" y="33">bep-nats-pub checks the token and hands each event to NATS, picking a partition from the build's ID so one build always stays together.</text>
     <circle cx="11" cy="56" r="11" fill="#0F172A"/><text class="t num" x="11" y="56">3</text>
-    <text class="t step" x="34" y="61">bep-nats-sub-&lt;i&gt; reads only partition i and writes the events to PostgreSQL in batches. Progress logs go to object storage if the project has a bucket.</text>
+    <text class="t step" x="34" y="61">The subscriber for that partition saves the events to PostgreSQL in batches. Build logs go to object storage if the project has one set up.</text>
     <circle cx="11" cy="84" r="11" fill="#0F172A"/><text class="t num" x="11" y="84">4</text>
-    <text class="t step" x="34" y="89">A user opens dashboard.&lt;domain&gt;, and oauth2-proxy in the web-ui pod signs them in with the identity provider.</text>
+    <text class="t step" x="34" y="89">A user opens dashboard.&lt;domain&gt; and signs in through your login service.</text>
     <circle cx="11" cy="112" r="11" fill="#0F172A"/><text class="t num" x="11" y="112">5</text>
-    <text class="t step" x="34" y="117">web-ui sends the user's ID token to grpc-api, which answers from PostgreSQL, object storage and the DragonflyDB cache.</text>
+    <text class="t step" x="34" y="117">web-ui asks grpc-api for builds, tests and trends, and grpc-api reads them from PostgreSQL, object storage and the cache.</text>
     <circle cx="11" cy="140" r="11" fill="#0F172A"/><text class="t num" x="11" y="140">6</text>
-    <text class="t step" x="34" y="145">AI assistants call the same grpc-api through mcp.&lt;domain&gt; on :5150, with the same token checks.</text>
+    <text class="t step" x="34" y="145">AI assistants ask the same grpc-api through mcp.&lt;domain&gt;, with the same sign-in checks.</text>
     <circle cx="11" cy="168" r="11" fill="#0F172A"/><text class="t num" x="11" y="168">7</text>
-    <text class="t step" x="34" y="173">Operators open grafana.&lt;domain&gt;. grafana-oauth2-proxy reuses the dashboard sign-in and forwards them to Grafana.</text>
-    <text class="t note" x="34" y="201">Every Hermetiq pod pushes OTLP metrics to the OpenTelemetry Collector, which writes them to VictoriaMetrics.</text>
+    <text class="t step" x="34" y="173">Operators open grafana.&lt;domain&gt;, sign in with their dashboard login, and see service health in Grafana.</text>
+    <text class="t note" x="34" y="201">Every Hermetiq pod reports health metrics to the OpenTelemetry Collector, which stores them in VictoriaMetrics.</text>
   </g>
 </svg>
