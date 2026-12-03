@@ -18,11 +18,12 @@ This file provides instructions and guidelines for AI coding assistants (includi
 
 ## Architecture diagrams
 
-The three diagrams in the README are hand-written SVG in `docs/diagrams/`,
+The four diagrams in the README are hand-written SVG in `docs/diagrams/`,
 rendered to PNGs of the same name in the repository root:
 
 | Source | Shows |
 |---|---|
+| `docs/diagrams/hermetiq-stack.svg` | What each chart installs, the services installed around them, and the install order |
 | `docs/diagrams/hermetiq-gke-deployment.svg` | Clients, Gateway routes, Hermetiq workloads and the services installed alongside them |
 | `docs/diagrams/hermetiq-nats-db-ingest.svg` | BEP ingest through JetStream partitions into PostgreSQL, and partition upkeep |
 | `docs/diagrams/hermetiq-buildbarn-diagram.svg` | One remote action through Buildbarn and the RbeWorker pools |
@@ -38,8 +39,8 @@ Rules for every diagram:
 - Every name, port, count and schedule must come from the charts or their
   READMEs. Check it there before you draw it; don't copy it from an older
   diagram. Where a value is configurable, show the default and say so.
-- Number the arrows that make up the main path (1), (2), (3) in the order they
-  happen. Put one numbered sentence per marker in the step list at the bottom
+- Number the main path (1), (2), (3) in the order it happens: the arrows of
+  a flow, or the install steps in the stack diagram. Put one numbered sentence per marker in the step list at the bottom
   of the diagram. One marker per step, and every marker has a step.
 - Under each box title, say in plain words what the component does for the
   reader's build, as someone new to the system would put it. No ports,

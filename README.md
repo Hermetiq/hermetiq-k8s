@@ -162,6 +162,11 @@ and operations:
 Each diagram numbers the main path and explains every step underneath it.
 The SVG sources are in [`docs/diagrams/`](docs/diagrams/).
 
+The first diagram shows what each chart installs and the order to install the
+stack in. The others follow a build through it.
+
+![The Hermetiq stack: what the hermetiq, bb-worker-operator and buildbarn charts install, and the install order](hermetiq-stack.png)
+
 ![Hermetiq platform: how build events get in and how people and AI assistants read them](hermetiq-gke-deployment.png)
 
 ![BEP ingest: JetStream partitions, subscribers and time-partitioned PostgreSQL tables](hermetiq-nats-db-ingest.png)

@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1600" height="1290" viewBox="0 0 1600 1290" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+  .t{font-family:'Noto Sans','DejaVu Sans',sans-serif;fill:#0F172A}
+  .h1{font-size:28px;font-weight:700}
+  .sub{font-size:15px;fill:#475569}
+  .zone{font-size:12.5px;font-weight:700;letter-spacing:1.6px;fill:#475569}
+  .bm{font-size:15px;font-weight:700}
+  .cm{font-size:14px;font-weight:700}
+  .bs{font-size:13px;fill:#475569}
+  .cs{font-size:12px;fill:#475569}
+  .lbl{font-size:12.5px;fill:#475569}
+  .num{font-size:13px;font-weight:700;fill:#ffffff;text-anchor:middle;dominant-baseline:central}
+  .leg{font-size:12.5px;fill:#334155}
+  .step{font-size:15px;fill:#1E293B}
+  .note{font-size:14px;fill:#475569}
+</style>
+    <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7C3AED"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748B"/></marker>
+  </defs>
+  <rect width="1600" height="1290" fill="#ffffff"/>
+  <text class="t h1" x="40" y="54">The Hermetiq stack</text>
+  <text class="t sub" x="40" y="82">What each of the three Helm charts installs, what you install around them, and the order to install it in</text>
+  <g transform="translate(1110,38)">
+    <line x1="0" y1="8" x2="34" y2="8" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <text class="t leg" x="44" y="12">build work between charts</text>
+    <line x1="230" y1="8" x2="264" y2="8" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+  <text class="t leg" x="274" y="12">settings one part uses</text>
+  <circle cx="17" cy="34" r="10" fill="#0F172A"/><text class="t num" x="17" y="34">1</text>
+  <text class="t leg" x="34" y="38">install order, see the list below</text>
+  </g>
+  <rect x="40" y="110" width="1520" height="150" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <circle cx="62" cy="138" r="11" fill="#0F172A"/><text class="t num" x="62" y="138">1</text>
+  <text class="t zone" x="82" y="142">SHARED SERVICES · YOU INSTALL THESE FIRST</text>
+  <rect x="60" y="160" width="155" height="82" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text class="t cm" x="72" y="184">Gateway or Ingress</text>
+  <text class="t cs" x="72" y="206">public HTTPS</text>
+  <text class="t cs" x="72" y="224">entry points</text>
+  <rect x="225" y="160" width="155" height="82" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text class="t cm" x="237" y="184">cert-manager</text>
+  <text class="t cs" x="237" y="206">TLS certificates,</text>
+  <text class="t cs" x="237" y="224">when charts need them</text>
+  <rect x="390" y="160" width="155" height="82" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text class="t cm" x="402" y="184">Login service</text>
+  <text class="t cs" x="402" y="206">OIDC provider that</text>
+  <text class="t cs" x="402" y="224">signs people in</text>
+  <rect x="555" y="160" width="155" height="82" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text class="t cm" x="567" y="184">PostgreSQL 16</text>
+  <text class="t cs" x="567" y="206">stores all</text>
+  <text class="t cs" x="567" y="224">build data</text>
+  <rect x="720" y="160" width="155" height="82" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text class="t cm" x="732" y="184">NATS JetStream</text>
+  <text class="t cs" x="732" y="206">holds build events</text>
+  <text class="t cs" x="732" y="224">until they are saved</text>
+  <rect x="885" y="160" width="155" height="82" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text class="t cm" x="897" y="184">DragonflyDB</text>
+  <text class="t cs" x="897" y="206">cache that speeds</text>
+  <text class="t cs" x="897" y="224">up Hermetiq</text>
+  <rect x="1050" y="160" width="155" height="82" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text class="t cm" x="1062" y="184">VictoriaMetrics</text>
+  <text class="t cs" x="1062" y="206">stores metrics,</text>
+  <text class="t cs" x="1062" y="224">includes Grafana</text>
+  <rect x="1215" y="160" width="155" height="82" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text class="t cm" x="1227" y="184">OTel Collector</text>
+  <text class="t cs" x="1227" y="206">gathers metrics</text>
+  <text class="t cs" x="1227" y="224">from every pod</text>
+  <rect x="1380" y="160" width="155" height="82" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text class="t cm" x="1392" y="184">KEDA</text>
+  <text class="t cs" x="1392" y="206">adds and removes</text>
+  <text class="t cs" x="1392" y="224">pods with demand</text>
+  <rect x="40" y="290" width="520" height="530" rx="14" fill="#F5F8FF" stroke="#D6E2F8"/>
+  <circle cx="62" cy="318" r="11" fill="#0F172A"/><text class="t num" x="62" y="318">2</text>
+  <text class="t zone" x="82" y="322">HERMETIQ CHART</text>
+  <rect x="590" y="290" width="420" height="530" rx="14" fill="#F7F5FF" stroke="#E4DDFB"/>
+  <circle cx="612" cy="318" r="11" fill="#0F172A"/><text class="t num" x="612" y="318">3</text>
+  <text class="t zone" x="632" y="322">BB-WORKER-OPERATOR CHART</text>
+  <rect x="1040" y="290" width="520" height="530" rx="14" fill="#F3FAF6" stroke="#D5EBDD"/>
+  <circle cx="1062" cy="318" r="11" fill="#0F172A"/><text class="t num" x="1062" y="318">4</text>
+  <text class="t zone" x="1082" y="322">BUILDBARN CHART</text>
+  <rect x="60" y="340" width="480" height="58" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="t bm" x="78" y="364">Shared sign-in settings</text>
+  <text class="t bs" x="78" y="384">the dashboard login, reused by Buildbarn Browser and Grafana</text>
+  <rect x="60" y="408" width="480" height="58" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+  <text class="t bm" x="78" y="432">web-ui</text>
+  <text class="t bs" x="78" y="452">the dashboard people open in a browser</text>
+  <rect x="60" y="476" width="480" height="58" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+  <text class="t bm" x="78" y="500">grpc-api</text>
+  <text class="t bs" x="78" y="520">answers the dashboard, AI assistants and API calls</text>
+  <rect x="60" y="544" width="480" height="58" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+  <text class="t bm" x="78" y="568">grafana-oauth2-proxy</text>
+  <text class="t bs" x="78" y="588">signs operators in to Grafana</text>
+  <rect x="60" y="612" width="480" height="58" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+  <text class="t bm" x="78" y="636">Database jobs</text>
+  <text class="t bs" x="78" y="656">set up tables on each install, keep time partitions ahead</text>
+  <rect x="60" y="680" width="480" height="58" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+  <text class="t bm" x="78" y="704">bep-nats-sub-0 … bep-nats-sub-(N-1)</text>
+  <text class="t bs" x="78" y="724">save build events to PostgreSQL, one per NATS partition</text>
+  <rect x="60" y="748" width="480" height="58" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+  <text class="t bm" x="78" y="772">bep-nats-pub</text>
+  <text class="t bs" x="78" y="792">receives build events and worker action logs</text>
+  <rect x="610" y="408" width="380" height="58" rx="10" fill="#ffffff" stroke="#DDD6FE" stroke-width="1.5"/>
+  <text class="t bm" x="628" y="432">RbeWorker resource type</text>
+  <text class="t bs" x="628" y="452">lets you describe a worker pool in YAML</text>
+  <rect x="610" y="476" width="380" height="58" rx="10" fill="#ffffff" stroke="#DDD6FE" stroke-width="1.5"/>
+  <text class="t bm" x="628" y="500">bb-worker-operator</text>
+  <text class="t bs" x="628" y="520">makes worker pods and an autoscaler per pool</text>
+  <rect x="1060" y="340" width="480" height="58" rx="10" fill="#ffffff" stroke="#BBE3C8" stroke-width="1.5"/>
+  <text class="t bm" x="1078" y="364">browser</text>
+  <text class="t bs" x="1078" y="384">web page to inspect actions, behind the shared login</text>
+  <rect x="1060" y="408" width="480" height="58" rx="10" fill="#ffffff" stroke="#BBE3C8" stroke-width="1.5"/>
+  <text class="t bm" x="1078" y="432">frontend</text>
+  <text class="t bs" x="1078" y="452">front door for Bazel's cache and remote runs</text>
+  <rect x="1060" y="476" width="480" height="58" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="t bm" x="1078" y="500">Worker settings</text>
+  <text class="t bs" x="1078" y="520">shared Buildbarn config that the operator reads</text>
+  <rect x="1060" y="544" width="480" height="58" rx="10" fill="#ffffff" stroke="#BBE3C8" stroke-width="1.5"/>
+  <text class="t bm" x="1078" y="568">Login key sync</text>
+  <text class="t bs" x="1078" y="588">keeps the frontend's copy of your login keys current</text>
+  <rect x="1060" y="612" width="480" height="58" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="t bm" x="1078" y="636">bb-portal, remote-asset</text>
+  <text class="t bs" x="1078" y="656">optional: build-event UI, fetching files by URL</text>
+  <rect x="1060" y="680" width="230" height="126" rx="10" fill="#ffffff" stroke="#BBE3C8" stroke-width="1.5"/>
+  <text class="t bm" x="1078" y="706">scheduler</text>
+  <text class="t bs" x="1078" y="730">queues actions and hands</text>
+  <text class="t bs" x="1078" y="750">each one to a matching</text>
+  <text class="t bs" x="1078" y="770">worker</text>
+  <rect x="1310" y="680" width="230" height="126" rx="10" fill="#ffffff" stroke="#BBE3C8" stroke-width="1.5"/>
+  <text class="t bm" x="1328" y="706">storage</text>
+  <text class="t bs" x="1328" y="730">build files and cached</text>
+  <text class="t bs" x="1328" y="750">results, 3 shards</text>
+  <text class="t bs" x="1328" y="770">by default</text>
+  <rect x="40" y="850" width="1520" height="160" rx="14" fill="#F7F5FF" stroke="#E4DDFB"/>
+  <circle cx="62" cy="878" r="11" fill="#0F172A"/><text class="t num" x="62" y="878">5</text>
+  <text class="t zone" x="82" y="882">WORKER POOLS · IN THE BUILDBARN NAMESPACE</text>
+  <rect x="60" y="900" width="480" height="90" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="t bm" x="78" y="926">RbeWorker pools</text>
+  <text class="t bs" x="78" y="948">YAML you apply, one per kind of worker, starting</text>
+  <text class="t bs" x="78" y="968">from the samples; bb-worker-operator reads them</text>
+  <rect x="820" y="900" width="720" height="90" rx="10" fill="#ffffff" stroke="#7C3AED" stroke-width="1.5"/>
+  <text class="t bm" x="838" y="926">Worker pods</text>
+  <text class="t bs" x="838" y="948">bb_worker takes actions from the scheduler, bb_runner runs them,</text>
+  <text class="t bs" x="838" y="968">and a KEDA autoscaler per pool adds or removes pods as the queue changes</text>
+  <line x1="540" y1="369" x2="1058" y2="369" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+  <text class="t lbl" x="800" y="360" text-anchor="middle">Browser reuses the dashboard login</text>
+  <line x1="1060" y1="505" x2="992" y2="505" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+  <line x1="900" y1="534" x2="900" y2="898" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+  <text class="t lbl" x="912" y="700">creates</text>
+  <line x1="1175" y1="900" x2="1175" y2="808" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <text class="t lbl" x="1187" y="840">take actions</text>
+  <line x1="1425" y1="900" x2="1425" y2="808" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <text class="t lbl" x="1437" y="840">read and write files</text>
+  <path d="M860,900 V835 H300 V808" fill="none" stroke="#7C3AED" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ap)"/>
+  <text class="t lbl" x="580" y="862">workers report each action they run</text>
+  <rect x="40" y="1040" width="1520" height="226" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="t zone" x="64" y="1072">INSTALL ORDER</text>
+  <circle cx="75" cy="1106" r="11" fill="#0F172A"/><text class="t num" x="75" y="1106">1</text>
+  <text class="t step" x="98" y="1111">Install the shared services: a Gateway or Ingress, cert-manager if needed, your login service, PostgreSQL, NATS, DragonflyDB, VictoriaMetrics, the OpenTelemetry Collector and KEDA.</text>
+  <circle cx="75" cy="1134" r="11" fill="#0F172A"/><text class="t num" x="75" y="1134">2</text>
+  <text class="t step" x="98" y="1139">Install the hermetiq chart. It runs the dashboard, the API and the build-event pipeline, and creates the sign-in settings that Buildbarn Browser and Grafana reuse.</text>
+  <circle cx="75" cy="1162" r="11" fill="#0F172A"/><text class="t num" x="75" y="1162">3</text>
+  <text class="t step" x="98" y="1167">Install the bb-worker-operator chart. It adds the RbeWorker resource type and the operator that manages worker pools.</text>
+  <circle cx="75" cy="1190" r="11" fill="#0F172A"/><text class="t num" x="75" y="1190">4</text>
+  <text class="t step" x="98" y="1195">Install the buildbarn chart: the cache and remote-execution services, plus the worker settings the operator reads.</text>
+  <circle cx="75" cy="1218" r="11" fill="#0F172A"/><text class="t num" x="75" y="1218">5</text>
+  <text class="t step" x="98" y="1223">Apply RbeWorker pools. The operator turns each one into worker pods and an autoscaler, and the workers report each action they run to Hermetiq.</text>
+  <text class="t note" x="98" y="1251">Run the three charts at the versions in the supported chart bundle. They are released and tested together.</text>
+</svg>
