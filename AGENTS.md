@@ -45,8 +45,11 @@ Rules for every diagram:
   component name. No adjectives, no marketing words, no "seamlessly" or
   "robust". A step should still make sense to someone who has not seen the
   diagram.
-- Use only real component names as box titles. No icons, 3D, glass, glows or
-  gradients. White boxes, light zone backgrounds, one font family.
+- Use only real component names as box titles. White boxes, light zone
+  backgrounds, one font family. No 3D, glass, glows or gradients.
+- Icons go only beside the titles of clients and outside services. Use flat
+  brand marks from Simple Icons (CC0) in their brand color, or a plain glyph
+  drawn in the SVG. No decorative icons inside the cluster.
 - Keep the shared legend: blue for client requests, purple for build events or
   worker traffic, dashed gray for side paths such as tokens, reads, scaling and
   metrics.
