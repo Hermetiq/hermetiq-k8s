@@ -1,15 +1,7 @@
 #!/bin/bash
-# Runs on the Mac as root, from install-remote.sh:
-#   sudo bash install.sh <release> <worker-id> <frontend-host> <scheduler-host> <browser-url>
-# with the credential helper's JSON ({"headers": {...}}) on stdin.
-# Installs bb_worker and bb_runner as launchd daemons:
-#
-# - bb_worker runs as root. The credentials, local CAS and worker config live
-#   under /var/bb and are readable by root only. Keep the Mac dedicated to the
-#   worker: any account with sudo on it can read them.
-# - bb_runner, and so every action, runs as _bbrunner: no sudo, no access to
-#   the credentials or the worker's local CAS. Actions see their inputs
-#   read-only through bb_worker's NFSv4 build directory.
+# Runs on the Mac as root (invoked by install-remote.sh):
+#   sudo bash install.sh <release> <worker-id> <frontend-host> <scheduler-host> <browser-url> < helper-output.json
+# Installs bb_worker (root) and bb_runner (_bbrunner) as launchd daemons under /var/bb.
 set -euo pipefail
 die() { echo "$*" >&2; exit 1; }
 [[ $# -eq 5 ]] || die "usage: install.sh <release> <worker-id> <frontend-host> <scheduler-host> <browser-url> < helper-output.json"
@@ -28,8 +20,7 @@ root=/var/bb
 runner_user=_bbrunner
 base="https://github.com/buildbarn/bb-remote-execution/releases/download/$release"
 
-# Digests of the default release (the bb-worker image in Buildbarn chart 1.0.x), so the check doesn't rely only on the
-# sha256 file published next to the binaries.
+# Pinned digests for the default release (matches Buildbarn chart 1.0.x).
 pinned() {
   case "$release/$1" in
     20261113T075319Z-f22e022/bb_worker) echo 5da8e6427c8d4b28b7738eaa443ad48419f3e41f4d47e8f068b4f868523fa930 ;;

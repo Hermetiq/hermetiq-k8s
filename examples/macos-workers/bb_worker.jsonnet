@@ -1,27 +1,14 @@
-// bb_worker for a macOS machine outside the cluster.
+// bb_worker config for an external macOS machine.
+// Scheduler, CAS, and AC connect through the public gateway with credential
+// headers; actions run in an NFSv4 virtual build directory under _bbrunner.
 //
-// Compared with the worker config bb-worker-operator generates for in-cluster
-// pools:
-// - Scheduler, CAS and AC go through the public gateway with the client's
-//   credential headers instead of scheduler:8983 and storage-N:8981.
-// - Virtual build directory over NFSv4 (macOS has no FUSE). A native build
-//   directory hardlinks inputs into every action, and macOS reports a
-//   hardlinked executable's path as any of its links, so toolchains that load
-//   libraries from @executable_path (rustc, for one) find the wrong files.
-// - No FSAC prefetching (the frontend doesn't serve it) and no Completed
-//   Action Logger.
-//
-// bb_worker runs as root; bb_runner and the actions run as _bbrunner (see
-// install.sh for the directory layout and permissions).
-//
-// bb-storage passes every environment variable to Jsonnet as std.extVar.
-// run.sh sets these from /var/bb/worker/env:
+// Environment variables (set by run.sh from /var/bb/worker/env):
 //   BB_ROOT            /var/bb
 //   BB_FRONTEND_HOST   Buildbarn frontend, e.g. bb.example.com
-//   BB_SCHEDULER_HOST  worker route from gateway.yaml, e.g. workers.example.com
+//   BB_SCHEDULER_HOST  worker route from gateway.sh, e.g. workers.example.com
 //   BB_BROWSER_URL     Buildbarn Browser, e.g. https://browser.example.com
-//   BB_CONCURRENCY     parallel actions, defaults to the CPU count
-//   BB_WORKER_ID       machine name, shown as the worker ID
+//   BB_CONCURRENCY     parallel actions, defaults to CPU count
+//   BB_WORKER_ID       machine name shown as the worker ID
 local root = std.extVar('BB_ROOT');
 
 // Headers from the credential helper ({"Authorization": ["Bearer ..."]}),
@@ -123,9 +110,8 @@ local frontend = { grpc: { client: client(std.extVar('BB_FRONTEND_HOST')) } };
     blockDevice: { file: { path: root + '/filepool', sizeBytes: 16 * 1024 * 1024 * 1024 } },
   },
   buildDirectories: [{
-    // Inputs appear on demand instead of being hardlinked into each action.
-    // NFSv4.0: minor version 1 failed to mount on the macOS VMs this was
-    // tested on.
+    // NFSv4.0 virtual build directory (minor version 1 fails to mount on macOS VMs);
+    // avoids hardlinks that break @executable_path lookups on macOS.
     virtual: {
       mount: {
         mountPath: root + '/build',

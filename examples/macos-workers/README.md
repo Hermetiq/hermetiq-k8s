@@ -1,150 +1,112 @@
 # macOS workers
 
-This example runs Buildbarn workers on Apple Silicon Macs outside the cluster,
-so Bazel actions that need macOS or Xcode can run remotely. The Macs are VMs
-from a Mac VM provider (or your own hardware); anything you can reach over SSH
-as a user with passwordless sudo works.
+Run Buildbarn workers on Apple Silicon Macs outside the Kubernetes cluster so
+Bazel actions requiring macOS or Xcode execute remotely. Any Apple Silicon Mac
+running macOS 15+ reachable over SSH with passwordless sudo works (cloud Mac VMs
+or your own hardware).
 
-- tested with: Buildbarn chart 1.0.x, bb-remote-execution
-  `20261113T075319Z-f22e022`, Envoy Gateway v1.7, macOS 15 with Xcode 15.4 to
-  16.4, Bazel 9.2 and 9.3
+Tested with Buildbarn chart 1.0.x and Envoy Gateway v1.7.
 
 ![macOS remote execution with Buildbarn](macos-workers.png)
 
-[`macos-workers.svg`](macos-workers.svg) is the editable source of the diagram.
+## Architecture
 
-## How it connects
+Each Mac runs the upstream `bb_worker` and `bb_runner` `darwin_arm64` binaries
+as launchd daemons, registers as `OSFamily=Darwin`, `Arch=arm64`, and connects
+outbound over HTTPS:
 
-Each Mac runs the upstream `bb_worker` and `bb_runner` darwin_arm64 release
-binaries, the same release as the cluster's bb-worker image. They register
-with the scheduler as `OSFamily=Darwin`, `Arch=arm64` and connect out over
-HTTPS. Nothing connects in to the Mac.
+- **Scheduler:** `workers.<your-domain>` routes to `scheduler:8983`, restricted
+  to `OperationQueue/Synchronize` and gated by an Envoy Gateway `SecurityPolicy`
+  requiring a dedicated worker JWT (`sub` claim) and source IP in
+  `WORKER_CIDRS`. In-cluster pools are unaffected.
+- **CAS and Action Cache:** uses the existing `bb.<your-domain>` frontend with
+  the same credentials; no storage port is exposed.
 
-- Scheduler: a new hostname, `workers.<your-domain>`, routed to
-  `scheduler:8983`. Only `OperationQueue/Synchronize`, the call workers use, is
-  allowed. An Envoy Gateway SecurityPolicy requires a JWT for one client (its
-  `sub` claim) and a source address in the Macs' egress ranges.
-- CAS and Action Cache: the existing frontend, `bb.<your-domain>`, with the
-  same credentials. No storage port is exposed.
+On the Mac, `bb_worker` runs as `root` with credentials and the local CAS in
+root-only paths under `/var/bb`, while `bb_runner` and all build actions run as
+an unprivileged `_bbrunner` account with no sudo and no access to credentials or
+the local CAS. Actions use `bb_worker`'s NFSv4 virtual build directory
+(avoiding macOS hardlink issues with `@executable_path`), Spotlight indexing is
+disabled, and installed `/Applications/Xcode*.app` bundles are mapped into
+`/var/bb/bin/xcode.json`. Keep the Mac dedicated to the worker, since any user
+with sudo can read `/var/bb/worker`.
 
-In-cluster pools keep dialing `scheduler:8983` directly and don't change.
+## 1. Expose the scheduler worker route
 
-Each Mac gets its credentials once, at install. Nothing refreshes them, so
-replace or reinstall a worker before its token expires; `install-remote.sh`
-prints how long a bearer JWT has left.
+Your Gateway needs an HTTPS listener covering `workers.<your-domain>` (such as a
+`*.<your-domain>` wildcard). Before applying the policy:
 
-## On the Mac
-
-`install.sh` sets up two launchd daemons:
-
-| Path | Owner, mode | Holds |
-| --- | --- | --- |
-| `/var/bb` | root, 0711 | traverse only for other users |
-| `/var/bb/worker` | root, 0700 | credentials, worker config |
-| `/var/bb/cas` | root, 0700 | local CAS |
-| `/var/bb/build` | NFSv4 mount | action directories, served by `bb_worker` |
-| `/var/bb/bin` | root, 0755 | binaries, `run.sh`, `bb_runner.jsonnet`, `xcode.json` |
-| `/var/bb/sock` | `_bbrunner`, 0755 | runner socket |
-| `/var/bb/log` | root, 0755 | `worker.log`, `runner.log` |
-
-`bb_worker` runs as root, so keep the Mac dedicated to the worker: any account
-with sudo on it can read the credentials. `bb_runner`, and so every action, runs as
-`_bbrunner`, a hidden account with no sudo and no access to the credentials or
-the local CAS. Concurrent actions on one Mac share `_bbrunner`, as actions in
-an in-cluster pod share a user.
-
-The build directory is bb_worker's virtual build directory over NFSv4: inputs
-appear read-only and on demand. A native build directory doesn't work here.
-It hardlinks every input into each action, and macOS reports a hardlinked
-executable's path as any of its links, so a toolchain that loads libraries
-from `@executable_path` (rustc does) intermittently finds another action's or
-the cache's copy. It also spends most of the worker's CPU creating and
-removing links. NFSv4 minor version 1 failed to mount on the macOS VMs this
-was tested on, so the config uses 4.0. `install.sh` also turns off Spotlight, which otherwise
-indexes the build churn.
-
-`install.sh` also maps each `/Applications/Xcode_*.app` to the
-`XCODE_VERSION_OVERRIDE` value Bazel sends (`16.0.0.16A242d`) for
-`bb_runner`'s `appleXcodeDeveloperDirectories`.
-
-## Set up the route
-
-The chart's Gateway must have an HTTPS listener that covers
-`workers.<your-domain>`; a wildcard for `*.<your-domain>` does. Before you rely
-on the IP rule, check two things:
-
-- The gateway's LoadBalancer Service has `externalTrafficPolicy: Local`, so
-  Envoy sees the client's address.
-- No ClientTrafficPolicy trusts `X-Forwarded-For` hops. Envoy Gateway v1.7
-  ignores `sourceCIDRs`, so the rule uses `clientCIDRs`, which follows
-  `X-Forwarded-For` when hops are trusted.
+- Verify the Gateway LoadBalancer Service sets `externalTrafficPolicy: Local` so
+  Envoy sees real client IPs.
+- Verify no `ClientTrafficPolicy` trusts `X-Forwarded-For` hops (`SecurityPolicy`
+  uses `clientCIDRs` because Envoy Gateway v1.7 ignores `sourceCIDRs`).
+- Create a dedicated OIDC client for workers (`WORKER_SUB`) using the same
+  issuer and audience configured in `frontend.jwks`. Anyone with that token from
+  `WORKER_CIDRS` can register a worker and receive build inputs.
+- If the scheduler `NetworkPolicy` is enabled, allow the Envoy Gateway pods via
+  `scheduler.networkPolicy.additionalWorkerPeers`.
 
 ```bash
 export RELEASE_NAMESPACE=<release-namespace> GATEWAY_NAME=<gateway> BB_DOMAIN=<your-domain>
 export JWT_ISSUER=<issuer> JWT_AUDIENCE=<audience> JWKS_URI=<jwks-url>
 export WORKER_SUB=<client-id>@clients WORKER_CIDRS=<cidr>,<cidr>
-./gateway.sh | kubectl apply --dry-run=server -f -
 ./gateway.sh | kubectl apply -f -
 ```
 
-Use the issuer and audience from the chart's `frontend.jwks`, so the same
-token works on the frontend. `WORKER_CIDRS` are the addresses the Macs connect
-from; Mac VM providers usually publish fixed egress ranges.
-
-Then check that it rejects what it should, from a machine outside those ranges:
+Verify rejection from a host outside `WORKER_CIDRS`:
 
 ```bash
-call() { curl -s --http2 -o /dev/null -D - -X POST -H 'content-type: application/grpc' \
-  -H 'te: trailers' --data-binary @/dev/null "$@" | grep -i grpc-status; }
-u=https://workers.$BB_DOMAIN/buildbarn.remoteworker.OperationQueue/Synchronize
-call "$u"                                              # 16: no token
-call -H "authorization: Bearer $TOKEN" "$u"            # 7: wrong address
-call -H "authorization: Bearer $TOKEN" -H 'x-forwarded-for: <cidr address>' "$u"   # still 7
+call() {
+  curl -s --http2 -o /dev/null -D - -X POST \
+    -H 'content-type: application/grpc' -H 'te: trailers' \
+    --data-binary @/dev/null "$@" | grep -i grpc-status
+}
+u="https://workers.$BB_DOMAIN/buildbarn.remoteworker.OperationQueue/Synchronize"
+call "$u"                                                                      # 16 (UNAUTHENTICATED)
+call -H "authorization: Bearer $TOKEN" "$u"                                    # 7  (PERMISSION_DENIED)
+call -H "authorization: Bearer $TOKEN" -H "x-forwarded-for: <allowed-ip>" "$u" # 7  (header ignored)
 ```
 
-A `13` means the request reached the scheduler, so the IP rule isn't enforced.
+Status `13` means the request reached the scheduler and the IP rule is not
+enforced.
 
-## Install a worker
+## 2. Install a worker
 
-You need SSH access to the Mac as a user with passwordless sudo, and a
-[credential helper](https://github.com/EngFlow/credential-helper-spec) that
-returns the worker client's token for `https://bb.<your-domain>`.
+Requires SSH access to the Mac with passwordless sudo and a
+[Bazel credential helper](https://github.com/EngFlow/credential-helper-spec)
+that returns headers for `https://bb.<your-domain>`.
 
 ```bash
 export BB_DOMAIN=<your-domain> CREDENTIAL_HELPER=<helper>
 ./install-remote.sh <user>@<mac> [worker-id]
 ```
 
-`install-remote.sh` copies the configs and `install.sh` to the Mac and sends
-the credentials over SSH stdin, so they never appear in a command line.
-Running it again reinstalls the worker with fresh credentials. To stop a
-worker:
+`install-remote.sh` copies the configs and `install.sh` over SSH and sends
+credentials on stdin. Credentials are written once and not refreshed; re-run
+`install-remote.sh` to rotate them before expiry. Set `BB_RELEASE` to match your
+cluster's `bb-worker` image tag if it differs from the default in
+`install-remote.sh`.
+
+To stop a worker:
 
 ```bash
 ssh <user>@<mac> 'sudo launchctl bootout system/com.hermetiq.bb_worker; sudo launchctl bootout system/com.hermetiq.bb_runner'
 ```
 
-Use macOS 15 or later. Large links need memory: a 14 GB Mac slowed to a crawl
-linking a ~1 GB debug binary once its memory filled, so prefer 28 GB for big
-Rust or C++ targets.
+## 3. Verify with the example workspace
 
-Set `BB_RELEASE` to the bb-remote-execution tag of the
-cluster's bb-worker image; `install.sh` pins the digests of the default tag and
-falls back to the release's `sha256` file for others.
+After install, the scheduler web UI should show a queue for
+`Arch="arm64" OSFamily="Darwin"` with one worker slot per vCPU.
 
-## Check it works
+Configure `examples/macos-workers/example/user.bazelrc`:
 
-The scheduler's page lists a platform queue `Arch="arm64" OSFamily="Darwin"`
-with one idle worker per vCPU.
-
-`example/` is a Bazel workspace with a Darwin execution platform. Put the
-endpoint in `example/user.bazelrc`:
-
-```
+```bazelrc
 build --remote_executor=grpcs://bb.<your-domain>
 build --remote_instance_name=<instance>
 build --credential_helper=bb.<your-domain>=<helper>
 ```
+
+Run the smoke and isolation checks:
 
 ```bash
 cd example
@@ -152,62 +114,30 @@ bazel build //:host_info //:isolation_check
 cat bazel-bin/host_info.txt bazel-bin/isolation_check.txt
 ```
 
-- `host_info` prints the worker's macOS version, architecture and SDK.
-- `isolation_check` runs as `_bbrunner` and fails if the action can read the
-  credentials, list the worker's CAS, use sudo or change its input. It is never
-  cached, so run it after any change to the worker setup.
-- `hello` is a `cc_binary` compiled and linked with Xcode on the worker. Build
-  it from a Mac whose Xcode version is installed on the worker; Bazel
-  configures the toolchain from the client's Xcode.
+- `//:host_info` prints the worker's macOS version, architecture, and SDK.
+- `//:isolation_check` (never cached) verifies actions run as `_bbrunner` and
+  cannot read `/var/bb/worker`, list `/var/bb/cas`, use `sudo`, or mutate
+  inputs.
+- `//:hello` compiles and links a C++ binary with Xcode on the worker (run from
+  a Mac client whose Xcode version is installed on the worker).
 
-## Codex
+To route actions from another Bazel repo on a Mac client to these workers, add:
 
-[openai/codex](https://github.com/openai/codex) builds on these workers
-unchanged. Its macOS toolchain is hermetic (LLVM and a macOS SDK from the
-module graph), so the Mac client needs only Bazel. Bazel's host platform has
-no exec properties, so `--remote_default_exec_properties` sends every remote
-action to the Darwin queue. Don't use Codex's `--config=remote`, which targets
-its Linux platform.
-
-```
-# codex/user.bazelrc on a Mac client
-build --remote_executor=grpcs://bb.<your-domain>
-build --remote_instance_name=<instance>
-build --credential_helper=bb.<your-domain>=<helper>
+```bazelrc
 build --remote_default_exec_properties=OSFamily=Darwin
 build --remote_default_exec_properties=Arch=arm64
 ```
-
-`bazel build //codex-rs/cli:codex` with one 8 vCPU / 14 GB worker:
-
-| Build | Time |
-| --- | --- |
-| From zero, every action executed | 26.6 min |
-| Cached, after `bazel clean` | 42 s |
-| Edit in `codex-rs/cli` | 36 s |
-| Edit in `codex-rs/core` | 9.5 min |
-
-The full build follows its critical path, so more workers won't shorten it
-much.
 
 ## Troubleshooting
 
 | Symptom | Cause |
 | --- | --- |
-| `transport: authentication handshake failed: EOF` | No SNI. Each client in `bb_worker.jsonnet` sets `tls.serverName`. |
-| `grpc-status 16` in `worker.log` | Missing or expired token. Reinstall the worker. |
-| `RBAC: access denied` | Source address outside `WORKER_CIDRS`, or the token's `sub` isn't `WORKER_SUB`. |
-| `Attempted to use Xcode installation with version "..." while only [] are supported` | `/var/bb/bin/xcode.json` doesn't list that Xcode. |
-| `launchctl submit` fails | It doesn't work from SSH; `install.sh` uses system LaunchDaemons. |
-| `Library not loaded: @rpath/... (errno=13)` | A native build directory with hardlinked toolchains. Use the NFSv4 build directory. |
-| `Mounting NFS volume failed: invalid argument` | NFSv4 minor version 1; leave `minorVersion` unset. |
+| `grpc-status 16` in `/var/bb/log/worker.log` | Missing or expired token. Re-run `install-remote.sh`. |
+| `RBAC: access denied` | Worker egress IP is outside `WORKER_CIDRS`, `sub` does not match `WORKER_SUB`, or `externalTrafficPolicy: Local` is not set. |
+| `Attempted to use Xcode installation with version "..."` | Client Xcode version is missing from `/var/bb/bin/xcode.json` on the worker. |
 
-## Limits
+## Caveats
 
-- Workers are installed by hand; nothing scales them with the queue.
-- Workers don't send Completed Action Logger events.
-- Give workers their own client. Anyone with the worker client's credentials
-  and a machine in `WORKER_CIDRS` can register a worker, and a worker receives
-  other builds' inputs and writes Action Cache entries.
-- If the scheduler's NetworkPolicy is on, allow the Envoy Gateway pods with
-  `scheduler.networkPolicy.additionalWorkerPeers`.
+- No autoscaling: workers are provisioned and stopped manually.
+- Static credentials: tokens are injected at install time and not auto-refreshed.
+- No Completed Action Logger events are emitted by these workers.

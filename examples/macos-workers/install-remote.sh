@@ -20,7 +20,7 @@ worker_id="${2:-${dest##*@}}"
 domain="${BB_DOMAIN:?set BB_DOMAIN to hosts.domainBase}"
 helper="${CREDENTIAL_HELPER:?set CREDENTIAL_HELPER to a Bazel credential helper}"
 release="${BB_RELEASE:-20261113T075319Z-f22e022}"
-ssh="${SSH:-ssh}"
+read -ra ssh_cmd <<<"${SSH:-ssh}"
 
 die() { echo "$*" >&2; exit 1; }
 [[ "$worker_id" =~ ^[A-Za-z0-9._-]+$ ]] || die "invalid worker ID; pass one as the second argument"
@@ -32,17 +32,19 @@ creds="$("$helper" get <<<"{\"uri\":\"https://$frontend\"}")"
 jq -e '.headers | select(type == "object" and length > 0)' >/dev/null <<<"$creds" \
   || die "credential helper returned no headers"
 
-# For a bearer JWT, say how long the worker can run on it.
+# For a bearer JWT, print remaining lifetime before installing.
 jwt="$(jq -r '[.headers[][] | select(startswith("Bearer "))][0] // "" | sub("^Bearer "; "")' <<<"$creds")"
 if [[ "$jwt" == *.*.* ]]; then
-  exp="$(jq -Rr 'split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | . + ("=" * ((4 - (length % 4)) % 4)) | @base64d | fromjson | .exp // 0' <<<"$jwt")"
-  echo "Credentials expire in $(( (exp - $(date +%s)) / 60 )) minutes; reinstall or replace the worker before then."
+  exp="$(jq -Rr 'split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | . + ("=" * ((4 - (length % 4)) % 4)) | @base64d | fromjson | .exp // 0' <<<"$jwt" 2>/dev/null || echo 0)"
+  if [[ "$exp" =~ ^[0-9]+$ ]] && (( exp > 0 )); then
+    echo "Credentials expire in $(( (exp - $(date +%s)) / 60 )) minutes; reinstall or replace the worker before then."
+  fi
 fi
 
 tar -C "$here" -cf - bb_worker.jsonnet bb_runner.jsonnet run.sh install.sh \
-  | $ssh "$dest" 'rm -rf ~/bb-install && mkdir -p ~/bb-install && tar -xf - -C ~/bb-install'
+  | "${ssh_cmd[@]}" "$dest" 'rm -rf ~/bb-install && mkdir -p ~/bb-install && tar -xf - -C ~/bb-install'
 # Credentials go over stdin so they never appear in a command line.
 args=("$release" "$worker_id" "$frontend" "workers.$domain" "https://browser.$domain")
 printf '%s' "$creds" \
-  | $ssh "$dest" "sudo bash ~/bb-install/install.sh $(printf '%q ' "${args[@]}")"
+  | "${ssh_cmd[@]}" "$dest" "sudo bash ~/bb-install/install.sh $(printf '%q ' "${args[@]}") && rm -rf ~/bb-install"
 echo "Installed worker $worker_id on $dest"

@@ -23,11 +23,12 @@ done
 [[ "$RELEASE_NAMESPACE$GATEWAY_NAME" =~ ^[a-z0-9-]+$ ]] || die "invalid RELEASE_NAMESPACE or GATEWAY_NAME"
 [[ "$BB_DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || die "invalid BB_DOMAIN"
 for v in JWT_ISSUER JWT_AUDIENCE JWKS_URI WORKER_SUB; do
-  [[ "${!v}" =~ ^[A-Za-z0-9:/._@-]+$ ]] || die "invalid $v"
+  [[ "${!v}" =~ ^[A-Za-z0-9:/._@|-]+$ ]] || die "invalid $v"
 done
 cidrs=""
 IFS=, read -ra list <<<"$WORKER_CIDRS"
 for c in "${list[@]}"; do
+  c="${c//[[:space:]]/}"
   [[ "$c" =~ ^[0-9a-fA-F:.]+/[0-9]+$ ]] || die "invalid CIDR: $c"
   cidrs+="            - $c"$'\n'
 done

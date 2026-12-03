@@ -49,7 +49,7 @@ if sudo -n true >/dev/null 2>&1; then echo "FAIL: sudo works" >> $@; r=1; else e
 # The virtual build directory accepts chmod on inputs as a no-op, so try to
 # make the input writable, write to it, and check its contents didn't change.
 before=$$(shasum $(execpath hello.cc))
-chmod u+w $(execpath hello.cc) 2>/dev/null
+chmod u+w $(execpath hello.cc) 2>/dev/null || true
 if (echo x >> $(execpath hello.cc)) 2>/dev/null; then echo "FAIL: input writable" >> $@; r=1; else echo "ok: input not writable" >> $@; fi
 if [ "$$before" = "$$(shasum $(execpath hello.cc))" ]; then echo "ok: input unchanged" >> $@; else echo "FAIL: input changed" >> $@; r=1; fi
 cat $@
