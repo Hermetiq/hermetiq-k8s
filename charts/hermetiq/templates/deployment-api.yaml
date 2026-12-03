@@ -163,7 +163,7 @@ spec:
           env:
             {{- if .Values.api.scim.enabled }}
             - name: SCIM_CONFIG
-              value: {{ dict "issuer" .Values.api.scim.issuer "userIdPrefix" .Values.api.scim.userIdPrefix "bearerTokenFile" "/config/scim/token" "groups" .Values.api.scim.groups | mustToJson | quote }}
+              value: {{ include "hermetiq-core.scimConfigJSON" . | quote }}
             {{- end }}
             - name: PROJECT_AUTHORIZATION_CONFIG
               value: {{ include "hermetiq-core.projectAuthorizationJSON" . | quote }}

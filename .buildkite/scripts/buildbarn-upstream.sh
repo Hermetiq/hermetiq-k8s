@@ -7,7 +7,7 @@
 # auto-merges — a human reviews. Runs on a
 # weekly Buildkite Scheduled Build (gated `if: build.source == "schedule"`).
 #
-# Runs in google/cloud-sdk:slim with WIF as bk-on-prem-helm; installs crane + yq.
+# Runs in google/cloud-sdk:slim with WIF as bk-hermetiq-k8s-upstream; installs crane + yq.
 # Opens the PR via the GitHub App (github-app-id / -private-key from Secret
 # Manager) — the app must be installed on this repo with contents+PR write.
 set -euo pipefail

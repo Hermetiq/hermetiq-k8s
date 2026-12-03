@@ -1,0 +1,81 @@
+suite: target trends refresh scheduling and compatibility
+templates:
+  - templates/cronjobs.yaml
+values:
+  - ../ci-values/ci.yaml
+set:
+  partitionMaintenance.enabled: false
+  progressesPartitionMaintenance.enabled: false
+tests:
+  - it: runs one bounded all-window refresh by default without a new image-only flag
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: target-trends-refresh-short
+      - equal:
+          path: spec.schedule
+          value: "5 * * * *"
+      - equal:
+          path: spec.startingDeadlineSeconds
+          value: 600
+      - equal:
+          path: spec.concurrencyPolicy
+          value: Forbid
+      - equal:
+          path: spec.jobTemplate.spec.activeDeadlineSeconds
+          value: 2700
+      - equal:
+          path: spec.jobTemplate.spec.backoffLimit
+          value: 0
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          value: [refresh-target-trends, --statement-timeout=5m]
+  - it: retains an explicitly requested extra legacy schedule with the same bounded command
+    set:
+      targetTrendsRefresh.longSchedule: "20 0 * * *"
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: metadata.name
+          value: target-trends-refresh-long
+        documentIndex: 1
+      - equal:
+          path: spec.schedule
+          value: "20 0 * * *"
+        documentIndex: 1
+      - equal:
+          path: spec.jobTemplate.spec.backoffLimit
+          value: 0
+        documentIndex: 1
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          value: [refresh-target-trends, --statement-timeout=5m]
+        documentIndex: 1
+  - it: preserves separate maintenance retry defaults
+    set:
+      partitionMaintenance.enabled: true
+      targetTrendsRefresh.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.jobTemplate.spec.backoffLimit
+          value: 1
+  - it: permits explicit refresh timeout and retry overrides
+    set:
+      targetTrendsRefresh.statementTimeout: 2m
+      targetTrendsRefresh.activeDeadlineSeconds: 1200
+      targetTrendsRefresh.backoffLimit: 2
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.activeDeadlineSeconds
+          value: 1200
+      - equal:
+          path: spec.jobTemplate.spec.backoffLimit
+          value: 2
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          value: [refresh-target-trends, --statement-timeout=2m]

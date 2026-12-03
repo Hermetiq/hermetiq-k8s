@@ -6,8 +6,8 @@ home: https://www.hermetiq.com
 icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
-version: 1.0.2
-appVersion: "1.0.2"
+version: 1.0.3
+appVersion: "1.0.3"
 annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/links: |
@@ -16,12 +16,26 @@ annotations:
   artifacthub.io/changes: |
     - kind: added
       description: "Microsoft Entra ID option: JWT profiles accept credentialUse mcp and classification entra (delegatedScope, applicationRole), plus api.mcpScopesSupported, api.mcpAuthorizationServerMetadataUrl, api.credentialHelper.entra and dashboard.oauth2Proxy.codeChallengeMethod. The new profile fields need application images with Entra support; see docs/entra-id.md"
-    - kind: added
-      description: "Add an opt-in subscriber policy for dropping BB CAL actions with missing invocations and document in-place dead-letter stream repair"
-    - kind: added
-      description: "Expose api.grpc.maxSendMessageBytes to configure API response limits with supporting application images and increase the default from 10 MiB to 20 MiB"
     - kind: changed
-      description: "Default application images are v1.0.2 for the API, publisher, subscribers, schema bootstrap, auth proxy, dashboard and prompt runtime"
+      description: "Update Hermetiq application images to v1.0.3"
+    - kind: added
+      description: "Make API response limits configurable with a 20 MiB default and keep large Build History responses within the limit"
+    - kind: added
+      description: "Add an opt-in policy to discard completed actions whose build invocation is missing"
+    - kind: added
+      description: "Add opt-in declared Project Settings: the bootstrap Job applies a settings file from an operator ConfigMap on every upgrade, and those projects become read-only in Project Settings"
+    - kind: added
+      description: "Add an opt-in Helm-managed administrator roster: list stable user subjects in values, and a post-install/upgrade Job keeps a SCIM administrator group in sync for identity providers whose tokens carry no groups, such as Google Workspace"
+    - kind: changed
+      description: "Database migrations and maintenance now drop default partitions, including their rows; inserts outside managed partition ranges fail"
+    - kind: fixed
+      description: "Improve build-event recovery and automatically repair completed-action dead-letter streams during upgrades"
+    - kind: fixed
+      description: "Correct running-build status and analytics, speed up Trends queries, and reduce memory use for large Bazel profiles"
+    - kind: changed
+      description: "Improve Barn Owl investigations of remote-execution queue waits and worker scaling"
+    - kind: security
+      description: "Update runtime dependencies and strengthen authentication and credential redaction"
 keywords:
   - hermetiq
   - MCP

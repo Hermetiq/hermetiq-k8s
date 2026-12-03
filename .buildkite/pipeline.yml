@@ -18,8 +18,10 @@
 # NOTE on the SA name: this repo was renamed on-prem-helm → hermetiq-k8s, but the
 # service account is still `bk-on-prem-helm` on purpose — renaming it would
 # recreate the SA and every secret-accessor grant it holds. Its WIF binding is
-# keyed to the `hermetiq-k8s` pipeline slug (cloud-native
-# pulumi-iac/buildkite-oidc/main.go), which is what actually gates impersonation.
+# keyed to `attribute.chart_publisher` (`pipeline_slug == 'hermetiq-k8s'`, a
+# release tag, and `step_key == 'publish-chart'`), while the scheduled upstream
+# poller uses `bk-hermetiq-k8s-upstream` (cloud-native
+# pulumi-iac/buildkite-oidc/main.go).
 
 agents:
   queue: "linux-medium"
@@ -81,7 +83,7 @@ steps:
         plugins:
           - gcp-workload-identity-federation#v1.5.0:
               audience: "//iam.googleapis.com/projects/896176954734/locations/global/workloadIdentityPools/buildkite/providers/buildkite-oidc"
-              service-account: "bk-on-prem-helm@hermetiq-cloud.iam.gserviceaccount.com"
+              service-account: "bk-hermetiq-k8s-upstream@hermetiq-cloud.iam.gserviceaccount.com"
           - docker#v5.13.0:
               image: "google/cloud-sdk:slim"
               propagate-environment: true
@@ -93,6 +95,7 @@ steps:
                 - "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"
 
   - label: ":helm: publish + sign chart"
+    key: "publish-chart"
     if: build.tag =~ /^(hermetiq|buildbarn|bb-worker-operator)-v[0-9]/
     command: "bash .buildkite/scripts/publish-chart.sh"
     concurrency: 1

@@ -2,13 +2,13 @@ suite: operator image reference
 templates:
   - templates/deployment.yaml
 tests:
-  # The default is the signed v1.0.0 image index recorded in that release's
+  # The default is the signed v1.0.1 image index recorded in that release's
   # release-images.json, pulled by digest.
-  - it: pulls the signed v1.0.0 image by digest by default
+  - it: pulls the signed v1.0.1 image by digest by default
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker-operator:v1.0.0@sha256:edba1e563dc6dc428f00d1e904ace652a59c2589109125e48c96c324260aaddf
+          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker-operator:v1.0.1@sha256:432bd565692e779874473c21af4908d497a9cbf1283ea79fbb23e69562b6336f
 
   - it: keeps the pinned digest even when a different tag is set
     set:
@@ -16,7 +16,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: ':v0\.3\.13@sha256:edba1e563dc6dc428f00d1e904ace652a59c2589109125e48c96c324260aaddf$'
+          pattern: ':v0\.3\.13@sha256:432bd565692e779874473c21af4908d497a9cbf1283ea79fbb23e69562b6336f$'
 
   - it: pulls by tag when the digest is cleared with null
     set:
@@ -24,7 +24,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker-operator:v1.0.0
+          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker-operator:v1.0.1
 
   - it: accepts a digest written with a leading @
     set:
@@ -32,7 +32,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: ':v1\.0\.0@sha256:a{64}$'
+          pattern: ':v1\.0\.1@sha256:a{64}$'
 
   - it: keeps the pinned digest behind a registry mirror
     set:
@@ -40,7 +40,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: '^mirror\.example\.com/.*bb-worker-operator:v1\.0\.0@sha256:edba1e563dc6dc428f00d1e904ace652a59c2589109125e48c96c324260aaddf$'
+          pattern: '^mirror\.example\.com/.*bb-worker-operator:v1\.0\.1@sha256:432bd565692e779874473c21af4908d497a9cbf1283ea79fbb23e69562b6336f$'
 
   - it: carries no capability annotation
     asserts:

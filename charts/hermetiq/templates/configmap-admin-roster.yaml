@@ -1,0 +1,14 @@
+{{- if .Values.bootstrap.administratorRoster.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "hermetiq-core.administratorRosterName" . }}
+  namespace: {{ include "hermetiq-core.namespace" . }}
+  labels:
+    {{- include "hermetiq-core.labels" . | nindent 4 }}
+    {{- include "hermetiq-core.componentLabel" (dict "component" "admin-roster") | nindent 4 }}
+data:
+  roster.json: {{ include "hermetiq-core.administratorRosterConfigJSON" . | quote }}
+  reconcile.py: |-
+{{ .Files.Get "files/admin-roster/reconcile.py" | indent 4 }}
+{{- end }}

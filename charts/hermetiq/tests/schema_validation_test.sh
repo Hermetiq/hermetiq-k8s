@@ -123,4 +123,29 @@ expect_schema_failure 'authorization.serviceAccounts=[{"issuer":"https://issuer.
   "projectRoles.*(minItems|at least 1|minimum)"
 expect_schema_failure 'api.jwt.profiles=[{"name":"p","issuer":"https://issuer.example","audiences":[""],"jwksUrl":"https://issuer.example/jwks","credentialUse":"browser","principalKind":"human"}]' \
   "audiences.*(minLength|length|minimum)"
-echo 'Assistant, RBE, publisher, authorization, OAuth admission, and artifact storage values schema checks passed'
+expect_schema_success --set-json 'bootstrap.projectSettings={"configMap":{"name":"hermetiq-project-settings","key":"project-settings.json","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"existingSecret":"hermetiq-project-settings","dryRun":true}'
+expect_schema_failure 'bootstrap.projectSettings.configMap.sha256="ABC"' \
+  "sha256.*(Does not match pattern|does not match pattern)"
+expect_schema_failure 'bootstrap.projectSettings.configMap.key="nested/settings.json"' \
+  "key.*(Does not match pattern|does not match pattern)"
+expect_schema_failure 'bootstrap.projectSettings.dryRun="true"' \
+  "dryRun.*(boolean|type)"
+expect_schema_failure 'bootstrap.projectSettings.rolloutChecksum="1"' \
+  "rolloutChecksum.*(not allowed|additionalProperties)|additional properties.*rolloutChecksum"
+expect_schema_failure 'bootstrap.administratorRoster.enabled="true"' \
+  "enabled.*(boolean|type)"
+expect_schema_failure 'bootstrap.administratorRoster.subjects=[123]' \
+  "subjects.*(string|type)"
+expect_schema_failure 'bootstrap.administratorRoster.subjects=[""]' \
+  "subjects.*(length|minLength|pattern)"
+expect_schema_failure 'bootstrap.administratorRoster.subjects=["same-subject","same-subject"]' \
+  "subjects.*(unique|duplicat|are equal)|items.*(unique|duplicat)"
+expect_schema_failure 'bootstrap.administratorRoster.timeoutSeconds=0' \
+  "timeoutSeconds.*(greater than or equal|minimum)"
+expect_schema_failure 'bootstrap.administratorRoster.groupId=""' \
+  "groupId.*(length|minLength|pattern)"
+expect_schema_failure 'bootstrap.administratorRoster.token="not-a-values-secret"' \
+  "token.*(not allowed|additionalProperties)|additional properties.*token"
+expect_schema_failure 'bootstrap.administratorRoster.image.pullPolicy="Sometimes"' \
+  "pullPolicy.*(one of|enum)"
+echo 'Assistant, RBE, publisher, authorization, OAuth admission, artifact storage, declared project settings, and administrator roster values schema checks passed'
