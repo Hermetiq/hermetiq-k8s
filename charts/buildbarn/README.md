@@ -27,7 +27,7 @@ How this README is organized:
 - The remaining parts are reference for optional features, production
   hardening, and operations.
 
-![Hermetiq Buildbarn deployment architecture](https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/main/hermetiq-buildbarn-diagram.png)
+![Buildbarn remote execution: the path of one action from Bazel to a worker and back](https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/main/hermetiq-buildbarn-diagram.png)
 
 For Buildbarn upstream background, see https://github.com/buildbarn.
 
