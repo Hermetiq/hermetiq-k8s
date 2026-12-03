@@ -180,7 +180,7 @@
   <circle cx="360" cy="206" r="11" fill="#0F172A"/><text class="t num" x="360" y="206">1</text>
 
   <!-- 7: frontend -> Bazel result -->
-  <path d="M404,446 C356,446 362,300 320,300" fill="none" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <path d="M404,446 H360 V280 H320" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ab)"/>
   <circle cx="360" cy="384" r="11" fill="#0F172A"/><text class="t num" x="360" y="384">7</text>
 
   <!-- 5: worker -> scheduler :8983 -->
