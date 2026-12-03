@@ -56,14 +56,14 @@
     <rect x="64" y="356" width="252" height="96" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
   </g>
   <text class="t bt" x="84" y="386">Credential helper</text>
-  <text class="t bs" x="84" y="410">gets an OIDC token</text>
-  <text class="t bs" x="84" y="430">Bazel sends it as a bearer JWT</text>
+  <text class="t bs" x="84" y="410">gets a sign-in token from</text>
+  <text class="t bs" x="84" y="430">your login service for Bazel</text>
   <line x1="190" y1="356" x2="190" y2="320" stroke="#64748B" stroke-width="1.6" marker-end="url(#ag)"/>
 
   <rect x="64" y="500" width="252" height="100" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
   <text class="t bt" x="84" y="530">OIDC identity provider</text>
-  <text class="t bs" x="84" y="554">outside the cluster</text>
-  <text class="t bs" x="84" y="574">issues tokens, publishes JWKS</text>
+  <text class="t bs" x="84" y="554">your login service, which</text>
+  <text class="t bs" x="84" y="574">issues every sign-in token</text>
   <line x1="190" y1="500" x2="190" y2="456" stroke="#64748B" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ag)"/>
 
   <!-- ===== Zone B: Buildbarn on Kubernetes ===== -->
@@ -75,15 +75,15 @@
     <rect x="404" y="166" width="712" height="128" rx="10" fill="#ffffff" stroke="#2563EB" stroke-width="1.8"/>
   </g>
   <text class="t bt" x="424" y="196">Gateway</text>
-  <text class="t bs" x="512" y="196">TLS :443 · Envoy Gateway, Contour or Ingress</text>
+  <text class="t bs" x="512" y="196">public hostnames clients connect to over HTTPS</text>
   <rect x="424" y="214" width="170" height="30" rx="15" fill="#EFF6FF" stroke="#BFDBFE"/>
   <text class="m mono" x="509" y="233" text-anchor="middle" style="fill:#1D4ED8">bb.&lt;domain&gt;</text>
   <line x1="602" y1="229" x2="640" y2="229" stroke="#94A3B8" stroke-width="1.4" marker-end="url(#ag)"/>
-  <text class="t bs" x="650" y="234">frontend-grpc:8980 · GRPCRoute</text>
+  <text class="t bs" x="650" y="234">goes to bb-frontend</text>
   <rect x="424" y="254" width="170" height="30" rx="15" fill="#F8FAFC" stroke="#E2E8F0"/>
   <text class="m mono" x="509" y="273" text-anchor="middle">browser.&lt;domain&gt;</text>
   <line x1="602" y1="269" x2="640" y2="269" stroke="#94A3B8" stroke-width="1.4" marker-end="url(#ag)"/>
-  <text class="t bs" x="650" y="274">bb-browser, behind oauth2-proxy sign-in</text>
+  <text class="t bs" x="650" y="274">goes to bb-browser, after sign-in</text>
 
   <!-- frontend / scheduler -->
   <g filter="url(#sh)">
@@ -91,13 +91,13 @@
     <rect x="776" y="344" width="340" height="120" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
   </g>
   <text class="t bt" x="424" y="374">bb-frontend</text>
-  <text class="t bs" x="424" y="397">:8980 · 2 replicas</text>
-  <text class="t bs" x="424" y="418">checks JWTs against the synced JWKS</text>
-  <text class="t bs" x="424" y="439">CAS · Action Cache · Execute</text>
+  <text class="t bs" x="424" y="397">front door for every Bazel request</text>
+  <text class="t bs" x="424" y="418">checks the sign-in token, stores files,</text>
+  <text class="t bs" x="424" y="439">and passes actions to the scheduler</text>
   <text class="t bt" x="796" y="374">bb-scheduler</text>
-  <text class="t bs" x="796" y="397">:8982 for clients · :8983 for workers</text>
-  <text class="t bs" x="796" y="418">one queue per platform</text>
-  <text class="t bs" x="796" y="439">optional size classes from ISCC</text>
+  <text class="t bs" x="796" y="397">keeps a queue of actions for each</text>
+  <text class="t bs" x="796" y="418">kind of worker (OS, CPU, size)</text>
+  <text class="t bs" x="796" y="439">and hands each to a free worker</text>
 
   <!-- browser / storage -->
   <g filter="url(#sh)">
@@ -105,25 +105,23 @@
     <rect x="636" y="524" width="480" height="200" rx="10" fill="#ffffff" stroke="#CBD5E1" stroke-width="1.5"/>
   </g>
   <text class="t bt" x="424" y="554">bb-browser</text>
-  <text class="t bs" x="424" y="577">web UI for actions</text>
-  <text class="t bs" x="424" y="597">and blobs</text>
-  <text class="t bs" x="424" y="630">reads CAS through</text>
-  <text class="t bs" x="424" y="650">the frontend</text>
-  <text class="t bs" x="424" y="683">reads the Action Cache</text>
-  <text class="t bs" x="424" y="703">from storage</text>
+  <text class="t bs" x="424" y="577">web page to look at</text>
+  <text class="t bs" x="424" y="597">an action's inputs,</text>
+  <text class="t bs" x="424" y="617">outputs and logs</text>
+  
 
   <text class="t bt" x="656" y="554">storage</text>
-  <text class="t bs" x="730" y="554">StatefulSet · :8981</text>
-  <text class="t bs" x="656" y="577">3 shards by default, picked by rendezvous hash</text>
+  
+  <text class="t bs" x="656" y="577">keeps build files and cached results</text>
   <rect x="656" y="594" width="136" height="44" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
   <text class="m mono" x="724" y="621" text-anchor="middle">storage-0</text>
   <rect x="808" y="594" width="136" height="44" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
   <text class="m mono" x="876" y="621" text-anchor="middle">storage-1</text>
   <rect x="960" y="594" width="136" height="44" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
   <text class="m mono" x="1028" y="621" text-anchor="middle">storage-2</text>
-  <text class="t bs" x="656" y="672">each shard holds CAS chunks and their chunk map,</text>
-  <text class="t bs" x="656" y="692">the Action Cache, ISCC and FSAC</text>
-  <text class="t bs" x="656" y="712">on a persistent volume</text>
+  <text class="t bs" x="656" y="672">spread over 3 shards by default; each file</text>
+  <text class="t bs" x="656" y="692">lives on one shard, picked from its hash</text>
+  <text class="t bs" x="656" y="712">each shard keeps its part on its own disk</text>
 
   <!-- in-cluster arrows -->
   <line x1="520" y1="294" x2="520" y2="342" stroke="#2563EB" stroke-width="2" marker-end="url(#ab)"/>
@@ -145,33 +143,33 @@
     <rect x="1200" y="166" width="324" height="424" rx="12" fill="#ffffff" stroke="#7C3AED" stroke-width="1.8"/>
   </g>
   <text class="t bt" x="1220" y="196">Worker pod</text>
-  <text class="t bs" x="1220" y="218">one Deployment per RbeWorker pool</text>
+  <text class="t bs" x="1220" y="218">one of many, in pools you define</text>
 
   <rect x="1220" y="238" width="284" height="124" rx="9" fill="#F5F3FF" stroke="#DDD6FE"/>
   <text class="t bt" x="1238" y="266">bb_worker</text>
-  <text class="t bs" x="1342" y="266">worker container</text>
+  
   <text class="t bs" x="1238" y="290">claims actions, fetches inputs,</text>
   <text class="t bs" x="1238" y="311">uploads outputs</text>
-  <text class="t bs" x="1238" y="338">local CAS and build directory</text>
+  <text class="t bs" x="1238" y="338">keeps recent files on local disk</text>
 
   <line x1="1478" y1="362" x2="1478" y2="400" stroke="#7C3AED" stroke-width="1.8" marker-end="url(#ap)"/>
   <text class="t bs" x="1466" y="386" text-anchor="end" style="font-size:12px">unix socket</text>
 
   <rect x="1220" y="402" width="284" height="104" rx="9" fill="#F5F3FF" stroke="#DDD6FE"/>
   <text class="t bt" x="1238" y="430">bb_runner</text>
-  <text class="t bs" x="1342" y="430">runner container</text>
+  
   <text class="t bs" x="1238" y="454">runs the action's command</text>
   <text class="t bs" x="1238" y="475">in the build directory</text>
-  <text class="t bs" x="1220" y="540">platform properties, such as</text>
+  <text class="t bs" x="1220" y="540">each pool says what it can run</text>
   <text class="m mono" x="1220" y="562">OSFamily=Linux</text>
 
   <g filter="url(#sh)">
     <rect x="1200" y="636" width="324" height="104" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
   </g>
   <text class="t bt" x="1220" y="664">KEDA ScaledObject</text>
-  <text class="t bs" x="1220" y="686">created by bb-worker-operator</text>
-  <text class="t bs" x="1220" y="706">reads queued and executing tasks</text>
-  <text class="t bs" x="1220" y="726">from VictoriaMetrics, scales 0..N</text>
+  <text class="t bs" x="1220" y="686">adds worker pods when actions</text>
+  <text class="t bs" x="1220" y="706">queue up, removes them when idle</text>
+  <text class="t bs" x="1220" y="726">set up by bb-worker-operator</text>
   <line x1="1362" y1="636" x2="1362" y2="594" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
 
   <!-- ===== Cross-zone arrows ===== -->
@@ -196,19 +194,19 @@
   <text class="t zone" x="64" y="822">HOW ONE ACTION RUNS</text>
   <g transform="translate(64,856)">
     <circle cx="11" cy="0" r="11" fill="#0F172A"/><text class="t num" x="11" y="0">1</text>
-    <text class="t step" x="34" y="5">Bazel sends a JWT from the credential helper and checks the Action Cache. On a hit it uses the stored result and stops here.</text>
+    <text class="t step" x="34" y="5">Bazel sends a sign-in token and asks whether this action's result is already cached. If it is, Bazel uses it and stops here.</text>
     <circle cx="11" cy="28" r="11" fill="#0F172A"/><text class="t num" x="11" y="28">2</text>
-    <text class="t step" x="34" y="33">On a miss, Bazel uploads missing inputs and calls Execute. The gateway ends TLS and sends bb.&lt;domain&gt; traffic to frontend-grpc:8980.</text>
+    <text class="t step" x="34" y="33">If not, Bazel uploads the input files the cache is missing and asks for the action to run. The Gateway passes this to bb-frontend.</text>
     <circle cx="11" cy="56" r="11" fill="#0F172A"/><text class="t num" x="11" y="56">3</text>
-    <text class="t step" x="34" y="61">bb-frontend checks the JWT against the identity provider's JWKS and writes the inputs to the storage shards on :8981.</text>
+    <text class="t step" x="34" y="61">bb-frontend checks the token and stores the input files in storage.</text>
     <circle cx="11" cy="84" r="11" fill="#0F172A"/><text class="t num" x="11" y="84">4</text>
-    <text class="t step" x="34" y="89">bb-frontend forwards Execute to scheduler:8982, which puts the action on the queue that matches its platform properties.</text>
+    <text class="t step" x="34" y="89">bb-frontend hands the action to bb-scheduler, which queues it for workers of the right kind (OS, CPU, size).</text>
     <circle cx="11" cy="112" r="11" fill="#0F172A"/><text class="t num" x="11" y="112">5</text>
-    <text class="t step" x="34" y="117">bb_worker in a pool with matching properties claims the action over scheduler:8983.</text>
+    <text class="t step" x="34" y="117">A free worker of that kind takes the action from the queue.</text>
     <circle cx="11" cy="140" r="11" fill="#0F172A"/><text class="t num" x="11" y="140">6</text>
-    <text class="t step" x="34" y="145">bb_worker fetches the inputs from storage, bb_runner runs the command, and bb_worker uploads the outputs and the action result.</text>
+    <text class="t step" x="34" y="145">bb_worker fetches the inputs from storage, bb_runner runs the command, and bb_worker uploads the outputs and the result.</text>
     <circle cx="11" cy="168" r="11" fill="#0F172A"/><text class="t num" x="11" y="168">7</text>
     <text class="t step" x="34" y="173">bb-frontend returns the result to Bazel, which downloads only the outputs it needs.</text>
-    <text class="t note" x="34" y="201">KEDA adds worker pods when tasks queue up and removes them when the pool is idle, down to zero if the pool allows it.</text>
+    <text class="t note" x="34" y="201">KEDA adds worker pods when actions queue up and removes them when a pool is idle, down to zero if the pool allows it.</text>
   </g>
 </svg>

@@ -51,9 +51,9 @@
   <text class="m mono" x="76" y="241">  grpcs://bep.&lt;domain&gt;</text>
   <text class="t bs" x="76" y="268">one event stream per build</text>
   <text class="t bt" x="76" y="346">Buildbarn workers</text>
-  <text class="t bs" x="76" y="370">action logs (CAL)</text>
-  <text class="t bs" x="76" y="392">in-cluster, no token,</text>
-  <text class="t bs" x="76" y="412">allowed by source IP</text>
+  <text class="t bs" x="76" y="370">report each action</text>
+  <text class="t bs" x="76" y="392">they ran, from inside</text>
+  <text class="t bs" x="76" y="412">the cluster</text>
 
   <!-- ===== Zone: publisher ===== -->
   <rect x="300" y="110" width="240" height="490" rx="14" fill="#F5F8FF" stroke="#D6E2F8"/>
@@ -62,15 +62,15 @@
     <rect x="318" y="166" width="204" height="270" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
   </g>
   <text class="t bt" x="336" y="196">bep-nats-pub</text>
-  <text class="t bs" x="336" y="218">Deployment · :50091</text>
-  <text class="t bs" x="336" y="248">checks the token, or</text>
-  <text class="t bs" x="336" y="268">the source IP for CAL</text>
-  <text class="t bs" x="336" y="300">picks the partition:</text>
-  <text class="m mono" x="336" y="324">i = fnv32a(</text>
-  <text class="m mono" x="336" y="341">  invocation ID)</text>
-  <text class="m mono" x="336" y="358">  % N</text>
-  <text class="t bs" x="336" y="388">N = app.stream-</text>
-  <text class="t bs" x="336" y="408">PartitionCount, default 9</text>
+  <text class="t bs" x="336" y="218">receives build events</text>
+  <text class="t bs" x="336" y="240">checks who sent them</text>
+  
+  <text class="t bs" x="336" y="270">picks one partition</text>
+  <text class="t bs" x="336" y="290">per build, from the</text>
+  <text class="t bs" x="336" y="310">build's ID, so a whole</text>
+  <text class="t bs" x="336" y="330">build stays together</text>
+  <text class="t bs" x="336" y="362">9 partitions by default</text>
+  
 
   <!-- ===== Zone: NATS JetStream ===== -->
   <rect x="570" y="110" width="360" height="490" rx="14" fill="#F7F5FF" stroke="#E4DDFB"/>
@@ -81,16 +81,16 @@
     <rect x="588" y="376" width="324" height="72" rx="10" fill="#ffffff" stroke="#DDD6FE" stroke-width="1.5"/>
   </g>
   <text class="t bm" x="606" y="194">partition 0</text>
-  <text class="m mono" x="606" y="220">BEP_BUILD_TOOL_0 · ACTION_STREAM_0</text>
+  <text class="t bs" x="606" y="220">events for its share of builds</text>
   <text class="t bm" x="606" y="278">partition 1</text>
-  <text class="m mono" x="606" y="304">BEP_BUILD_TOOL_1 · ACTION_STREAM_1</text>
+  <text class="t bs" x="606" y="304">events for its share of builds</text>
   <text class="t bt" x="750" y="356" text-anchor="middle">…</text>
   <text class="t bm" x="606" y="404">partition N-1</text>
-  <text class="m mono" x="606" y="430">BEP_BUILD_TOOL_(N-1) · ACTION_STREAM_(N-1)</text>
-  <text class="t bs" x="588" y="474">BEP streams: file storage, 3 replicas,</text>
+  <text class="t bs" x="606" y="430">events for its share of builds</text>
+  <text class="t bs" x="588" y="474">stored on disk, copied to 3 servers,</text>
   <text class="t bs" x="588" y="494">events kept up to 30 minutes</text>
   <rect x="588" y="516" width="324" height="64" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
-  <text class="m mono" x="606" y="542" style="font-weight:700">BEP_DLQ_STREAM</text>
+  <text class="t bm" x="606" y="542">dead-letter queue</text>
   <text class="t bs" x="606" y="564">events that kept failing, kept 24 hours</text>
 
   <!-- ===== Zone: subscribers ===== -->
@@ -117,15 +117,15 @@
     <rect x="1248" y="362" width="294" height="124" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
   </g>
   <text class="t bt" x="1266" y="196">PostgreSQL 16</text>
-  <text class="t bs" x="1266" y="218">with pg_partman</text>
-  <text class="t bs" x="1266" y="248">15 analytics tables split by time:</text>
-  <text class="t bs" x="1266" y="270">invocations, targets, actions,</text>
-  <text class="t bs" x="1266" y="290">tests, cache_events, logs, …</text>
-  <text class="m mono" x="1266" y="320">public.progresses (hourly)</text>
+  <text class="t bs" x="1266" y="218">stores all build data</text>
+  <text class="t bs" x="1266" y="248">15 tables, each split into 6-hour</text>
+  <text class="t bs" x="1266" y="270">partitions by pg_partman, so old</text>
+  <text class="t bs" x="1266" y="290">data can be dropped whole</text>
+  <text class="t bs" x="1266" y="320">build logs: hourly, kept 2 days</text>
   <text class="t bt" x="1266" y="392">Project bucket</text>
   <text class="t bs" x="1266" y="414">optional, set per project</text>
   <text class="t bs" x="1266" y="436">GCS, S3-compatible or Azure Blob</text>
-  <text class="t bs" x="1266" y="458">compressed progress-log chunks</text>
+  <text class="t bs" x="1266" y="458">compressed build logs</text>
 
   <!-- ===== Ingest arrows ===== -->
   <!-- 1: Bazel -> publisher -->
@@ -162,16 +162,16 @@
     <rect x="60" y="824" width="330" height="62" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
   </g>
   <text class="t bm" x="78" y="706">database-schema-bootstrap</text>
-  <text class="t bs" x="78" y="728">Job before every install and upgrade</text>
+  <text class="t bs" x="78" y="728">sets up tables before each install, upgrade</text>
   <text class="t bm" x="78" y="778">partition-maintenance</text>
-  <text class="m mono" x="300" y="778">0 1 * * *</text>
-  <text class="t bs" x="78" y="800">CronJob, daily, analytics tables</text>
+  
+  <text class="t bs" x="78" y="800">daily at 01:00: adds and drops partitions</text>
   <text class="t bm" x="78" y="850">progresses-partition-maintenance</text>
-  <text class="m mono" x="78" y="872">15 * * * *</text>
-  <text class="t bs" x="160" y="872">CronJob, hourly, progresses</text>
+  
+  <text class="t bs" x="78" y="872">hourly: the same for build logs</text>
 
   <!-- one table's partitions -->
-  <text class="t bs" x="440" y="694">one analytics table over time, with the default settings</text>
+  <text class="t bs" x="440" y="694">one table over time, with the default settings</text>
   <rect x="440" y="710" width="140" height="84" rx="9" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
   <text class="t bm" x="456" y="738">dropped</text>
   <text class="t bs" x="456" y="760">older than</text>
@@ -203,11 +203,11 @@
     <rect x="1150" y="680" width="390" height="200" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
   </g>
   <text class="t bt" x="1168" y="710">grpc-api</text>
-  <text class="t bs" x="1168" y="732">dashboard and MCP queries</text>
-  <text class="t bs" x="1168" y="762">filters by time, so PostgreSQL</text>
-  <text class="t bs" x="1168" y="782">skips partitions outside the range</text>
-  <text class="t bs" x="1168" y="812">reads progress logs from the bucket,</text>
-  <text class="t bs" x="1168" y="832">or from public.progresses</text>
+  <text class="t bs" x="1168" y="732">answers the dashboard and AI assistants</text>
+  <text class="t bs" x="1168" y="762">asks for a time range, so PostgreSQL</text>
+  <text class="t bs" x="1168" y="782">only reads the partitions in it</text>
+  <text class="t bs" x="1168" y="812">reads build logs from the bucket,</text>
+  <text class="t bs" x="1168" y="832">or from the database</text>
   <!-- 8: grpc-api reads storage -->
   <line x1="1395" y1="680" x2="1395" y2="604" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
   <circle cx="1420" cy="642" r="11" fill="#0F172A"/><text class="t num" x="1420" y="642">8</text>
@@ -217,21 +217,21 @@
   <text class="t zone" x="64" y="962">HOW ONE BUILD'S EVENTS ARE STORED</text>
   <g transform="translate(64,996)">
     <circle cx="11" cy="0" r="11" fill="#0F172A"/><text class="t num" x="11" y="0">1</text>
-    <text class="t step" x="34" y="5">Bazel opens one event stream per build to bep.&lt;domain&gt;. The Gateway ends TLS and sends it to bep-nats-pub on :50091.</text>
+    <text class="t step" x="34" y="5">Bazel opens one stream of events per build to bep.&lt;domain&gt;. The Gateway passes it to bep-nats-pub.</text>
     <circle cx="11" cy="28" r="11" fill="#0F172A"/><text class="t num" x="11" y="28">2</text>
-    <text class="t step" x="34" y="33">bep-nats-pub checks the token and picks partition i from a hash of the invocation ID, so every event of one build lands in the same partition.</text>
+    <text class="t step" x="34" y="33">bep-nats-pub checks who sent it and picks a partition from the build's ID, so every event of one build goes to the same partition.</text>
     <circle cx="11" cy="56" r="11" fill="#0F172A"/><text class="t num" x="11" y="56">3</text>
-    <text class="t step" x="34" y="61">JetStream stores the events of partition i on file storage with 3 replicas and keeps them for up to 30 minutes.</text>
+    <text class="t step" x="34" y="61">NATS keeps the partition's events on disk, copied to 3 servers, for up to 30 minutes.</text>
     <circle cx="11" cy="84" r="11" fill="#0F172A"/><text class="t num" x="11" y="84">4</text>
-    <text class="t step" x="34" y="89">bep-nats-sub-i, the only reader of partition i, takes the events in order and writes them to PostgreSQL in batched inserts.</text>
+    <text class="t step" x="34" y="89">The subscriber for that partition, the only one reading it, saves the events to PostgreSQL in order, in batches.</text>
     <circle cx="11" cy="112" r="11" fill="#0F172A"/><text class="t num" x="11" y="112">5</text>
-    <text class="t step" x="34" y="117">An event that keeps failing is delivered up to 6 times with backoff, then moved to BEP_DLQ_STREAM, which keeps it for 24 hours.</text>
+    <text class="t step" x="34" y="117">An event that keeps failing is tried up to 6 times, then moved to the dead-letter queue, which keeps it for 24 hours.</text>
     <circle cx="11" cy="140" r="11" fill="#0F172A"/><text class="t num" x="11" y="140">6</text>
-    <text class="t step" x="34" y="145">Progress logs go to the project's bucket as compressed chunks. With no bucket, or when it can't be reached, they go to public.progresses.</text>
+    <text class="t step" x="34" y="145">Build logs go to the project's bucket as compressed chunks, or to the database when there is no bucket or it can't be reached.</text>
     <circle cx="11" cy="168" r="11" fill="#0F172A"/><text class="t num" x="11" y="168">7</text>
-    <text class="t step" x="34" y="173">CronJobs create future partitions and drop ones past retention: daily at 01:00 for the analytics tables, hourly for public.progresses.</text>
+    <text class="t step" x="34" y="173">Scheduled jobs add future partitions and drop old ones: daily at 01:00 for build data, hourly for build logs.</text>
     <circle cx="11" cy="196" r="11" fill="#0F172A"/><text class="t num" x="11" y="196">8</text>
-    <text class="t step" x="34" y="201">grpc-api answers dashboard and MCP queries by time range, so PostgreSQL only reads the partitions in that range.</text>
-    <text class="t note" x="34" y="229">Buildbarn workers send action logs (CAL) to bep-nats-pub inside the cluster. They carry no token and are accepted only from publisher.trustedCalCidrs.</text>
+    <text class="t step" x="34" y="201">grpc-api asks for a time range, so PostgreSQL only reads the partitions in that range.</text>
+    <text class="t note" x="34" y="229">Buildbarn workers also report each action they ran to bep-nats-pub from inside the cluster, allowed by IP address instead of a token.</text>
   </g>
 </svg>
