@@ -81,12 +81,12 @@
     <rect x="588" y="376" width="324" height="72" rx="10" fill="#ffffff" stroke="#DDD6FE" stroke-width="1.5"/>
   </g>
   <text class="t bm" x="606" y="194">partition 0</text>
-  <text class="t bs" x="606" y="220">events for its share of builds</text>
+  <text class="t bs" x="606" y="220">a queue for its share of all builds</text>
   <text class="t bm" x="606" y="278">partition 1</text>
-  <text class="t bs" x="606" y="304">events for its share of builds</text>
+  <text class="t bs" x="606" y="304">a queue for its share of all builds</text>
   <text class="t bt" x="750" y="356" text-anchor="middle">…</text>
   <text class="t bm" x="606" y="404">partition N-1</text>
-  <text class="t bs" x="606" y="430">events for its share of builds</text>
+  <text class="t bs" x="606" y="430">a queue for its share of all builds</text>
   <text class="t bs" x="588" y="474">stored on disk, copied to 3 servers,</text>
   <text class="t bs" x="588" y="494">events kept up to 30 minutes</text>
   <rect x="588" y="516" width="324" height="64" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
@@ -102,12 +102,12 @@
     <rect x="978" y="376" width="204" height="72" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
   </g>
   <text class="t bm" x="996" y="194">bep-nats-sub-0</text>
-  <text class="t bs" x="996" y="220">reads only partition 0</text>
+  <text class="t bs" x="996" y="220">saves partition 0 events</text>
   <text class="t bm" x="996" y="278">bep-nats-sub-1</text>
-  <text class="t bs" x="996" y="304">reads only partition 1</text>
+  <text class="t bs" x="996" y="304">saves partition 1 events</text>
   <text class="t bt" x="1080" y="356" text-anchor="middle">…</text>
   <text class="t bm" x="996" y="404">bep-nats-sub-(N-1)</text>
-  <text class="t bs" x="996" y="430">reads only partition N-1</text>
+  <text class="t bs" x="996" y="430">saves partition N-1 events</text>
 
   <!-- ===== Zone: storage ===== -->
   <rect x="1230" y="110" width="330" height="490" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
@@ -174,20 +174,20 @@
   <text class="t bs" x="440" y="694">one table over time, with the default settings</text>
   <rect x="440" y="710" width="140" height="84" rx="9" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
   <text class="t bm" x="456" y="738">dropped</text>
-  <text class="t bs" x="456" y="760">older than</text>
+  <text class="t bs" x="456" y="760">deleted after</text>
   <text class="t bs" x="456" y="778">30 days</text>
   <rect x="592" y="710" width="160" height="84" rx="9" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
   <text class="t bm" x="608" y="738">past partitions</text>
   <text class="t bs" x="608" y="760">6 hours each,</text>
-  <text class="t bs" x="608" y="778">kept for queries</text>
+  <text class="t bs" x="608" y="778">what queries read</text>
   <rect x="764" y="710" width="150" height="84" rx="9" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8"/>
   <text class="t bm" x="780" y="738">current</text>
-  <text class="t bs" x="780" y="760">takes new</text>
-  <text class="t bs" x="780" y="778">inserts</text>
+  <text class="t bs" x="780" y="760">where new rows</text>
+  <text class="t bs" x="780" y="778">are written</text>
   <rect x="926" y="710" width="154" height="84" rx="9" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
   <text class="t bm" x="942" y="738">premade</text>
-  <text class="t bs" x="942" y="760">30 future</text>
-  <text class="t bs" x="942" y="778">partitions</text>
+  <text class="t bs" x="942" y="760">30 made ahead,</text>
+  <text class="t bs" x="942" y="778">ready for new rows</text>
   <line x1="440" y1="812" x2="1078" y2="812" stroke="#94A3B8" stroke-width="1.4" marker-end="url(#ag)"/>
   <text class="t bs" x="1080" y="832" text-anchor="end">time</text>
   <text class="t bs" x="440" y="852">There is no default partition. A row outside every partition is rejected,</text>

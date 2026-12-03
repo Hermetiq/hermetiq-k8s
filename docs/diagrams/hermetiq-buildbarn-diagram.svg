@@ -79,11 +79,11 @@
   <rect x="424" y="214" width="170" height="30" rx="15" fill="#EFF6FF" stroke="#BFDBFE"/>
   <text class="m mono" x="509" y="233" text-anchor="middle" style="fill:#1D4ED8">bb.&lt;domain&gt;</text>
   <line x1="602" y1="229" x2="640" y2="229" stroke="#94A3B8" stroke-width="1.4" marker-end="url(#ag)"/>
-  <text class="t bs" x="650" y="234">goes to bb-frontend</text>
+  <text class="t bs" x="650" y="234">Bazel uses it for caching and remote runs, sent to bb-frontend</text>
   <rect x="424" y="254" width="170" height="30" rx="15" fill="#F8FAFC" stroke="#E2E8F0"/>
   <text class="m mono" x="509" y="273" text-anchor="middle">browser.&lt;domain&gt;</text>
   <line x1="602" y1="269" x2="640" y2="269" stroke="#94A3B8" stroke-width="1.4" marker-end="url(#ag)"/>
-  <text class="t bs" x="650" y="274">goes to bb-browser, after sign-in</text>
+  <text class="t bs" x="650" y="274">people open it to look at actions, sent to bb-browser</text>
 
   <!-- frontend / scheduler -->
   <g filter="url(#sh)">
@@ -112,16 +112,19 @@
 
   <text class="t bt" x="656" y="554">storage</text>
   
-  <text class="t bs" x="656" y="577">keeps build files and cached results</text>
-  <rect x="656" y="594" width="136" height="44" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
-  <text class="m mono" x="724" y="621" text-anchor="middle">storage-0</text>
-  <rect x="808" y="594" width="136" height="44" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
-  <text class="m mono" x="876" y="621" text-anchor="middle">storage-1</text>
-  <rect x="960" y="594" width="136" height="44" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
-  <text class="m mono" x="1028" y="621" text-anchor="middle">storage-2</text>
-  <text class="t bs" x="656" y="672">spread over 3 shards by default; each file</text>
-  <text class="t bs" x="656" y="692">lives on one shard, picked from its hash</text>
-  <text class="t bs" x="656" y="712">each shard keeps its part on its own disk</text>
+  <text class="t bs" x="656" y="577">keeps build files and cached results, 3 shards by default</text>
+  <rect x="656" y="594" width="136" height="58" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="m mono" x="724" y="616" text-anchor="middle">storage-0</text>
+  <text class="t bs" x="724" y="638" text-anchor="middle" style="font-size:12px">a share of the files</text>
+  <rect x="808" y="594" width="136" height="58" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="m mono" x="876" y="616" text-anchor="middle">storage-1</text>
+  <text class="t bs" x="876" y="638" text-anchor="middle" style="font-size:12px">a share of the files</text>
+  <rect x="960" y="594" width="136" height="58" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="m mono" x="1028" y="616" text-anchor="middle">storage-2</text>
+  <text class="t bs" x="1028" y="638" text-anchor="middle" style="font-size:12px">a share of the files</text>
+  <text class="t bs" x="656" y="680">each file lives on one shard, picked from its hash,</text>
+  <text class="t bs" x="656" y="700">so adding shards spreads the load</text>
+  
 
   <!-- in-cluster arrows -->
   <line x1="520" y1="294" x2="520" y2="342" stroke="#2563EB" stroke-width="2" marker-end="url(#ab)"/>
@@ -153,7 +156,7 @@
   <text class="t bs" x="1238" y="338">keeps recent files on local disk</text>
 
   <line x1="1478" y1="362" x2="1478" y2="400" stroke="#7C3AED" stroke-width="1.8" marker-end="url(#ap)"/>
-  <text class="t bs" x="1466" y="386" text-anchor="end" style="font-size:12px">unix socket</text>
+  <text class="t bs" x="1466" y="386" text-anchor="end" style="font-size:12px">local socket</text>
 
   <rect x="1220" y="402" width="284" height="104" rx="9" fill="#F5F3FF" stroke="#DDD6FE"/>
   <text class="t bt" x="1238" y="430">bb_runner</text>
@@ -166,7 +169,7 @@
   <g filter="url(#sh)">
     <rect x="1200" y="636" width="324" height="104" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
   </g>
-  <text class="t bt" x="1220" y="664">KEDA ScaledObject</text>
+  <text class="t bt" x="1220" y="664">KEDA autoscaler</text>
   <text class="t bs" x="1220" y="686">adds worker pods when actions</text>
   <text class="t bs" x="1220" y="706">queue up, removes them when idle</text>
   <text class="t bs" x="1220" y="726">set up by bb-worker-operator</text>
