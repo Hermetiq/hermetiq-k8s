@@ -125,11 +125,15 @@ for that platform before any workers have registered, giving KEDA queued work
 to react to. These logical queues remain available with no workers and are
 recreated when the scheduler starts.
 
-Without a declaration, a platform is unknown after a cold scheduler start;
-an existing queue is also removed after `scheduler.platformQueueWithNoWorkersTimeout`
-(900 seconds by default) without workers. Matching actions are rejected before
-they contribute to the queue-depth metric. KEDA sees zero work, so its scaler
-failure fallback does not wake the pool.
+Without a declaration, the scheduler has no queue for the platform from the
+time it starts until a worker registers, and it removes an existing queue after
+`scheduler.platformQueueWithNoWorkersTimeout` (900 seconds by default) without
+workers. In both cases it rejects matching actions with `No workers exist`
+before they reach the queue-depth metric. After a scheduler start the
+generated query returns no data, so a pool at zero with an
+`autoscaling.fallback` starts its fallback workers once, and actions are
+accepted after the first one registers. After the queue is removed the query
+reads zero, and nothing wakes the pool.
 
 Add declarations to your **Buildbarn Helm values**, alongside the installed
 worker pools. This example covers size-class workers, Codex, Envoy,
