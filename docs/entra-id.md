@@ -25,38 +25,11 @@ Use one tenant per installation.
 
 ## How the pieces fit
 
-Each arrow is an Entra token: who asks Entra for it, the scope or app role it
-must carry, and which part of the installation checks it.
+![Six kinds of client get tokens from Microsoft Entra ID and present them to oauth2-proxy, the MCP endpoint, the Hermetiq publisher and the Buildbarn frontend, which check them against Entra's keys](../entra-id-tokens.png)
 
-```mermaid
-flowchart LR
-    subgraph clients["Gets a token from Entra"]
-        person["Person in a browser"]
-        ai["AI client"]
-        helper["Developer's credential helper"]
-        ci["CI application"]
-        bbb["bb-browser backend"]
-        reader["Hermetiq cache reader"]
-    end
-    subgraph install["Checks it"]
-        proxy["Dashboard sign-in<br/>(oauth2-proxy)"]
-        mcp["MCP endpoint"]
-        bep["BEP publisher"]
-        bb["Buildbarn frontend"]
-    end
-    person -- "ID token" --> proxy
-    ai -- "mcp.access" --> mcp
-    helper -- "bep.publish" --> bep
-    ci -- "Bep.Publish.All" --> bep
-    helper -- "buildbarn.access" --> bb
-    ci -- "Buildbarn roles" --> bb
-    bbb -- "Cache.Read" --> bb
-    reader -- "Cache.Read" --> bb
-```
-
-People get delegated scopes and applications get app roles. Every part checks
-tokens against Entra's published keys, and each API refuses a token issued for
-another.
+The sections below register one Entra application for each box on the left
+and each API on the right. The diagram's source is
+[`docs/diagrams/entra-id-tokens.svg`](diagrams/entra-id-tokens.svg).
 
 ## Register the APIs
 
