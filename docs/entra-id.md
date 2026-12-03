@@ -23,6 +23,41 @@ works on any licence.
 
 Use one tenant per installation.
 
+## How the pieces fit
+
+Each arrow is an Entra token: who asks Entra for it, the scope or app role it
+must carry, and which part of the installation checks it.
+
+```mermaid
+flowchart LR
+    subgraph clients["Gets a token from Entra"]
+        person["Person in a browser"]
+        ai["AI client"]
+        helper["Developer's credential helper"]
+        ci["CI application"]
+        bbb["bb-browser backend"]
+        reader["Hermetiq cache reader"]
+    end
+    subgraph install["Checks it"]
+        proxy["Dashboard sign-in<br/>(oauth2-proxy)"]
+        mcp["MCP endpoint"]
+        bep["BEP publisher"]
+        bb["Buildbarn frontend"]
+    end
+    person -- "ID token" --> proxy
+    ai -- "mcp.access" --> mcp
+    helper -- "bep.publish" --> bep
+    ci -- "Bep.Publish.All" --> bep
+    helper -- "buildbarn.access" --> bb
+    ci -- "Buildbarn roles" --> bb
+    bbb -- "Cache.Read" --> bb
+    reader -- "Cache.Read" --> bb
+```
+
+People get delegated scopes and applications get app roles. Every part checks
+tokens against Entra's published keys, and each API refuses a token issued for
+another.
+
 ## Register the APIs
 
 Create one app registration for each Hermetiq API: BEP (build events),
@@ -165,12 +200,12 @@ both `frontend.jwks.issuer` and `frontend.jwks.audience`.
 ## Developers and CI
 
 Developers download `tools/hermetiq-credential-helper` from the dashboard's
-Quickstart, commit it, and run `tools/hermetiq-credential-helper login` once
-per machine. The example values set up Quickstart's first step for this with
-`dashboard.quickstartConfig`. It opens the browser
-to sign in. Over SSH, `login --device` prints a code instead. The sign-in is kept
-in the macOS Keychain or in `pass`. `check` gets a token for each endpoint
-without calling it.
+Quickstart and commit it. The example values set up Quickstart's first step for
+this with `dashboard.quickstartConfig`. Each developer then runs
+`tools/hermetiq-credential-helper login` once per machine, which opens the
+browser to sign in; over SSH, `login --device` prints a code instead. The
+sign-in is kept in the macOS Keychain or in `pass`. `check` gets a token for
+each endpoint without calling it.
 
 CI sets `HERMETIQ_ENTRA_MODE=ci-federated`, `HERMETIQ_ENTRA_CLIENT_ID` and
 `AZURE_FEDERATED_TOKEN_FILE`, or `HERMETIQ_ENTRA_MODE=ci-secret` with

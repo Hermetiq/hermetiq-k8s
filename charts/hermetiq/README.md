@@ -2247,8 +2247,9 @@ advertised in the protected-resource metadata and 401 challenges),
 `api.mcpAuthDisabled`, and `api.mcpExposeUserIdentities`.
 
 `api.credentialHelper.entra` makes the dashboard's Quickstart hand out a
-credential helper that signs developers in with Microsoft Entra ID, and `dashboard.oauth2Proxy.codeChallengeMethod: S256` turns on PKCE for
-dashboard sign-in. JWT profiles accept `credentialUse: mcp` and, for Entra
+credential helper that signs developers in with Microsoft Entra ID.
+`dashboard.oauth2Proxy.codeChallengeMethod: S256` turns on PKCE for dashboard
+sign-in. JWT profiles accept `credentialUse: mcp` and, for Entra
 access tokens, `classification: entra` with `delegatedScope` and
 `applicationRole`; see the
 [Microsoft Entra ID guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/entra-id.md).
