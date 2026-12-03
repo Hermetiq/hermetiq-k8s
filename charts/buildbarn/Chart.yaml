@@ -13,6 +13,10 @@ annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
     - kind: added
+      description: "storage.shardServices points every client at one ClusterIP Service per storage shard instead of the shard's Pod DNS name, so a shard can later be repointed without changing clients; off by default, and turning it on rolls clients but not storage"
+    - kind: added
+      description: "storage.grpcServers.keepaliveParameters sets gRPC keepalive on the storage listener, including maxConnectionAge so clients reconnect and follow a repointed shard Service; unset by default"
+    - kind: added
       description: "storage, frontend, scheduler, browser, remoteAsset, portal and frontend.jwks.sync accept podAnnotations for their own Pods, merged over commonAnnotations and podAnnotations, so storage.podAnnotations can set karpenter.sh/do-not-disrupt on storage shards only"
     - kind: fixed
       description: "Setting both commonAnnotations and podAnnotations no longer renders invalid Pod annotations"
