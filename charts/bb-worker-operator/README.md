@@ -644,7 +644,8 @@ trigger sets KEDA's `ignoreNullValues: "false"`, so KEDA counts no data as a
 scaler error instead of an empty queue, and does not scale the pool down.
 Without a fallback the pool keeps its current size. With
 `autoscaling.fallback`, once more than `failureThreshold` reads in a row have
-failed, KEDA scales the pool to the fallback size, from zero as well:
+failed, KEDA scales the pool to the fallback size. From KEDA 2.19 on, that
+includes a pool at zero:
 
 ```yaml
 spec:
@@ -655,16 +656,17 @@ spec:
       behavior: currentReplicasIfHigher
 ```
 
-With `behavior: currentReplicasIfHigher`, a pool that is already larger than
-`replicas` keeps its size. KEDA's default, `static`, sets the pool to exactly
-`replicas`, and can shrink a busy pool while metrics are missing. The fallback
-ends at the first read that returns data.
+`behavior` needs KEDA 2.17 or later. With `currentReplicasIfHigher`, a pool
+that is already larger than `replicas` keeps its size. KEDA's default,
+`static`, sets the pool to exactly `replicas`, and can shrink a busy pool
+while metrics are missing. The fallback ends at the first read that returns
+data.
 
 After a scheduler restart, a pool at zero whose queue is not predeclared has
-no counters until a worker registers. With a fallback set, KEDA starts
-`replicas` workers for it. The first one to register creates the queue, the
-query reads zero again, and the pool returns to zero after
-`cooldownPeriodSeconds`. Predeclare the queue, as described under
+no counters until a worker registers. With a fallback set and KEDA 2.19 or
+later, KEDA starts `replicas` workers for it. The first one to register
+creates the queue, the query reads zero again, and the pool returns to zero
+after `cooldownPeriodSeconds`. Predeclare the queue, as described under
 [Scaling to zero](#scaling-to-zero), or keep `replicas` small for such pools.
 
 Set `autoscaling.prometheus.extraMetadata.ignoreNullValues: "true"` to restore

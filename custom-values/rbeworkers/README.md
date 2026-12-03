@@ -130,9 +130,9 @@ time it starts until a worker registers, and it removes an existing queue after
 `scheduler.platformQueueWithNoWorkersTimeout` (900 seconds by default) without
 workers. In both cases it rejects matching actions with `No workers exist`
 before they reach the queue-depth metric. After a scheduler start the
-generated query returns no data, so a pool at zero with an
-`autoscaling.fallback` starts its fallback workers once, and actions are
-accepted after the first one registers. After the queue is removed the query
+generated query returns no data, so with KEDA 2.19 or later a pool at zero
+with an `autoscaling.fallback` starts its fallback workers once, and actions
+are accepted after the first one registers. After the queue is removed the query
 reads zero, and nothing wakes the pool.
 
 Add declarations to your **Buildbarn Helm values**, alongside the installed
