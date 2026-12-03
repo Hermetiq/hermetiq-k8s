@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1600" height="1260" viewBox="0 0 1600 1260" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+  .t{font-family:'Noto Sans','DejaVu Sans',sans-serif;fill:#0F172A}
+  .m{font-family:'Noto Sans Mono','DejaVu Sans Mono',monospace;fill:#334155}
+  .h1{font-size:28px;font-weight:700}
+  .sub{font-size:15px;fill:#475569}
+  .zone{font-size:12.5px;font-weight:700;letter-spacing:1.6px;fill:#475569}
+  .bt{font-size:17px;font-weight:700}
+  .bm{font-size:15px;font-weight:700}
+  .bs{font-size:13px;fill:#475569}
+  .mono{font-size:12px}
+  .num{font-size:13px;font-weight:700;fill:#ffffff;text-anchor:middle;dominant-baseline:central}
+  .leg{font-size:12.5px;fill:#334155}
+  .step{font-size:15px;fill:#1E293B}
+  .note{font-size:14px;fill:#475569}
+</style>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563EB"/></marker>
+    <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7C3AED"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748B"/></marker>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0F172A" flood-opacity="0.10"/></filter>
+  </defs>
+  <rect width="1600" height="1260" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text class="t h1" x="40" y="54">BEP ingest into PostgreSQL</text>
+  <text class="t sub" x="40" y="82">How Bazel build events move through NATS JetStream partitions into time-partitioned tables</text>
+
+  <!-- Legend -->
+  <g transform="translate(1110,38)">
+    <line x1="0" y1="8" x2="34" y2="8" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+    <text class="t leg" x="44" y="12">client requests</text>
+    <line x1="230" y1="8" x2="264" y2="8" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+    <text class="t leg" x="274" y="12">build events</text>
+    <line x1="0" y1="34" x2="34" y2="34" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+    <text class="t leg" x="44" y="38">maintenance, reads</text>
+    <circle cx="241" cy="34" r="10" fill="#0F172A"/><text class="t num" x="241" y="34">1</text>
+    <text class="t leg" x="258" y="38">step in the list below</text>
+  </g>
+
+  <!-- ===== Zone: sources ===== -->
+  <rect x="40" y="110" width="230" height="490" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="t zone" x="58" y="142">SOURCES</text>
+  <g filter="url(#sh)">
+    <rect x="58" y="166" width="194" height="120" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect x="58" y="316" width="194" height="120" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  </g>
+  <text class="t bt" x="76" y="196">Bazel</text>
+  <text class="m mono" x="76" y="224">--bes_backend=</text>
+  <text class="m mono" x="76" y="241">  grpcs://bep.&lt;domain&gt;</text>
+  <text class="t bs" x="76" y="268">one event stream per build</text>
+  <text class="t bt" x="76" y="346">Buildbarn workers</text>
+  <text class="t bs" x="76" y="370">action logs (CAL)</text>
+  <text class="t bs" x="76" y="392">in-cluster, no token,</text>
+  <text class="t bs" x="76" y="412">allowed by source IP</text>
+
+  <!-- ===== Zone: publisher ===== -->
+  <rect x="300" y="110" width="240" height="490" rx="14" fill="#F5F8FF" stroke="#D6E2F8"/>
+  <text class="t zone" x="318" y="142">PUBLISHER</text>
+  <g filter="url(#sh)">
+    <rect x="318" y="166" width="204" height="270" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+  </g>
+  <text class="t bt" x="336" y="196">bep-nats-pub</text>
+  <text class="t bs" x="336" y="218">Deployment · :50091</text>
+  <text class="t bs" x="336" y="248">checks the token, or</text>
+  <text class="t bs" x="336" y="268">the source IP for CAL</text>
+  <text class="t bs" x="336" y="300">picks the partition:</text>
+  <text class="m mono" x="336" y="324">i = fnv32a(</text>
+  <text class="m mono" x="336" y="341">  invocation ID)</text>
+  <text class="m mono" x="336" y="358">  % N</text>
+  <text class="t bs" x="336" y="388">N = app.stream-</text>
+  <text class="t bs" x="336" y="408">PartitionCount, default 9</text>
+
+  <!-- ===== Zone: NATS JetStream ===== -->
+  <rect x="570" y="110" width="360" height="490" rx="14" fill="#F7F5FF" stroke="#E4DDFB"/>
+  <text class="t zone" x="588" y="142">NATS JETSTREAM</text>
+  <g filter="url(#sh)">
+    <rect x="588" y="166" width="324" height="72" rx="10" fill="#ffffff" stroke="#DDD6FE" stroke-width="1.5"/>
+    <rect x="588" y="250" width="324" height="72" rx="10" fill="#ffffff" stroke="#DDD6FE" stroke-width="1.5"/>
+    <rect x="588" y="376" width="324" height="72" rx="10" fill="#ffffff" stroke="#DDD6FE" stroke-width="1.5"/>
+  </g>
+  <text class="t bm" x="606" y="194">partition 0</text>
+  <text class="m mono" x="606" y="220">BEP_BUILD_TOOL_0 · ACTION_STREAM_0</text>
+  <text class="t bm" x="606" y="278">partition 1</text>
+  <text class="m mono" x="606" y="304">BEP_BUILD_TOOL_1 · ACTION_STREAM_1</text>
+  <text class="t bt" x="750" y="356" text-anchor="middle">…</text>
+  <text class="t bm" x="606" y="404">partition N-1</text>
+  <text class="m mono" x="606" y="430">BEP_BUILD_TOOL_(N-1) · ACTION_STREAM_(N-1)</text>
+  <text class="t bs" x="588" y="474">BEP streams: file storage, 3 replicas,</text>
+  <text class="t bs" x="588" y="494">events kept up to 30 minutes</text>
+  <rect x="588" y="516" width="324" height="64" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="m mono" x="606" y="542" style="font-weight:700">BEP_DLQ_STREAM</text>
+  <text class="t bs" x="606" y="564">events that kept failing, kept 24 hours</text>
+
+  <!-- ===== Zone: subscribers ===== -->
+  <rect x="960" y="110" width="240" height="490" rx="14" fill="#F5F8FF" stroke="#D6E2F8"/>
+  <text class="t zone" x="978" y="142">SUBSCRIBERS</text>
+  <g filter="url(#sh)">
+    <rect x="978" y="166" width="204" height="72" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect x="978" y="250" width="204" height="72" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect x="978" y="376" width="204" height="72" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+  </g>
+  <text class="t bm" x="996" y="194">bep-nats-sub-0</text>
+  <text class="t bs" x="996" y="220">reads only partition 0</text>
+  <text class="t bm" x="996" y="278">bep-nats-sub-1</text>
+  <text class="t bs" x="996" y="304">reads only partition 1</text>
+  <text class="t bt" x="1080" y="356" text-anchor="middle">…</text>
+  <text class="t bm" x="996" y="404">bep-nats-sub-(N-1)</text>
+  <text class="t bs" x="996" y="430">reads only partition N-1</text>
+
+  <!-- ===== Zone: storage ===== -->
+  <rect x="1230" y="110" width="330" height="490" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="t zone" x="1248" y="142">STORAGE</text>
+  <g filter="url(#sh)">
+    <rect x="1248" y="166" width="294" height="176" rx="10" fill="#ffffff" stroke="#CBD5E1" stroke-width="1.5"/>
+    <rect x="1248" y="362" width="294" height="124" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  </g>
+  <text class="t bt" x="1266" y="196">PostgreSQL 16</text>
+  <text class="t bs" x="1266" y="218">with pg_partman</text>
+  <text class="t bs" x="1266" y="248">15 analytics tables split by time:</text>
+  <text class="t bs" x="1266" y="270">invocations, targets, actions,</text>
+  <text class="t bs" x="1266" y="290">tests, cache_events, logs, …</text>
+  <text class="m mono" x="1266" y="320">public.progresses (hourly)</text>
+  <text class="t bt" x="1266" y="392">Project bucket</text>
+  <text class="t bs" x="1266" y="414">optional, set per project</text>
+  <text class="t bs" x="1266" y="436">GCS, S3-compatible or Azure Blob</text>
+  <text class="t bs" x="1266" y="458">compressed progress-log chunks</text>
+
+  <!-- ===== Ingest arrows ===== -->
+  <!-- 1: Bazel -> publisher -->
+  <line x1="252" y1="226" x2="316" y2="226" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <circle cx="284" cy="203" r="11" fill="#0F172A"/><text class="t num" x="284" y="203">1</text>
+  <!-- CAL -> publisher -->
+  <line x1="252" y1="376" x2="316" y2="376" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <!-- 2: publisher -> partitions -->
+  <line x1="522" y1="202" x2="586" y2="202" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <line x1="522" y1="286" x2="586" y2="286" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <line x1="522" y1="412" x2="586" y2="412" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <circle cx="554" cy="349" r="11" fill="#0F172A"/><text class="t num" x="554" y="349">2</text>
+  <!-- 3/4: partitions -> subscribers -->
+  <line x1="912" y1="202" x2="976" y2="202" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <line x1="912" y1="286" x2="976" y2="286" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <line x1="912" y1="412" x2="976" y2="412" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <circle cx="944" cy="349" r="11" fill="#0F172A"/><text class="t num" x="944" y="349">3</text>
+  <!-- subscribers -> PostgreSQL and bucket -->
+  <path d="M1182,202 H1215 M1182,286 H1215 M1182,412 H1215 M1215,202 V412" fill="none" stroke="#7C3AED" stroke-width="2.2"/>
+  <line x1="1215" y1="250" x2="1246" y2="250" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <circle cx="1215" cy="320" r="11" fill="#0F172A"/><text class="t num" x="1215" y="320">4</text>
+  <line x1="1215" y1="412" x2="1246" y2="412" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <circle cx="1215" cy="446" r="11" fill="#0F172A"/><text class="t num" x="1215" y="446">6</text>
+  <!-- 5: subscriber -> DLQ -->
+  <path d="M1080,448 V548 H914" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+  <circle cx="1080" cy="520" r="11" fill="#0F172A"/><text class="t num" x="1080" y="520">5</text>
+
+  <!-- ===== Zone: partition upkeep ===== -->
+  <rect x="40" y="630" width="1060" height="270" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="t zone" x="60" y="662">PARTITION UPKEEP</text>
+  <g filter="url(#sh)">
+    <rect x="60" y="680" width="330" height="62" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+    <rect x="60" y="752" width="330" height="62" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+    <rect x="60" y="824" width="330" height="62" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  </g>
+  <text class="t bm" x="78" y="706">database-schema-bootstrap</text>
+  <text class="t bs" x="78" y="728">Job before every install and upgrade</text>
+  <text class="t bm" x="78" y="778">partition-maintenance</text>
+  <text class="m mono" x="300" y="778">0 1 * * *</text>
+  <text class="t bs" x="78" y="800">CronJob, daily, analytics tables</text>
+  <text class="t bm" x="78" y="850">progresses-partition-maintenance</text>
+  <text class="m mono" x="78" y="872">15 * * * *</text>
+  <text class="t bs" x="160" y="872">CronJob, hourly, progresses</text>
+
+  <!-- one table's partitions -->
+  <text class="t bs" x="440" y="694">one analytics table over time, with the default settings</text>
+  <rect x="440" y="710" width="140" height="84" rx="9" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="t bm" x="456" y="738">dropped</text>
+  <text class="t bs" x="456" y="760">older than</text>
+  <text class="t bs" x="456" y="778">30 days</text>
+  <rect x="592" y="710" width="160" height="84" rx="9" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text class="t bm" x="608" y="738">past partitions</text>
+  <text class="t bs" x="608" y="760">6 hours each,</text>
+  <text class="t bs" x="608" y="778">kept for queries</text>
+  <rect x="764" y="710" width="150" height="84" rx="9" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8"/>
+  <text class="t bm" x="780" y="738">current</text>
+  <text class="t bs" x="780" y="760">takes new</text>
+  <text class="t bs" x="780" y="778">inserts</text>
+  <rect x="926" y="710" width="154" height="84" rx="9" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text class="t bm" x="942" y="738">premade</text>
+  <text class="t bs" x="942" y="760">30 future</text>
+  <text class="t bs" x="942" y="778">partitions</text>
+  <line x1="440" y1="812" x2="1078" y2="812" stroke="#94A3B8" stroke-width="1.4" marker-end="url(#ag)"/>
+  <text class="t bs" x="1080" y="832" text-anchor="end">time</text>
+  <text class="t bs" x="440" y="852">There is no default partition. A row outside every partition is rejected,</text>
+  <text class="t bs" x="440" y="872">so the maintenance jobs have to keep running.</text>
+  <!-- 7: maintenance -> partitions -->
+  <path d="M390,783 H415 V752 H438" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" stroke-linejoin="round" marker-end="url(#ag)"/>
+  <circle cx="415" cy="720" r="11" fill="#0F172A"/><text class="t num" x="415" y="720">7</text>
+
+  <!-- ===== Zone: read path ===== -->
+  <rect x="1130" y="630" width="430" height="270" rx="14" fill="#F5F8FF" stroke="#D6E2F8"/>
+  <text class="t zone" x="1150" y="662">READ PATH</text>
+  <g filter="url(#sh)">
+    <rect x="1150" y="680" width="390" height="200" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+  </g>
+  <text class="t bt" x="1168" y="710">grpc-api</text>
+  <text class="t bs" x="1168" y="732">dashboard and MCP queries</text>
+  <text class="t bs" x="1168" y="762">filters by time, so PostgreSQL</text>
+  <text class="t bs" x="1168" y="782">skips partitions outside the range</text>
+  <text class="t bs" x="1168" y="812">reads progress logs from the bucket,</text>
+  <text class="t bs" x="1168" y="832">or from public.progresses</text>
+  <!-- 8: grpc-api reads storage -->
+  <line x1="1395" y1="680" x2="1395" y2="604" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+  <circle cx="1420" cy="642" r="11" fill="#0F172A"/><text class="t num" x="1420" y="642">8</text>
+
+  <!-- ===== Step key ===== -->
+  <rect x="40" y="930" width="1520" height="300" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="t zone" x="64" y="962">HOW ONE BUILD'S EVENTS ARE STORED</text>
+  <g transform="translate(64,996)">
+    <circle cx="11" cy="0" r="11" fill="#0F172A"/><text class="t num" x="11" y="0">1</text>
+    <text class="t step" x="34" y="5">Bazel opens one event stream per build to bep.&lt;domain&gt;. The Gateway ends TLS and sends it to bep-nats-pub on :50091.</text>
+    <circle cx="11" cy="28" r="11" fill="#0F172A"/><text class="t num" x="11" y="28">2</text>
+    <text class="t step" x="34" y="33">bep-nats-pub checks the token and picks partition i from a hash of the invocation ID, so every event of one build lands in the same partition.</text>
+    <circle cx="11" cy="56" r="11" fill="#0F172A"/><text class="t num" x="11" y="56">3</text>
+    <text class="t step" x="34" y="61">JetStream stores the events of partition i on file storage with 3 replicas and keeps them for up to 30 minutes.</text>
+    <circle cx="11" cy="84" r="11" fill="#0F172A"/><text class="t num" x="11" y="84">4</text>
+    <text class="t step" x="34" y="89">bep-nats-sub-i, the only reader of partition i, takes the events in order and writes them to PostgreSQL in batched inserts.</text>
+    <circle cx="11" cy="112" r="11" fill="#0F172A"/><text class="t num" x="11" y="112">5</text>
+    <text class="t step" x="34" y="117">An event that keeps failing is delivered up to 6 times with backoff, then moved to BEP_DLQ_STREAM, which keeps it for 24 hours.</text>
+    <circle cx="11" cy="140" r="11" fill="#0F172A"/><text class="t num" x="11" y="140">6</text>
+    <text class="t step" x="34" y="145">Progress logs go to the project's bucket as compressed chunks. With no bucket, or when it can't be reached, they go to public.progresses.</text>
+    <circle cx="11" cy="168" r="11" fill="#0F172A"/><text class="t num" x="11" y="168">7</text>
+    <text class="t step" x="34" y="173">CronJobs create future partitions and drop ones past retention: daily at 01:00 for the analytics tables, hourly for public.progresses.</text>
+    <circle cx="11" cy="196" r="11" fill="#0F172A"/><text class="t num" x="11" y="196">8</text>
+    <text class="t step" x="34" y="201">grpc-api answers dashboard and MCP queries by time range, so PostgreSQL only reads the partitions in that range.</text>
+    <text class="t note" x="34" y="229">Buildbarn workers send action logs (CAL) to bep-nats-pub inside the cluster. They carry no token and are accepted only from publisher.trustedCalCidrs.</text>
+  </g>
+</svg>

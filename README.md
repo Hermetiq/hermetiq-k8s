@@ -159,11 +159,14 @@ and operations:
 
 ## Architecture
 
-![Hermetiq Kubernetes deployment](hermetiq-gke-deployment.png)
+Each diagram numbers the main path and explains every step underneath it.
+The SVG sources are in [`docs/diagrams/`](docs/diagrams/).
 
-![Hermetiq NATS and database ingest](hermetiq-nats-db-ingest.png)
+![Hermetiq platform: how build events get in and how people and AI assistants read them](hermetiq-gke-deployment.png)
 
-![Hermetiq Buildbarn deployment architecture](hermetiq-buildbarn-diagram.png)
+![BEP ingest: JetStream partitions, subscribers and time-partitioned PostgreSQL tables](hermetiq-nats-db-ingest.png)
+
+![Buildbarn remote execution: the path of one action from Bazel to a worker and back](hermetiq-buildbarn-diagram.png)
 
 | Component | Responsibility |
 |---|---|

@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1600" height="1270" viewBox="0 0 1600 1270" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+  .t{font-family:'Noto Sans','DejaVu Sans',sans-serif;fill:#0F172A}
+  .m{font-family:'Noto Sans Mono','DejaVu Sans Mono',monospace;fill:#334155}
+  .h1{font-size:28px;font-weight:700}
+  .sub{font-size:15px;fill:#475569}
+  .zone{font-size:12.5px;font-weight:700;letter-spacing:1.6px;fill:#475569}
+  .bt{font-size:17px;font-weight:700}
+  .bs{font-size:13px;fill:#475569}
+  .mono{font-size:12px}
+  .num{font-size:13px;font-weight:700;fill:#ffffff;text-anchor:middle;dominant-baseline:central}
+  .leg{font-size:12.5px;fill:#334155}
+  .step{font-size:15px;fill:#1E293B}
+  .note{font-size:14px;fill:#475569}
+</style>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563EB"/></marker>
+    <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7C3AED"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748B"/></marker>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0F172A" flood-opacity="0.10"/></filter>
+  </defs>
+  <rect width="1600" height="1270" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text class="t h1" x="40" y="54">Hermetiq platform</text>
+  <text class="t sub" x="40" y="82">How build events get into Hermetiq and how people and AI assistants read them back</text>
+
+  <!-- Legend -->
+  <g transform="translate(1110,38)">
+    <line x1="0" y1="8" x2="34" y2="8" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+    <text class="t leg" x="44" y="12">client requests</text>
+    <line x1="230" y1="8" x2="264" y2="8" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+    <text class="t leg" x="274" y="12">build events</text>
+    <line x1="0" y1="34" x2="34" y2="34" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+    <text class="t leg" x="44" y="38">metrics</text>
+    <circle cx="241" cy="34" r="10" fill="#0F172A"/><text class="t num" x="241" y="34">1</text>
+    <text class="t leg" x="258" y="38">step in the list below</text>
+  </g>
+
+  <!-- ===== Zone A: clients ===== -->
+  <rect x="40" y="110" width="250" height="820" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="t zone" x="60" y="142">CLIENTS</text>
+
+  <g filter="url(#sh)">
+    <rect x="60" y="166" width="210" height="110" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect x="60" y="426" width="210" height="110" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect x="60" y="556" width="210" height="110" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect x="60" y="686" width="210" height="110" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+  </g>
+  <text class="t bt" x="78" y="196">Bazel</text>
+  <text class="m mono" x="78" y="224">--bes_backend=</text>
+  <text class="m mono" x="78" y="241">  grpcs://bep.&lt;domain&gt;</text>
+  <text class="t bs" x="78" y="264">streams build events</text>
+
+  <text class="t bt" x="78" y="456">Dashboard user</text>
+  <text class="t bs" x="78" y="480">web browser</text>
+  <text class="t bs" x="78" y="502">browses builds and trends</text>
+
+  <text class="t bt" x="78" y="586">AI assistant</text>
+  <text class="t bs" x="78" y="610">MCP client</text>
+  <text class="t bs" x="78" y="632">asks questions about builds</text>
+
+  <text class="t bt" x="78" y="716">Operator</text>
+  <text class="t bs" x="78" y="740">web browser</text>
+  <text class="t bs" x="78" y="762">checks service metrics</text>
+
+  <rect x="60" y="826" width="210" height="84" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="t bt" x="78" y="854">OIDC provider</text>
+  <text class="t bs" x="78" y="876">issues every token; pods</text>
+  <text class="t bs" x="78" y="896">verify them with its JWKS</text>
+
+  <!-- ===== Zone B: cluster edge ===== -->
+  <rect x="320" y="110" width="250" height="820" rx="14" fill="#F5F8FF" stroke="#D6E2F8"/>
+  <text class="t zone" x="340" y="142">CLUSTER EDGE</text>
+
+  <g filter="url(#sh)">
+    <rect x="340" y="166" width="210" height="630" rx="10" fill="#ffffff" stroke="#2563EB" stroke-width="1.8"/>
+  </g>
+  <rect x="356" y="206" width="178" height="30" rx="15" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text class="m mono" x="445" y="225" text-anchor="middle" style="fill:#1D4ED8">bep.&lt;domain&gt;</text>
+  <text class="t bt" x="358" y="326">Gateway</text>
+  <text class="t bs" x="358" y="350">TLS ends here</text>
+  <text class="t bs" x="358" y="374">you provide the Gateway,</text>
+  <text class="t bs" x="358" y="394">the chart adds the routes</text>
+  <rect x="356" y="466" width="178" height="30" rx="15" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text class="m mono" x="445" y="485" text-anchor="middle" style="fill:#1D4ED8">dashboard.&lt;domain&gt;</text>
+  <rect x="356" y="596" width="178" height="30" rx="15" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text class="m mono" x="445" y="615" text-anchor="middle" style="fill:#1D4ED8">mcp.&lt;domain&gt;</text>
+  <rect x="356" y="726" width="178" height="30" rx="15" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text class="m mono" x="445" y="745" text-anchor="middle" style="fill:#1D4ED8">grafana.&lt;domain&gt;</text>
+
+  <!-- ===== Zone C: Hermetiq chart ===== -->
+  <rect x="600" y="110" width="470" height="820" rx="14" fill="#F5F8FF" stroke="#D6E2F8"/>
+  <text class="t zone" x="620" y="142">HERMETIQ CHART · KUBERNETES</text>
+
+  <g filter="url(#sh)">
+    <rect x="620" y="166" width="430" height="110" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect x="620" y="296" width="430" height="110" rx="10" fill="#ffffff" stroke="#DDD6FE" stroke-width="1.5"/>
+    <rect x="620" y="426" width="430" height="110" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect x="620" y="556" width="430" height="110" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect x="620" y="686" width="430" height="110" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/>
+  </g>
+  <text class="t bt" x="640" y="196">bep-nats-pub</text>
+  <text class="t bs" x="640" y="218">Deployment · :50091</text>
+  <text class="t bs" x="640" y="240">checks tokens, publishes events to NATS</text>
+  <text class="t bs" x="640" y="262">also takes Buildbarn worker action logs (CAL)</text>
+
+  <text class="t bt" x="640" y="326">bep-nats-sub-0 … bep-nats-sub-(N-1)</text>
+  <text class="t bs" x="640" y="348">one Deployment per partition, 1 replica each</text>
+  <text class="t bs" x="640" y="370">writes events to PostgreSQL in batches</text>
+  <text class="m mono" x="640" y="394">N = app.streamPartitionCount (default 9)</text>
+
+  <text class="t bt" x="640" y="456">web-ui</text>
+  <text class="t bs" x="640" y="478">dashboard · :80</text>
+  <text class="t bs" x="640" y="500">oauth2-proxy sign-in, then a BFF that</text>
+  <text class="t bs" x="640" y="520">sends the user's ID token to grpc-api</text>
+
+  <text class="t bt" x="640" y="586">grpc-api</text>
+  <text class="t bs" x="640" y="608">gRPC :50091 · REST :80 · MCP :5150</text>
+  <text class="t bs" x="640" y="630">query API and MCP server in one pod</text>
+  <text class="t bs" x="640" y="652">also serves api.&lt;domain&gt; for gRPC clients</text>
+
+  <text class="t bt" x="640" y="716">grafana-oauth2-proxy</text>
+  <text class="t bs" x="640" y="738">Deployment · :80</text>
+  <text class="t bs" x="640" y="760">reuses the dashboard sign-in session</text>
+
+  <rect x="620" y="826" width="430" height="84" rx="10" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="t bt" x="640" y="854">Every Hermetiq pod</text>
+  <text class="t bs" x="640" y="878">pushes OTLP metrics to the collector</text>
+
+  <!-- ===== Zone D: installed separately ===== -->
+  <rect x="1100" y="110" width="460" height="820" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="t zone" x="1120" y="142">INSTALLED SEPARATELY</text>
+
+  <g filter="url(#sh)">
+    <rect x="1120" y="166" width="420" height="110" rx="10" fill="#ffffff" stroke="#DDD6FE" stroke-width="1.5"/>
+    <rect x="1120" y="296" width="420" height="370" rx="10" fill="#ffffff" stroke="#CBD5E1" stroke-width="1.5"/>
+    <rect x="1120" y="686" width="420" height="110" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+    <rect x="1120" y="826" width="420" height="84" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/>
+  </g>
+  <text class="t bt" x="1140" y="196">NATS JetStream</text>
+  <text class="t bs" x="1140" y="218">nats/nats Helm release, 3 servers</text>
+  <text class="m mono" x="1140" y="242">BEP_BUILD_TOOL_0 … BEP_BUILD_TOOL_(N-1)</text>
+  <text class="t bs" x="1140" y="264">one set of streams per partition</text>
+
+  <text class="t zone" x="1140" y="324">DATA STORES</text>
+  <rect x="1136" y="338" width="388" height="96" rx="9" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="t bt" x="1154" y="364">PostgreSQL 16</text>
+  <text class="t bs" x="1154" y="386">system of record</text>
+  <text class="t bs" x="1154" y="408">time partitions managed by pg_partman</text>
+  <rect x="1136" y="444" width="388" height="106" rx="9" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="t bt" x="1154" y="470">Object storage</text>
+  <text class="t bs" x="1154" y="492">optional, set per project</text>
+  <text class="t bs" x="1154" y="514">GCS, S3-compatible or Azure Blob</text>
+  <text class="t bs" x="1154" y="536">holds progress logs</text>
+  <rect x="1136" y="560" width="388" height="92" rx="9" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="t bt" x="1154" y="586">DragonflyDB</text>
+  <text class="t bs" x="1154" y="608">Redis-compatible cache</text>
+  <text class="t bs" x="1154" y="630">safe to lose, rebuilt on demand</text>
+
+  <text class="t bt" x="1140" y="716">Grafana and VictoriaMetrics</text>
+  <text class="t bs" x="1140" y="738">vm-grafana dashboards</text>
+  <text class="t bs" x="1140" y="760">VictoriaMetrics stores the metrics</text>
+
+  <text class="t bt" x="1140" y="854">OpenTelemetry Collector</text>
+  <text class="t bs" x="1140" y="878">receives OTLP on :4317</text>
+  <line x1="1330" y1="826" x2="1330" y2="800" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+
+  <!-- ===== Client arrows into the Gateway ===== -->
+  <line x1="270" y1="221" x2="338" y2="221" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <circle cx="304" cy="198" r="11" fill="#0F172A"/><text class="t num" x="304" y="198">1</text>
+  <line x1="270" y1="481" x2="338" y2="481" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <circle cx="304" cy="458" r="11" fill="#0F172A"/><text class="t num" x="304" y="458">4</text>
+  <line x1="270" y1="611" x2="338" y2="611" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <circle cx="304" cy="588" r="11" fill="#0F172A"/><text class="t num" x="304" y="588">6</text>
+  <line x1="270" y1="741" x2="338" y2="741" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <circle cx="304" cy="718" r="11" fill="#0F172A"/><text class="t num" x="304" y="718">7</text>
+
+  <!-- ===== Gateway to Hermetiq pods ===== -->
+  <line x1="550" y1="221" x2="618" y2="221" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <line x1="550" y1="481" x2="618" y2="481" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <line x1="550" y1="611" x2="618" y2="611" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <line x1="550" y1="741" x2="618" y2="741" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+
+  <!-- 5: web-ui -> grpc-api -->
+  <line x1="835" y1="536" x2="835" y2="554" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <circle cx="862" cy="546" r="11" fill="#0F172A"/><text class="t num" x="862" y="546">5</text>
+
+  <!-- ===== Hermetiq pods to dependencies ===== -->
+  <!-- 2: publisher -> NATS -->
+  <line x1="1050" y1="221" x2="1118" y2="221" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <circle cx="1085" cy="198" r="11" fill="#0F172A"/><text class="t num" x="1085" y="198">2</text>
+  <!-- 3: NATS -> subscribers -> data stores -->
+  <path d="M1120,256 H1085 V346 H1052" fill="none" stroke="#7C3AED" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ap)"/>
+  <circle cx="1085" cy="296" r="11" fill="#0F172A"/><text class="t num" x="1085" y="296">3</text>
+  <line x1="1050" y1="380" x2="1118" y2="380" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#ap)"/>
+  <!-- grpc-api reads the data stores -->
+  <line x1="1050" y1="611" x2="1118" y2="611" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <!-- grafana proxy -> Grafana -->
+  <line x1="1050" y1="741" x2="1118" y2="741" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <!-- metrics -->
+  <line x1="1050" y1="868" x2="1118" y2="868" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+
+  <!-- ===== Step key ===== -->
+  <rect x="40" y="960" width="1520" height="280" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text class="t zone" x="64" y="992">HOW A BUILD GETS IN AND GETS READ</text>
+  <g transform="translate(64,1026)">
+    <circle cx="11" cy="0" r="11" fill="#0F172A"/><text class="t num" x="11" y="0">1</text>
+    <text class="t step" x="34" y="5">Bazel streams build events to bep.&lt;domain&gt; with a bearer JWT. The Gateway ends TLS and routes them to bep-nats-pub on :50091.</text>
+    <circle cx="11" cy="28" r="11" fill="#0F172A"/><text class="t num" x="11" y="28">2</text>
+    <text class="t step" x="34" y="33">bep-nats-pub checks the token against the identity provider's JWKS and publishes each event to the partition picked from its invocation ID.</text>
+    <circle cx="11" cy="56" r="11" fill="#0F172A"/><text class="t num" x="11" y="56">3</text>
+    <text class="t step" x="34" y="61">bep-nats-sub-&lt;i&gt; reads only partition i and writes the events to PostgreSQL in batches. Progress logs go to object storage if the project has a bucket.</text>
+    <circle cx="11" cy="84" r="11" fill="#0F172A"/><text class="t num" x="11" y="84">4</text>
+    <text class="t step" x="34" y="89">A user opens dashboard.&lt;domain&gt;, and oauth2-proxy in the web-ui pod signs them in with the identity provider.</text>
+    <circle cx="11" cy="112" r="11" fill="#0F172A"/><text class="t num" x="11" y="112">5</text>
+    <text class="t step" x="34" y="117">web-ui sends the user's ID token to grpc-api, which answers from PostgreSQL, object storage and the DragonflyDB cache.</text>
+    <circle cx="11" cy="140" r="11" fill="#0F172A"/><text class="t num" x="11" y="140">6</text>
+    <text class="t step" x="34" y="145">AI assistants call the same grpc-api through mcp.&lt;domain&gt; on :5150, with the same token checks.</text>
+    <circle cx="11" cy="168" r="11" fill="#0F172A"/><text class="t num" x="11" y="168">7</text>
+    <text class="t step" x="34" y="173">Operators open grafana.&lt;domain&gt;. grafana-oauth2-proxy reuses the dashboard sign-in and forwards them to Grafana.</text>
+    <text class="t note" x="34" y="201">Every Hermetiq pod pushes OTLP metrics to the OpenTelemetry Collector, which writes them to VictoriaMetrics.</text>
+  </g>
+</svg>
