@@ -932,6 +932,13 @@ storage:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  # Example: keep Karpenter from voluntarily disrupting storage pods:
+  #   podAnnotations:
+  #     karpenter.sh/do-not-disrupt: "true"
+  podAnnotations: {}
   podAntiAffinity:
     # Storage shards must run on distinct nodes. With replicas=3, at least
     # three eligible nodes are required while this is enabled.
@@ -1056,6 +1063,10 @@ frontend:
       # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
       nodeSelector: null
       tolerations: null
+      # Pod annotations for the sync CronJob and initial Job only, merged over
+      # top-level commonAnnotations and podAnnotations; this value wins on a
+      # shared key.
+      podAnnotations: {}
       image:
         repository: ghcr.io/buildbarn/sync-jwks-to-configmap
         tag: "20261118T120531Z-06739f2"
@@ -1301,6 +1312,10 @@ frontend:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   # Prefer replicas on different nodes without making scheduling fail when the
   # cluster has fewer eligible nodes than replicas.
   podAntiAffinity:
@@ -1496,6 +1511,10 @@ scheduler:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   podDisruptionBudget:
     enabled: false
     maxUnavailable: 1
@@ -1531,6 +1550,10 @@ browser:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   resources:
     requests:
       cpu: 200m
@@ -1622,6 +1645,10 @@ remoteAsset:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   probes:
     enabled: true
     readiness:
@@ -1764,6 +1791,10 @@ portal:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   tmpDirSizeLimit: 1Gi
   podDisruptionBudget:
     enabled: false

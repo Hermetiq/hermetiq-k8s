@@ -80,12 +80,23 @@ affinity:
 {{- end -}}
 {{- end -}}
 
+{{/*
+Pod template annotations for one workload: commonAnnotations, then
+podAnnotations, then the workload's own podAnnotations. A later source wins
+on a shared key. Renders nothing when all three are empty.
+Call with (dict "root" $ "workload" .Values.<workload>).
+*/}}
 {{- define "buildbarn.podAnnotations" -}}
-{{- with .Values.commonAnnotations }}
-{{- include "buildbarn.tplvalues.render" (dict "value" . "context" $) }}
+{{- $root := required "root is required" .root -}}
+{{- $workload := required "workload is required" .workload -}}
+{{- $annotations := dict -}}
+{{- range $source := list $root.Values.commonAnnotations $root.Values.podAnnotations $workload.podAnnotations }}
+{{- range $key, $value := $source }}
+{{- $_ := set $annotations $key $value }}
 {{- end }}
-{{- with .Values.podAnnotations }}
-{{- include "buildbarn.tplvalues.render" (dict "value" . "context" $) }}
+{{- end }}
+{{- with $annotations }}
+{{- include "buildbarn.tplvalues.render" (dict "value" . "context" $root) }}
 {{- end }}
 {{- end -}}
 

@@ -20,8 +20,8 @@ spec:
         app: {{ include "buildbarn.storageName" . }}
         kubernetes_service: storage
       annotations:
-        {{- if or .Values.commonAnnotations .Values.podAnnotations }}
-        {{- include "buildbarn.podAnnotations" $ | nindent 8 }}
+        {{- with include "buildbarn.podAnnotations" (dict "root" $ "workload" .Values.storage) }}
+        {{- . | nindent 8 }}
         {{- end }}
         checksum/config: {{ include "buildbarn.configChecksum" (dict "root" . "files" (list "common.libsonnet" "storage.jsonnet")) }}
     spec:

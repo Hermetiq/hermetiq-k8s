@@ -78,7 +78,8 @@
       "properties": {
         "enabled": {"type": "boolean"},
         "name": {"type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$"},
-        "replicas": {"type": "integer", "minimum": 1}
+        "replicas": {"type": "integer", "minimum": 1},
+        "podAnnotations": {"type": "object"}
       }
     },
     "vmPodScrapes": {"type": "object"}
@@ -119,6 +120,13 @@
                 }
               },
               "podAntiAffinity": {"type": "object", "properties": {"enabled": {"type": "boolean"}}},
+              "podAnnotations": {"type": "object"},
+              "jwks": {
+                "type": "object",
+                "properties": {
+                  "sync": {"type": "object", "properties": {"podAnnotations": {"type": "object"}}}
+                }
+              },
               "grpcCacheProxy": {
                 "type": "object",
                 "properties": {
@@ -133,6 +141,7 @@
           "scheduler": {
             "type": "object",
             "properties": {
+              "podAnnotations": {"type": "object"},
               "actionRouter": {
                 "type": "object",
                 "properties": {
@@ -236,9 +245,9 @@
               }
             }
           },
-          "browser": {"type": "object"},
-          "remoteAsset": {"type": "object"},
-          "portal": {"type": "object"},
+          "browser": {"type": "object", "properties": {"podAnnotations": {"type": "object"}}},
+          "remoteAsset": {"type": "object", "properties": {"podAnnotations": {"type": "object"}}},
+          "portal": {"type": "object", "properties": {"podAnnotations": {"type": "object"}}},
           "keda": {"type": "object"},
           "certificate": {"type": "object"},
           "tls": {"type": "object"},

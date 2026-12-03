@@ -2053,6 +2053,30 @@ frontend:
 Workers use scheduling fields on their `RbeWorker` custom resources. Set node
 selectors and tolerations there for the appropriate cloud provider and node pool.
 
+### Pod annotations
+
+**Values:** `commonAnnotations`, `podAnnotations`, and `podAnnotations` on
+`storage`, `frontend`, `scheduler`, `browser`, `remoteAsset`, `portal` and
+`frontend.jwks.sync`.
+
+Top-level `commonAnnotations` and `podAnnotations` go on every chart-managed
+Pod. A workload's own `podAnnotations` go on that workload's Pods only and win
+over the top-level values on a shared key. For example, to keep Karpenter from
+voluntarily disrupting storage shards without pinning the rest of Buildbarn:
+
+```yaml
+storage:
+  podAnnotations:
+    karpenter.sh/do-not-disrupt: "true"
+```
+
+`karpenter.sh/do-not-disrupt` blocks consolidation, and blocks drift only when
+the NodePool sets no `terminationGracePeriod`. It does not block node
+expiration (`expireAfter`), spot or preemption interruption, node repair, or a
+manual node deletion; use NodePool disruption budgets and `expireAfter` for
+those. Changing a workload's annotations rolls that workload, and rolling
+storage restarts every shard in turn.
+
 ## Frontend read cache
 
 **Values:** `frontend.readCache`.
