@@ -82,17 +82,19 @@
 
   <!-- ===== Zone B: cluster edge ===== -->
   <rect x="320" y="110" width="250" height="820" rx="14" fill="#F5F8FF" stroke="#D6E2F8"/>
-  <text class="t zone" x="340" y="142">CLUSTER EDGE</text>
+  <text class="t zone" x="340" y="142">GATEWAY</text>
 
   <g filter="url(#sh)">
     <rect x="340" y="166" width="210" height="630" rx="10" fill="#ffffff" stroke="#2563EB" stroke-width="1.8"/>
   </g>
+  <text class="t bs" x="358" y="192" style="font-weight:700;fill:#334155">public hostnames</text>
   <rect x="356" y="206" width="178" height="30" rx="15" fill="#EFF6FF" stroke="#BFDBFE"/>
   <text class="m mono" x="445" y="225" text-anchor="middle" style="fill:#1D4ED8">bep.&lt;domain&gt;</text>
-  <text class="t bt" x="358" y="326">Gateway</text>
-  <text class="t bs" x="358" y="350">TLS ends here</text>
-  <text class="t bs" x="358" y="374">you provide the Gateway,</text>
-  <text class="t bs" x="358" y="394">the chart adds the routes</text>
+  <text class="t bs" x="358" y="312">Each blue pill is a</text>
+  <text class="t bs" x="358" y="332">hostname clients connect</text>
+  <text class="t bs" x="358" y="352">to over HTTPS. The</text>
+  <text class="t bs" x="358" y="372">Gateway sends it to the</text>
+  <text class="t bs" x="358" y="392">service on the same row.</text>
   <rect x="356" y="466" width="178" height="30" rx="15" fill="#EFF6FF" stroke="#BFDBFE"/>
   <text class="m mono" x="445" y="485" text-anchor="middle" style="fill:#1D4ED8">dashboard.&lt;domain&gt;</text>
   <rect x="356" y="596" width="178" height="30" rx="15" fill="#EFF6FF" stroke="#BFDBFE"/>
