@@ -521,7 +521,7 @@ for reload_enabled, handover_enabled in [(True, False), (False, True), (True, Tr
 # 11. Storage keepalive: the client keepalive on every shard client and the
 # enforcement policy on the storage listener must parse.
 keepalive = {"time": "10s", "timeout": "5s", "permitWithoutStream": True}
-policy = {"minTime": "10s", "permitWithoutStream": True}
+policy = {"minTime": "5s", "permitWithoutStream": True}
 configs = render_and_validate(
     "storage-keepalive",
     value_files=[ci_values],
@@ -551,16 +551,15 @@ for filename in ("frontend.jsonnet", "scheduler.jsonnet", "browser.jsonnet", "po
     clients = list(shard_clients(configs[filename]))
     assert clients and all(client.get("keepalive") == keepalive for client in clients), (filename, clients)
 
-# 12. storage.sharding hook: the extra fields reach the sharding blocks of the
-# listed components (frontend and workers here) and nothing else changes. The
-# stock schema rejects the extra field, which is why only components on images
-# that know it may be listed.
+# 12. storage.sharding hook: each component's extra fields reach that
+# component's sharding blocks only (frontend and workers here, with different
+# values) and nothing else changes. The stock schema rejects the extra field,
+# which is why only components on images that know it may have an entry.
 with tempfile.TemporaryDirectory() as tmpdir:
     tmpdir = pathlib.Path(tmpdir)
     override_path = tmpdir / "overrides.yaml"
     override_path.write_text(yaml.safe_dump({"storage": {"sharding": {
-        "extraConfig": {"replicationFactor": 2},
-        "extraConfigComponents": ["frontend", "worker"],
+        "extraConfig": {"frontend": {"replicationFactor": 2}, "worker": {"replicationFactor": 3}},
     }}}))
     output = subprocess.check_output(
         ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn", "-f", str(ci_values), "-f", str(override_path)],
@@ -600,13 +599,45 @@ with tempfile.TemporaryDirectory() as tmpdir:
     frontend = evaluate("buildbarn-config", "frontend.jsonnet")
     browser = evaluate("buildbarn-config", "browser.jsonnet")
     worker_common = evaluate("buildbarn-worker-config", "common.libsonnet")
-    for label, value, expected in (("frontend", frontend, 2), ("worker", worker_common["blobstore"], 2), ("browser", browser, None)):
+    for label, value, expected in (("frontend", frontend, 2), ("worker", worker_common["blobstore"], 3), ("browser", browser, None)):
         blocks = list(sharding_blocks(value))
         assert blocks and all(block.get("replicationFactor") == expected for block in blocks), (label, blocks)
     assert "chunkCache" in worker_common["blobstore"]["contentAddressableStorage"], "worker chunk cache lost behind the sharding hook"
     validate_message(CONFIG_SPECS["frontend.jsonnet"][0], without_extra(frontend), cdc_registry, "sharding-hook:frontend")
     expect_invalid("sharding-hook-not-upstream", CONFIG_SPECS["frontend.jsonnet"][0], frontend, "replicationFactor")
 print("PASS storage-sharding-hook: frontend and workers only")
+
+
+# 13. Storage pods restart only for storage settings. The server keepalive
+# policy is in storage.jsonnet and must change the storage pods' config
+# checksum; the client keepalive and the sharding extras change only the
+# clients' side of common.libsonnet and must not, or turning them on restarts
+# every storage shard.
+def storage_checksum(overrides):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        override_path = pathlib.Path(tmpdir) / "overrides.yaml"
+        override_path.write_text(yaml.safe_dump(overrides))
+        output = subprocess.check_output(
+            ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn", "-f", str(ci_values), "-f", str(override_path)],
+            text=True,
+        )
+    statefulsets = [
+        obj for obj in yaml.safe_load_all(output)
+        if obj and obj.get("kind") == "StatefulSet" and obj["metadata"]["name"] == "storage"
+    ]
+    assert len(statefulsets) == 1, [obj["metadata"]["name"] for obj in statefulsets]
+    return statefulsets[0]["spec"]["template"]["metadata"]["annotations"]["checksum/config"]
+
+
+server_only = {"storage": {"grpcServers": {"keepaliveEnforcementPolicy": policy}}}
+with_clients = {"storage": {
+    "grpcServers": {"keepaliveEnforcementPolicy": policy},
+    "grpcClient": {"keepalive": keepalive},
+    "sharding": {"extraConfig": {"frontend": {"replicationFactor": 2}, "worker": {"replicationFactor": 2}}},
+}}
+assert storage_checksum({}) != storage_checksum(server_only), "the server keepalive policy must restart storage"
+assert storage_checksum(server_only) == storage_checksum(with_clients), "client-only settings must not restart storage"
+print("PASS storage-checksum: server policy restarts storage, client settings do not")
 
 print("All Buildbarn Jsonnet configurations validated against protobuf descriptors.")
 PY

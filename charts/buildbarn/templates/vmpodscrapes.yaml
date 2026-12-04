@@ -1,20 +1,20 @@
 {{- if .Values.vmPodScrapes.enabled }}
 {{- $root := . -}}
-{{- $scrapes := list (dict "name" "browser-vmpodscrape" "app" "browser") (dict "name" "frontend-vmpodscrape" "app" "frontend") (dict "name" "scheduler-vmpodscrape" "app" "scheduler") -}}
+{{- $scrapes := list (dict "name" "browser-vmpodscrape" "app" "browser" "key" "browser") (dict "name" "frontend-vmpodscrape" "app" "frontend" "key" "frontend") (dict "name" "scheduler-vmpodscrape" "app" "scheduler" "key" "scheduler") -}}
 {{- if not (include "buildbarn.fullDeployment" .) -}}
 {{- $scrapes = list -}}
 {{- end -}}
 {{- if include "buildbarn.manageStorage" . -}}
-{{- $scrapes = append $scrapes (dict "name" (printf "%s-vmpodscrape" (include "buildbarn.storageName" .)) "app" (include "buildbarn.storageName" .) "component" "storage") -}}
+{{- $scrapes = append $scrapes (dict "name" (printf "%s-vmpodscrape" (include "buildbarn.storageName" .)) "app" (include "buildbarn.storageName" .) "component" "storage" "key" "storage") -}}
 {{- end -}}
 {{- if include "buildbarn.fullDeployment" . -}}
-{{- $scrapes = append $scrapes (dict "name" "worker-vmpodscrape" "app" "worker") -}}
+{{- $scrapes = append $scrapes (dict "name" "worker-vmpodscrape" "app" "worker" "key" "worker") -}}
 {{- end -}}
 {{- if and (include "buildbarn.fullDeployment" .) .Values.remoteAsset.enabled -}}
-{{- $scrapes = append $scrapes (dict "name" "remote-asset-vmpodscrape" "app" "remote-asset") -}}
+{{- $scrapes = append $scrapes (dict "name" "remote-asset-vmpodscrape" "app" "remote-asset" "key" "remoteAsset") -}}
 {{- end -}}
 {{- if and (include "buildbarn.fullDeployment" .) .Values.portal.enabled -}}
-{{- $scrapes = append $scrapes (dict "name" "bb-portal-vmpodscrape" "app" "bb-portal") -}}
+{{- $scrapes = append $scrapes (dict "name" "bb-portal-vmpodscrape" "app" "bb-portal" "key" "portal") -}}
 {{- end -}}
 {{- range $scrape := $scrapes }}
 apiVersion: operator.victoriametrics.com/v1beta1
@@ -50,6 +50,10 @@ spec:
         - sourceLabels: [__meta_kubernetes_pod_name]
           targetLabel: kubernetes_replica
           action: replace
+      {{- end }}
+      {{- with index (default dict $root.Values.vmPodScrapes.metricRelabelConfigs) $scrape.key }}
+      metricRelabelConfigs:
+        {{- toYaml . | nindent 8 }}
       {{- end }}
   podTargetLabels:
     - kubernetes_service

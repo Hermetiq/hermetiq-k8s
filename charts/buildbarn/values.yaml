@@ -439,10 +439,11 @@ storage:
     # every 5 minutes and none without an active RPC, and closes connections
     # that ping more often. Set it before storage.grpcClient.keepalive, in an
     # earlier upgrade, so no client pings a server that still rejects it.
-    # Changing it restarts every storage shard. Durations are in seconds.
-    # Recommended:
+    # Changing it restarts every storage shard. Durations are in seconds. Keep
+    # minTime below the client's keepalive time, such as half of it: the
+    # server counts a ping that arrives even slightly early. Recommended:
     #   keepaliveEnforcementPolicy:
-    #     minTime: 10s
+    #     minTime: 5s
     #     permitWithoutStream: true
     keepaliveEnforcementPolicy: null
   # Every client's connection to the storage shards: the frontend, scheduler,
@@ -455,23 +456,26 @@ storage:
     # time + timeout and the client reconnects. With today's single copy per
     # blob, requests for that shard still fail until it is back; they fail
     # fast instead of hanging. Needs a storage.grpcServers
-    # .keepaliveEnforcementPolicy that allows the interval; the chart refuses
-    # a combination the server would reject. grpc-go raises a time below 10s
-    # to 10s. Recommended:
+    # .keepaliveEnforcementPolicy whose minTime is below time; the chart
+    # refuses a combination the server would reject. grpc-go raises a time
+    # below 10s to 10s. Changing it does not restart storage. Recommended:
     #   keepalive:
     #     time: 10s
     #     timeout: 5s
     #     permitWithoutStream: true
     keepalive: null
-  # Extra fields merged into the client sharding configuration, for testing
-  # Buildbarn images built with sharding features stock Buildbarn does not have
-  # (for example replicationFactor). A component whose image does not know a
-  # field fails to start, so list only the components running such an image:
-  # frontend, scheduler, worker, browser, remoteAsset, portal. Both settings
-  # must be set together. Leave empty with stock images.
+  # Extra fields merged into a component's client sharding configuration, for
+  # testing Buildbarn images built with sharding features stock Buildbarn does
+  # not have (for example replicationFactor). Keyed by component: frontend,
+  # scheduler, worker, browser, remoteAsset, portal. A component whose image
+  # does not know a field fails to start, so give entries only to components
+  # running such an image. Changing it does not restart storage. Leave empty
+  # with stock images. Example:
+  #   extraConfig:
+  #     frontend: {replicationFactor: 2}
+  #     worker: {replicationFactor: 2}
   sharding:
     extraConfig: {}
-    extraConfigComponents: []
   # Mounts secrets.mtlsClientCert into the storage pod. Use together with
   # tracing.enabled + tracing.tls.clientCertificate.enabled for mTLS tracing.
   mtlsClientCert:
@@ -1989,6 +1993,17 @@ gateway:
   enabled: true
   name: ""
   namespace: ""
+  # The Gateway API implementation whose policies the chart renders beside the
+  # standard routes, with routing.provider=gateway:
+  # - envoyGateway: Envoy Gateway (gateway.envoyproxy.io) BackendTrafficPolicy
+  #   timeouts and circuit breakers, the browser CORS SecurityPolicy and the
+  #   ClientTrafficPolicy.
+  # - kgateway: kgateway 2.3 or later (gateway.kgateway.dev). The same
+  #   backendTrafficPolicy and cors values render a TrafficPolicy per route
+  #   (request timeout, CORS) and a BackendConfigPolicy per circuit breaker.
+  # - none: standard routes only. Apply your Gateway's own policies; without
+  #   them, Envoy-based Gateways end every request after 15 seconds.
+  policies: envoyGateway
   httpRouteApiVersion: gateway.networking.k8s.io/v1
   grpcRouteApiVersion: gateway.networking.k8s.io/v1
   # Advanced override for route parentRefs. When empty, parentRefs are built
@@ -2216,6 +2231,29 @@ gateway:
 vmPodScrapes:
   enabled: true
   interval: 30s
+  # Relabel rules applied to each component's scraped series before they are
+  # stored, rendered as podMetricsEndpoints[].metricRelabelConfigs on that
+  # component's VMPodScrape. Use them to drop whole series. Do not drop or
+  # rewrite the pod label: the recording rules take a rate of each pod's
+  # counters before summing, and merging counters from different pods breaks
+  # those rates. See "Worker metric volume" in the README.
+  metricRelabelConfigs:
+    browser: []
+    frontend: []
+    scheduler: []
+    storage: []
+    # Every worker pod exports its own copy of each series, and autoscaling
+    # starts and stops worker pods all day, so worker series make up most of
+    # the metrics store's index. The FUSE file system family is about a fifth
+    # of a worker pod's series, and no shipped dashboard, alert or Hermetiq
+    # query reads it. Set worker: [] to keep it, for example while tuning
+    # FUSE.
+    worker:
+      - action: drop
+        sourceLabels: [__name__]
+        regex: buildbarn_fuse_raw_file_system_.+
+    remoteAsset: []
+    portal: []
 
 vmRules:
   # Renders VictoriaMetrics VMRule resources from files/vmrules/.

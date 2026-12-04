@@ -92,8 +92,11 @@ once before subsequent restarts preserve its contents.
 
 Persistent stores use a 300-second **minimum** interval between routine data syncs.
 A crash can lose recent unsynchronized writes; five minutes is not a maximum
-loss window because slow or failing syncs can delay persistence further. A clean
-shutdown performs two full block-device syncs plus a state write. If that cannot
+loss window because slow or failing syncs can delay persistence further. A crash
+can also hide a few older entries: a write since the last sync can take a
+key-location map slot that lookups for an older entry pass through, and after
+the crash that slot reads as empty. Both show up as cache misses, not errors.
+A clean shutdown performs two full block-device syncs plus a state write. If that cannot
 finish inside the pod grace period, recovery uses the last persisted state.
 The chart sets `storage.terminationGracePeriodSeconds: 120`; setting it to
 `null` restores Kubernetes' 30-second default. Increase it further when the
@@ -334,6 +337,49 @@ Change `storage.replicas` and run `helm upgrade`. The chart regenerates the rend
 Switching from filesystem to raw block, PVC to hostPath, or one backend to another creates new empty storage. StatefulSet `volumeClaimTemplates` are immutable, so the switch needs a [StatefulSet recreate](#recreate-the-storage-statefulset), and old PVCs are retained by default. After the new storage pods are healthy and the cache is warming, delete the old orphaned claims deliberately so they stop billing.
 
 There is no built-in data migration between filesystem and raw block stores.
+
+### Drain or Replace a Storage Node
+
+Each storage shard runs on its own node, and each blob lives on one shard.
+While a shard is away, uploads and lookups that reach it fail, and Bazel
+retries them. Take storage nodes out one at a time:
+
+1. Check that every storage Pod is Ready, then cordon and drain one node:
+
+   ```bash
+   kubectl -n hermetiq get pods -l app=storage -o wide
+   kubectl drain <node> --ignore-daemonsets --delete-emptydir-data
+   ```
+
+   The storage PodDisruptionBudget (`storage.podDisruptionBudget`,
+   `maxUnavailable: 1` by default) allows one shard down at a time. A second
+   drain started early waits instead of taking a second shard down.
+2. Wait for the shard's Pod to be Ready again before you drain the next node.
+   Whether it comes back with its data depends on its volumes; see
+   [What Survives a Restart](#what-survives-a-restart):
+   - Network-attached PVCs reattach on the new node, in the same zone.
+   - PVCs on node-local disks stay bound to the old node, so the Pod stays
+     `Pending`. Delete that shard's claims, all of its stores' blocks and
+     metadata together, and then its Pod. The StatefulSet creates new claims,
+     and the shard starts empty. Claims are named
+     `<store>-<statefulset>-<ordinal>`, for example `cas-storage-2`.
+   - `hostPath` and `emptyDir` stores start empty on a new node.
+
+   A shard that starts empty causes cache misses and can fail active builds
+   whose required inputs or outputs were stored there. Before discarding local
+   storage, let active builds finish or configure
+   [cache-eviction retries](bazel-client-settings.md#cache-evictions) on clients
+   and allow for whole-invocation restarts. Bazel 7 defaults these retries off;
+   even with retries enabled, recovery can fail if the retry budget runs out.
+3. Leave room for the replacement node. Storage anti-affinity needs a node
+   with no other shard on it, so the shard usually waits for a new node.
+   Cordoned and draining nodes still count against a Karpenter NodePool's
+   `limits` until they are deleted. Set the storage NodePool's limits two or
+   three nodes above the shard count, or the new node is not created and the
+   shard stays `Pending`.
+
+Replace `hermetiq` with the namespace of your Buildbarn release, and `storage`
+in `app=storage` and in the claim names with `storage.name` if you changed it.
 
 ### Recreate the Storage StatefulSet
 

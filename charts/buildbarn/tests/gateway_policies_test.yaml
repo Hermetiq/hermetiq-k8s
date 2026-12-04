@@ -1,0 +1,170 @@
+suite: gateway.policies
+# Keep these tests independent of helm-unittest's default Kubernetes version.
+capabilities:
+  majorVersion: 1
+  minorVersion: 29
+templates:
+  - templates/gateway-routes.yaml
+  - templates/kgateway-policies.yaml
+  - templates/clienttrafficpolicy.yaml
+set:
+  routing.provider: gateway
+  gateway.name: hermetiq-gateway
+  gateway.clientTrafficPolicy.enabled: true
+  portal.enabled: true
+  remoteAsset.enabled: true
+  gateway.grpcRoutes.remoteAsset.enabled: true
+tests:
+  - it: renders the Envoy Gateway policies by default
+    template: templates/gateway-routes.yaml
+    asserts:
+      - containsDocument:
+          apiVersion: gateway.envoyproxy.io/v1alpha1
+          kind: BackendTrafficPolicy
+          name: frontend-bb-cloud-grpc-timeouts
+          any: true
+      - containsDocument:
+          apiVersion: gateway.envoyproxy.io/v1alpha1
+          kind: SecurityPolicy
+          name: browser-bb-cors
+          any: true
+
+  - it: renders no kgateway policies by default
+    template: templates/kgateway-policies.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # kgateway and other implementations have no gateway.envoyproxy.io kinds, so
+  # one Envoy Gateway resource fails the whole install.
+  - it: renders only standard routes with none
+    template: templates/gateway-routes.yaml
+    set:
+      gateway.policies: none
+    asserts:
+      - isAPIVersion:
+          of: gateway.networking.k8s.io/v1
+      - containsDocument:
+          apiVersion: gateway.networking.k8s.io/v1
+          kind: GRPCRoute
+          name: frontend-bb-cloud-grpc
+          any: true
+
+  - it: renders no client traffic or kgateway policy with none
+    templates:
+      - templates/clienttrafficpolicy.yaml
+      - templates/kgateway-policies.yaml
+    set:
+      gateway.policies: none
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders no Envoy Gateway kinds with kgateway
+    set:
+      gateway.policies: kgateway
+    asserts:
+      - isAPIVersion:
+          of: gateway.networking.k8s.io/v1
+        template: templates/gateway-routes.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/clienttrafficpolicy.yaml
+
+  - it: gives each gRPC route its request timeout on kgateway
+    template: templates/kgateway-policies.yaml
+    set:
+      gateway.policies: kgateway
+    asserts:
+      - containsDocument:
+          apiVersion: gateway.kgateway.dev/v1alpha1
+          kind: TrafficPolicy
+          name: frontend-bb-cloud-grpc-timeouts
+          any: true
+      # The frontend's TrafficPolicy and BackendConfigPolicy share a name; the
+      # TrafficPolicy comes first.
+      - isKind:
+          of: TrafficPolicy
+        documentIndex: 0
+      - equal:
+          path: spec.timeouts.request
+          value: "0s"
+        documentIndex: 0
+      - equal:
+          path: spec.targetRefs[0].name
+          value: bb-portal-bes-grpc
+        documentSelector:
+          path: metadata.name
+          value: bb-portal-bes-grpc-timeouts
+      - equal:
+          path: spec.timeouts.request
+          value: "300s"
+        documentSelector:
+          path: metadata.name
+          value: remote-asset-bb-cloud-grpc-timeouts
+
+  - it: maps the frontend circuit breaker to a BackendConfigPolicy on kgateway
+    template: templates/kgateway-policies.yaml
+    set:
+      gateway.policies: kgateway
+      gateway.grpcRoutes.frontend.backendTrafficPolicy.circuitBreaker.maxRequestsPerConnection: 100
+    documentSelector:
+      path: kind
+      value: BackendConfigPolicy
+    asserts:
+      - equal:
+          path: spec.targetRefs
+          value:
+            - group: ""
+              kind: Service
+              name: frontend-grpc
+      - equal:
+          path: spec.circuitBreakers
+          value:
+            maxConnections: 2048
+            maxPendingRequests: 8192
+            maxRequests: 8192
+            maxRetries: 1024
+      - equal:
+          path: spec.commonHttpProtocolOptions.maxRequestsPerConnection
+          value: 100
+
+  - it: renders no BackendConfigPolicy when the circuit breaker is off on kgateway
+    template: templates/kgateway-policies.yaml
+    set:
+      gateway.policies: kgateway
+      gateway.grpcRoutes.frontend.backendTrafficPolicy.circuitBreaker.enabled: false
+    asserts:
+      # Three route TrafficPolicies and the browser CORS TrafficPolicy.
+      - hasDocuments:
+          count: 4
+      - isKind:
+          of: TrafficPolicy
+
+  - it: carries browser CORS with maxAge in seconds on kgateway
+    template: templates/kgateway-policies.yaml
+    set:
+      gateway.policies: kgateway
+      gateway.cors.allowOrigins: [https://dash.example.com]
+      gateway.cors.maxAge: 1h30m
+    documentSelector:
+      path: metadata.name
+      value: browser-bb-cors
+    asserts:
+      - isKind:
+          of: TrafficPolicy
+      - equal:
+          path: spec.cors.allowOrigins
+          value: [https://dash.example.com]
+      - equal:
+          path: spec.cors.maxAge
+          value: 5400
+
+  - it: refuses a CORS maxAge it cannot read on kgateway
+    template: templates/kgateway-policies.yaml
+    set:
+      gateway.policies: kgateway
+      gateway.cors.maxAge: 10 minutes
+    asserts:
+      - failedTemplate:
+          errorMessage: "gateway.cors.maxAge (10 minutes) must be a duration such as 600s, 10m or 1h"

@@ -33,8 +33,53 @@ tests:
       - notExists:
           path: spec.podMetricsEndpoints[0].relabelConfigs
 
-  # Queries filter on namespace, which every scrape already carries.
-  - it: does not stamp hermetiq_project_id on any scrape
+  # Queries filter on namespace, which every scrape already carries, so no
+  # scrape adds labels such as hermetiq_project_id after the scrape.
+  - it: adds no metric relabeling outside the worker scrape by default
+    documentSelector:
+      path: metadata.name
+      value: frontend-vmpodscrape
     asserts:
       - notExists:
           path: spec.podMetricsEndpoints[0].metricRelabelConfigs
+
+  # Nothing shipped reads the FUSE family, and it is about a fifth of each
+  # worker pod's series.
+  - it: drops the FUSE file system family from worker scrapes by default
+    documentSelector:
+      path: metadata.name
+      value: worker-vmpodscrape
+    asserts:
+      - equal:
+          path: spec.podMetricsEndpoints[0].metricRelabelConfigs
+          value:
+            - action: drop
+              sourceLabels: [__name__]
+              regex: buildbarn_fuse_raw_file_system_.+
+
+  - it: keeps every worker series when the worker list is empty
+    documentSelector:
+      path: metadata.name
+      value: worker-vmpodscrape
+    set:
+      vmPodScrapes.metricRelabelConfigs.worker: []
+    asserts:
+      - notExists:
+          path: spec.podMetricsEndpoints[0].metricRelabelConfigs
+
+  - it: renders a component's own relabel rules beside the storage shard labels
+    documentSelector:
+      path: metadata.name
+      value: storage-vmpodscrape
+    set:
+      vmPodScrapes.metricRelabelConfigs.storage:
+        - action: drop
+          sourceLabels: [__name__]
+          regex: go_gc_.+
+    asserts:
+      - equal:
+          path: spec.podMetricsEndpoints[0].metricRelabelConfigs[0].regex
+          value: go_gc_.+
+      - equal:
+          path: spec.podMetricsEndpoints[0].relabelConfigs[0].targetLabel
+          value: kubernetes_shard

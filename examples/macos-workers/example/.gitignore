@@ -1,0 +1,5 @@
+/bazel-*
+# Resolved differently on Linux and macOS clients.
+MODULE.bazel.lock
+# Endpoint and credential helper for your install.
+user.bazelrc

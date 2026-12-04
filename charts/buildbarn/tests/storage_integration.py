@@ -28,6 +28,16 @@ CHART = Path(__file__).resolve().parents[1]
 LEGACY_IMAGE = ('ghcr.io/buildbarn/bb-storage:20260908T142448Z-db62041'
                 '@sha256:32ebc54b769b9e5fcc4beec3fdb527fd45853ca1ec9d1a112d00b1812f272a1f')
 LOOP_TOOL_IMAGE = 'debian:bookworm-slim'
+# A crash can also hide a checkpointed blob, not only lose unsynchronized
+# writes. A write after the last sync can take a key-location map slot that
+# lookups for an older entry pass through. After the crash that record's epoch
+# is unknown, so it reads as invalid and the lookup stops there (bb-storage
+# lossymap hash_map.go Get): the older blob is a cache miss. The abrupt-kill
+# check requires every checkpointed CAS blob, and with 1 MiB maps (about 16,000
+# records) it failed that way once in about 110 CI runs. The CAS and CMS maps
+# are 64 MiB here, which makes such a collision 64 times rarer. The files are
+# sparse, so the size costs almost nothing.
+CAS_KEY_LOCATION_MAP_MI = 64
 
 
 def docker(*args, check=True):
@@ -63,10 +73,10 @@ def message_class(descriptor):
 
 def render_config(directory, ephemeral=False, optional_stores=False, raw=False, local=False):
     values = {'storage': {'replicas': 1, 'keyLocationMapSizing': {'validate': False}, 'persistence': {
-        'cas': {'size': '4Gi', 'blocksSizeGi': 1, 'keyLocationMapSizeMi': 1},
+        'cas': {'size': '4Gi', 'blocksSizeGi': 1, 'keyLocationMapSizeMi': CAS_KEY_LOCATION_MAP_MI},
         'ac': {'size': '2Gi', 'blocksSizeGi': 1,
                'keyLocationMap': {'entries': 10000, 'sizeMi': 1}},
-        'cms': {'keyLocationMap': {'entries': 10000, 'sizeMi': 1}},
+        'cms': {'keyLocationMap': {'entries': 10000, 'sizeMi': CAS_KEY_LOCATION_MAP_MI}},
         # CMS-only cases do not allocate the default-enabled history stores.
         'iscc': {'enabled': False},
         'fsac': {'enabled': False},
@@ -79,10 +89,11 @@ def render_config(directory, ephemeral=False, optional_stores=False, raw=False, 
             }
     if raw:
         for store in ('cas', 'ac', 'iscc', 'fsac'):
+            klm_mi = CAS_KEY_LOCATION_MAP_MI if store == 'cas' else 1
             values['storage']['persistence'][store].update({
                 'backend': 'blockDevice',
                 'blockDevice': {'size': '256Mi',
-                                'metadata': {'size': '2Gi', 'keyLocationMapSizeMi': 1}},
+                                'metadata': {'size': '2Gi', 'keyLocationMapSizeMi': klm_mi}},
             })
         if local:
             values['storage']['persistence'].update({
@@ -507,6 +518,7 @@ class StorageMigrationTest(unittest.TestCase):
         # Write more data after the checkpoint, then kill immediately. Losing
         # unsynchronized writes is permitted; reporting unreadable blobs as
         # present is not. Cover both single chunks and composite mappings.
+        # Requiring every checkpointed blob relies on CAS_KEY_LOCATION_MAP_MI.
         recent = [os.urandom(11000), os.urandom(512 * 1024), os.urandom(3 * 1024 * 1024)]
         for blob in recent:
             self.put(channel, blob)

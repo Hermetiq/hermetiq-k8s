@@ -956,6 +956,12 @@ timeout:
      Prints -1 for an unbounded value — "0", "0s", "infinity" or
      "infinite" — because Envoy Gateway and Contour read a zero timeout as
      disabled. */}}
+{{/* The Gateway API implementation whose policies render beside the routes:
+     envoyGateway, kgateway or none. */}}
+{{- define "hermetiq-core.gatewayPolicies" -}}
+{{- default "envoyGateway" .Values.gateway.policies -}}
+{{- end -}}
+
 {{- define "hermetiq-core.durationMillis" -}}
 {{- $d := . | toString | trim | lower -}}
 {{- if has $d (list "0" "infinity" "infinite") -}}

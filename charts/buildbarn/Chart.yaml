@@ -13,15 +13,21 @@ annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
     - kind: added
+      description: "gateway.policies chooses the Gateway API implementation the chart renders policies for: envoyGateway (default), kgateway, or none. With kgateway, the route timeouts, circuit breakers and browser CORS render as kgateway TrafficPolicy and BackendConfigPolicy resources; with none, only the standard routes render"
+    - kind: changed
+      description: "vmPodScrapes.metricRelabelConfigs sets metric relabeling per component. By default the worker scrape drops the buildbarn_fuse_raw_file_system_* series, about a fifth of each worker Pod's series, which no dashboard, alert or Hermetiq view reads"
+    - kind: fixed
+      description: "The install notes no longer join the storage-operations link and the endpoint list on one line"
+    - kind: added
       description: "storage, frontend, scheduler, browser, remoteAsset, portal and frontend.jwks.sync accept podAnnotations for their own Pods, merged over commonAnnotations and podAnnotations, so storage.podAnnotations can set karpenter.sh/do-not-disrupt on storage shards only"
     - kind: fixed
       description: "Setting both commonAnnotations and podAnnotations no longer renders invalid Pod annotations"
     - kind: added
-      description: "storage.grpcClient.keepalive and storage.grpcServers.keepaliveEnforcementPolicy, both off by default, let storage clients notice a storage node that stops answering within seconds; the chart refuses a client ping interval the storage server would reject"
+      description: "storage.grpcClient.keepalive and storage.grpcServers.keepaliveEnforcementPolicy, both off by default, let storage clients notice a storage node that stops answering within seconds; the chart refuses a client ping interval that is not longer than the storage server allows, and the client setting does not restart storage pods"
     - kind: added
       description: "BuildbarnStorageShardDown and BuildbarnStorageShardMissing alerts fire when a storage pod stops answering or is missing"
     - kind: added
-      description: "storage.sharding.extraConfig merges extra fields into the storage sharding configuration of the components listed in storage.sharding.extraConfigComponents, for storage images that support them"
+      description: "storage.sharding.extraConfig, keyed by component, merges extra fields into that component's storage sharding configuration, for Buildbarn images that support them; it does not restart storage pods"
     - kind: added
       description: "frontend.jwks.allowAnonymous and metadataExtractionExpression, configurable CAS and Action Cache read and FindMissingBlobs authorizers, and browser.backendAuth.oauth2 so bb-browser can read CAS when anonymous access is off; see docs/entra-id.md"
     - kind: fixed

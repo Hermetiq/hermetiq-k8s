@@ -31,16 +31,16 @@ local shardedStorage = {
 
 {{- if $shardingExtra }}
 
-// storage.sharding.extraConfig, merged into every sharding block for the
-// components in storage.sharding.extraConfigComponents. Those components read
-// this file's withShardingExtra instead of the file itself, so a component on
-// a stock image never sees fields it does not know.
+// storage.sharding.extraConfig: per component, extra fields merged into every
+// sharding block. A component with an entry reads this file's
+// withShardingExtra('<component>') instead of the file itself, so a component
+// on a stock image never sees fields it does not know.
 local shardingExtra = {{ toJson (default (dict) .Values.storage.sharding).extraConfig }};
-local addShardingExtra(v) =
+local addShardingExtra(v, extra) =
   if std.isObject(v) then
-    if std.objectHas(v, 'sharding') then v + { sharding+: shardingExtra }
-    else { [k]: addShardingExtra(v[k]) for k in std.objectFields(v) }
-  else if std.isArray(v) then [addShardingExtra(x) for x in v]
+    if std.objectHas(v, 'sharding') then v + { sharding+: extra }
+    else { [k]: addShardingExtra(v[k], extra) for k in std.objectFields(v) }
+  else if std.isArray(v) then [addShardingExtra(x, extra) for x in v]
   else v;
 {{- end }}
 
@@ -194,6 +194,6 @@ local completenessCheckedActionCache = {
     },
   },
 {{- if $shardingExtra }}
-  withShardingExtra:: addShardingExtra(self),
+  withShardingExtra(component):: addShardingExtra(self, shardingExtra[component]),
 {{- end }}
 }

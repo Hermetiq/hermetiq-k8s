@@ -23,7 +23,7 @@ spec:
         {{- with include "buildbarn.podAnnotations" (dict "root" $ "workload" .Values.storage) }}
         {{- . | nindent 8 }}
         {{- end }}
-        checksum/config: {{ include "buildbarn.configChecksum" (dict "root" . "files" (list "common.libsonnet" "storage.jsonnet")) }}
+        checksum/config: {{ include "buildbarn.storageConfigChecksum" . }}
     spec:
       {{- include "buildbarn.imagePullSecrets" . | nindent 6 }}
       {{- include "buildbarn.automountServiceAccountToken" (dict "root" . "workload" .Values.storage) | nindent 6 }}

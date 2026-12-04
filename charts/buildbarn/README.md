@@ -48,15 +48,16 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Hosts](#hosts)
 - [Jsonnet configuration](#jsonnet-configuration): config model, per-file
   overrides
-- [Routing and TLS](#routing-and-tls): providers, Envoy Gateway policies,
-  certificates
+- [Routing and TLS](#routing-and-tls): providers, gateway policies for Envoy
+  Gateway, kgateway and other implementations, certificates
 - [Storage](#storage): StorageClasses, persistent defaults, raw block devices,
   ISCC and FSAC, detecting a failed storage node
 - [Image and configuration checks](#image-and-configuration-checks)
 - [Frontend authentication and writes](#frontend-authentication-and-writes):
   JWT validation, write authorizers, JWKS sync
 - [Browser SSO](#browser-sso)
-- [Scheduler](#scheduler): predeclared queues, configuration reload, handover
+- [Scheduler](#scheduler): predeclared queues, restarts, configuration reload,
+  handover
 - [Frontend autoscaling](#frontend-autoscaling)
 - [Frontend rollouts](#frontend-rollouts)
 - [Worker and runner](#worker-and-runner)
@@ -190,8 +191,8 @@ Set `namespaceOverride` to render into a different namespace, and
     [`RbeWorker`](../../custom-values/rbeworkers/README.md) pods, with NVMe
     scratch disk if workers use local CAS caches.
 - [ ] **Required cluster controllers and operators**
-  - **Routing controller** matching `routing.provider`: Envoy Gateway or
-    another GRPCRoute-capable Gateway API controller (`gateway`), GKE Gateway
+  - **Routing controller** matching `routing.provider`: Envoy Gateway,
+    kgateway, or another GRPCRoute-capable Gateway API controller (`gateway`), GKE Gateway
     (`gateway-httproute-only`), Contour (`contour`), or an Ingress controller
     (`ingress`). Use `none` to bring your own routing.
   - **cert-manager** (or pre-created TLS certificate Secrets) for terminating
@@ -271,7 +272,7 @@ links to the section that explains the block.
 |---|---|---|---|
 | `hosts` | `domainBase`; `otel` to your collector's in-cluster host name | Routes are rendered for hosts under the example domain, which your DNS and TLS do not cover. | [Hosts](#hosts) |
 | `config` | `maximumMessageSizeBytes` | The starter's 800 MiB limit applies. Size Pod memory for requests that large, or lower it. | [Jsonnet configuration](#jsonnet-configuration) |
-| `routing` | `provider`, to match your routing controller | The starter's `gateway` provider renders Envoy Gateway policy kinds, and the install fails on another controller. | [Routing and TLS](#routing-and-tls) |
+| `routing` | `provider`, to match your routing controller; with the `gateway` provider, also `gateway.policies` for your Gateway API implementation | The starter's `gateway` provider renders Envoy Gateway policy kinds, and the install fails on another controller. | [Routing and TLS](#routing-and-tls), [Gateway policies](#gateway-policies) |
 | `storage` | `resources`, the shard count and store sizes, and each store's `storageClassName` | A claim that names a StorageClass the cluster does not have stays `Pending`, and no shard starts. Claim templates cannot be changed in place afterwards. | [Storage](#storage), [Decide before the first install](#decide-before-the-first-install) |
 | `images` | Nothing, unless you mirror images or pin another grpc-cache-proxy release | The starter's pinned sidecar image applies. | [Image and configuration checks](#image-and-configuration-checks), [Update the sidecar independently of the chart](#update-the-sidecar-independently-of-the-chart) |
 | `frontend` | `jwks.issuer`, `jwks.audience`, and `jwks.sync.url` for your identity provider | The frontend cannot validate your tokens, so uploads, Action Cache writes, and Execute are refused. Reads stay open. | [Frontend authentication and writes](#frontend-authentication-and-writes) |
@@ -660,6 +661,11 @@ routing:
 - Envoy Gateway `SecurityPolicy` for Browser CORS when enabled.
 - Envoy Gateway `ClientTrafficPolicy` tuning downstream buffers, HTTP/2 flow control, and connection lifetime when enabled.
 
+  The three Envoy Gateway kinds are rendered only while `gateway.policies` is
+  `envoyGateway`, the default. With `kgateway`, kgateway `TrafficPolicy` and
+  `BackendConfigPolicy` resources take their place; see
+  [Gateway policies](#gateway-policies).
+
 `gateway-httproute-only` renders:
 
 - `HTTPRoute` for Browser.
@@ -699,45 +705,125 @@ For advanced Gateway API parent references, set `gateway.parentRefs` directly.
 When non-empty, it overrides `gateway.name` and `gateway.namespace`.
 
 Use `gateway-httproute-only` for GKE Gateway, which supports HTTPRoute but not
-GRPCRoute. Use `gateway` for Envoy Gateway and other controllers that support
-GRPCRoute. If your cluster uses older Gateway API CRDs, override
+GRPCRoute. Use `gateway` for Envoy Gateway, kgateway, and other controllers
+that support GRPCRoute. If your cluster uses older Gateway API CRDs, override
 `gateway.httpRouteApiVersion` or `gateway.grpcRouteApiVersion`.
 
-### Envoy Gateway policies
+### Gateway policies
 
-`routing.provider=gateway` renders Envoy Gateway `gateway.envoyproxy.io`
-resources alongside the standard routes: `BackendTrafficPolicy` for the
-long-lived gRPC stream timeouts, `SecurityPolicy` for Browser CORS, and the
-optional `ClientTrafficPolicy`. On a `GRPCRoute`-capable controller that is not
-Envoy Gateway those kinds do not exist and the install fails on unknown kinds.
-Disable them:
+**Values:** `gateway.policies`, `gateway.grpcRoutes.<route>.backendTrafficPolicy`,
+`gateway.cors`, `gateway.clientTrafficPolicy`.
+
+With `routing.provider=gateway`, the chart renders policies next to the
+standard routes for the Gateway API implementation that `gateway.policies`
+names:
+
+| `gateway.policies` | Use with | Renders |
+|---|---|---|
+| `envoyGateway` (default) | Envoy Gateway | `BackendTrafficPolicy` timeouts and circuit breakers, the Browser CORS `SecurityPolicy`, and the optional `ClientTrafficPolicy` |
+| `kgateway` | kgateway 2.3 or later | The same timeouts, circuit breakers and CORS as `TrafficPolicy` and `BackendConfigPolicy` resources; see [kgateway](#kgateway) |
+| `none` | Any other Gateway API implementation | No policies; see [Other Gateway API implementations](#other-gateway-api-implementations) |
+
+The policy kinds exist only where their implementation is installed, so a
+mismatch fails the install on unknown kinds. The per-policy toggles turn
+single policies off: `gateway.cors.enabled`,
+`gateway.grpcRoutes.<route>.backendTrafficPolicy.enabled`, and, on Envoy
+Gateway only, `gateway.clientTrafficPolicy.enabled`.
+
+### kgateway
 
 ```yaml
+routing:
+  provider: gateway
 gateway:
-  cors:
-    enabled: false
-  grpcRoutes:
-    frontend:
-      backendTrafficPolicy:
-        enabled: false
-    bes:
-      backendTrafficPolicy:
-        enabled: false
-    remoteAsset:
-      backendTrafficPolicy:
-        enabled: false
-  clientTrafficPolicy:
-    enabled: false
+  policies: kgateway
 ```
 
-Without the timeout policies, whatever default route timeout your controller
-applies governs `ByteStream` transfers and BES uploads; check that it does not
-truncate them.
+kgateway 2.3 or later is needed; earlier releases cannot attach a
+`TrafficPolicy` to a `GRPCRoute`. The chart turns the values it uses on
+Envoy Gateway into kgateway policies:
+
+| Values | Envoy Gateway | kgateway |
+|---|---|---|
+| `gateway.grpcRoutes.<route>.backendTrafficPolicy.requestTimeout` | `BackendTrafficPolicy` on the route | `TrafficPolicy` on the route, `timeouts.request` |
+| `gateway.grpcRoutes.<route>.backendTrafficPolicy.circuitBreaker` | The same `BackendTrafficPolicy` | `BackendConfigPolicy` on the route's Service (`frontend-grpc`, `bb-portal` or `remote-asset-grpc`), `circuitBreakers` |
+| `gateway.cors` | `SecurityPolicy` on `browser-bb` | `TrafficPolicy` on `browser-bb`, `cors` |
+
+Each kgateway policy takes its name from `backendTrafficPolicy.name` or
+`gateway.cors.browserPolicyName`. `maxParallelRequests` and
+`maxParallelRetries` become kgateway's `maxRequests` and `maxRetries`, and
+`maxRequestsPerConnection` becomes
+`commonHttpProtocolOptions.maxRequestsPerConnection`. `gateway.cors.maxAge`
+becomes whole seconds. `maxStreamDuration` and `connectionIdleTimeout` have no
+kgateway counterpart, so Envoy's defaults apply: no stream limit and a
+one-hour idle timeout.
+
+What each policy is for:
+
+- **Route timeout.** kgateway's Envoy ends a request 15 seconds after the
+  client finishes sending, unless a `TrafficPolicy` sets `timeouts.request`.
+  Bazel finishes sending an `Execute` request or a `ByteStream` read request
+  at once, so without the policy any action or download that takes longer
+  than 15 seconds fails. The frontend's `0s` removes the limit. The
+  scheduler's execution timeouts bound actions, and Bazel's
+  `--remote_timeout` bounds cache calls.
+- **Circuit breaker.** Each Envoy proxy allows 1,024 requests at once to a
+  backend by default, counted across all frontend Pods. A build with more
+  `Execute` streams and transfers open than that gets `UNAVAILABLE` with
+  `overflow` for the rest. The frontend default raises the limits to 2,048
+  connections, 8,192 pending, 8,192 requests and 1,024 retries.
+- **CORS.** The Hermetiq dashboard calls Buildbarn Browser from the user's
+  browser, so `browser-bb` must answer CORS requests from the dashboard host.
+
+Two things need no policy. kgateway uses HTTP/2 to a backend when the Service
+port declares it, and the chart's gRPC Services set
+`appProtocol: kubernetes.io/h2c`. kgateway adds no gRPC-web filter, so
+Browser and the Hermetiq dashboard need no exception for it.
+
+`gateway.clientTrafficPolicy` is Envoy Gateway only. kgateway keeps Envoy's
+default buffers and HTTP/2 windows unless a `ListenerPolicy` sets them;
+consider one only for the clients described in
+[Tuning the downstream leg for high-RTT Bazel clients](#tuning-the-downstream-leg-for-high-rtt-bazel-clients).
+
+After the install, check that kgateway accepted each policy: the `Accepted`
+and `Attached` conditions under `status.ancestors` should be `True`.
+
+```bash
+kubectl -n hermetiq get trafficpolicies,backendconfigpolicies
+kubectl -n hermetiq describe trafficpolicy frontend-bb-cloud-grpc-timeouts
+```
+
+### Other Gateway API implementations
+
+On a Gateway API implementation other than Envoy Gateway or kgateway, set
+`gateway.policies: none`. The chart then renders only `HTTPRoute` and
+`GRPCRoute` resources. Give the routes these limits with that
+implementation's own policies:
+
+- **No route timeout on `frontend-bb-cloud-grpc`.** Envoy-based
+  implementations apply a 15-second route timeout to a route that sets none,
+  measured from the end of the client's request. That ends `Execute` calls
+  and `ByteStream` downloads. Remove the timeout on this route, and on
+  `bb-portal-bes-grpc` when `portal.enabled` is true. Give
+  `remote-asset-bb-cloud-grpc` 300 seconds when `remoteAsset.enabled` is true.
+- **Room for every open call.** Every running action holds an `Execute`
+  stream open through the Gateway. Raise any per-backend limit on concurrent
+  requests or connections above your largest build's `--jobs`; this chart
+  uses 8,192 requests and 2,048 connections on Envoy Gateway.
+- **CORS on `browser-bb`** for the Hermetiq dashboard host, with the methods
+  and headers in `gateway.cors`.
+- **HTTP/2 to the frontend.** The `frontend-grpc` Service port sets
+  `appProtocol: kubernetes.io/h2c`; check that your implementation reads it.
+
+For the Bazel flags that ride out restarts and slow calls on the client side,
+see
+[Bazel client settings](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bazel-client-settings.md).
 
 ### Tuning the downstream leg for high-RTT Bazel clients
 
 `gateway.clientTrafficPolicy` renders an Envoy Gateway `ClientTrafficPolicy`
-(`routing.provider=gateway` only) covering the client → Envoy leg. It is
+(`routing.provider=gateway` with `gateway.policies=envoyGateway` only)
+covering the client → Envoy leg. It is
 disabled by default; enable it when Bazel clients are far from the cluster.
 When enabled, it advertises `h2` for gRPC and `http/1.1` for browser traffic
 through `spec.tls.alpnProtocols` on TLS listeners.
@@ -1357,13 +1443,13 @@ scheduler, browser, Remote Asset, bb-portal and the workers' copy in
 `buildbarn-worker-config`. The storage server accepts a ping at most every
 5 minutes by default, and only on connections with a request in flight; a
 client that pings more often has its connections closed with
-`too_many_pings`. Relax the server policy to match:
+`too_many_pings`. Relax the server policy to below the client interval:
 
 ```yaml
 storage:
   grpcServers:
     keepaliveEnforcementPolicy:
-      minTime: 10s
+      minTime: 5s
       permitWithoutStream: true
   grpcClient:
     keepalive:
@@ -1377,16 +1463,23 @@ Durations are in seconds (`10s`, `2.5s`). gRPC raises a client `time` below
 connections, so a node that died between builds is noticed before the next
 request reaches it.
 
+Keep `minTime` well below the client `time`; half is a good margin. The client
+times each ping from the last frame it received, so with equal values the only
+margin is the network round trip. The server counts every ping that arrives
+even slightly early, and on an idle connection those counts never reset: the
+third closes the connection with `too_many_pings`.
+
 Roll this out in two upgrades: first `keepaliveEnforcementPolicy`, then, once
 every storage pod runs it, `keepalive`. A client that pings a storage pod still
 on the default policy loses its connection, and gRPC then doubles that
 client's ping interval until it restarts. The chart refuses a release whose
-client `time` is shorter than the server's `minTime` (5 minutes when unset), or
-whose client sets `permitWithoutStream: true` against a server that does not.
-That check needs both sides in one release: with `storage.enabled: false` or a
-`storage-only` release, set the policy in the release that runs storage and
-keep the two in step yourself. Either change rolls the storage pods, because
-their configuration checksum covers both files.
+client `time` is not longer than the server's `minTime` (5 minutes when unset),
+or whose client sets `permitWithoutStream: true` against a server that does
+not. That check needs both sides in one release: with `storage.enabled: false`
+or a `storage-only` release, set the policy in the release that runs storage
+and keep the two in step yourself. The server policy rolls the storage pods.
+The client keepalive rolls only the clients: the storage pods' configuration
+checksum leaves out settings only clients read.
 
 This does not keep builds running while a shard is down. Each blob lives on one
 shard, so uploads, and lookups that touch that shard, fail until it is back;
@@ -1400,26 +1493,33 @@ the Node object is deleted or the pod is force-deleted.
 
 ### Sharding settings for custom storage images
 
-**Values:** `storage.sharding.extraConfig`,
-`storage.sharding.extraConfigComponents`. Empty by default.
+**Values:** `storage.sharding.extraConfig`. Empty by default.
 
 Buildbarn builds that add fields to the storage `sharding` configuration need
-those fields in the generated client configuration. `extraConfig` is merged
-into every `sharding` block in `common.libsonnet`, for the components listed in
-`extraConfigComponents` only (`frontend`, `scheduler`, `worker`, `browser`,
-`remoteAsset`, `portal`):
+those fields in the generated client configuration. `extraConfig` is keyed by
+component (`frontend`, `scheduler`, `worker`, `browser`, `remoteAsset`,
+`portal`). Each entry is merged into every `sharding` block that component
+reads from `common.libsonnet`, so components can get different fields:
 
 ```yaml
 storage:
   sharding:
     extraConfig:
-      replicationFactor: 2
-    extraConfigComponents: [frontend, scheduler, worker]
+      frontend:
+        replicationFactor: 2
+        replication:
+          repairConcurrency: 16
+      scheduler:
+        replicationFactor: 2
+      worker:
+        replicationFactor: 2
 ```
 
-List only components whose images understand the fields. Stock Buildbarn
-images reject configuration fields they do not know and fail to start. Set both
-values or neither; they cannot be combined with
+Give entries only to components whose images understand the fields. Stock
+Buildbarn images reject configuration fields they do not know and fail to
+start. A component without an entry, or with an empty one, keeps the plain
+configuration. Changing `extraConfig` rolls only the components that read
+`common.libsonnet`, not the storage pods. It cannot be combined with
 `configOverrides["common.libsonnet"]`.
 
 ## Image and configuration checks
@@ -1786,6 +1886,33 @@ Prometheus setting alone does not change worker registration.
 See the [scale-up-from-zero guide](../../custom-values/rbeworkers/README.md#scale-up-from-zero)
 for matching worker examples, KEDA settings, and verification.
 
+### Scheduler restarts
+
+The scheduler runs as one Pod (`scheduler.replicas: 1`) and keeps its queue
+and its record of running actions in memory. When the Pod restarts, for a
+rollout, a crash or a node removed under it, that state is gone:
+
+- Bazel's next `WaitExecution` call for each of its actions returns
+  `NOT_FOUND`, and Bazel submits the action again. Each resubmission uses one
+  of Bazel's `--remote_retries`, so a build with a low retry count can fail;
+  see
+  [Bazel client settings](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bazel-client-settings.md).
+- Workers keep trying to reach the scheduler, register with the new Pod, and
+  take the resubmitted work.
+
+On Karpenter, keep consolidation and drift from moving the scheduler in the
+middle of a build:
+
+```yaml
+scheduler:
+  podAnnotations:
+    karpenter.sh/do-not-disrupt: "true"
+```
+
+[Pod annotations](#pod-annotations) lists what the annotation does not block.
+To roll out a new scheduler configuration without losing the queue, see
+[scheduler handover](#optional-configuration-reload-and-scheduler-handover).
+
 ### Optional configuration reload and scheduler handover
 
 Both features are disabled by default. They retain inline routing, the normal
@@ -2120,6 +2247,65 @@ The storage dashboards show chunk storage (`cs`) and chunk mappings (`cms`)
 separately. The CMS has its own retention and index views, which show mapping
 pressure even when chunk capacity is healthy.
 
+### Worker metric volume
+
+**Values:** `vmPodScrapes.metricRelabelConfigs`.
+
+Every worker Pod exports its own copy of each Buildbarn series, 4,000 to 6,000
+per Pod on our test pools, and autoscaling starts new worker Pods all day.
+Those series make up most of the metrics store's index; see
+[Metrics store](../../docs/sizing-guide.md#metrics-store).
+
+`vmPodScrapes.metricRelabelConfigs` holds a list of relabel rules for each
+scrape: `browser`, `frontend`, `scheduler`, `storage`, `worker`, `remoteAsset`
+and `portal`. The chart renders each list as that `VMPodScrape`'s
+`metricRelabelConfigs`, which VictoriaMetrics applies after the scrape and
+before it stores anything. By default only `worker` has a rule. It drops the
+`buildbarn_fuse_raw_file_system_*` family, about 1,000 series per worker Pod.
+No shipped dashboard, alert or Hermetiq query reads that family; four recording
+rules do, and they record nothing while it is dropped. Set `worker: []` to keep
+it, for example while you tune FUSE.
+
+The other large worker series, and what reads them:
+
+| Worker series | Read by | Effect of dropping it from workers |
+|---|---|---|
+| `buildbarn_builder_build_executor_*`, buckets included | Hermetiq worker fleet health and per-action CPU and memory, per pool | Keep it. |
+| `buildbarn_blobstore_blob_access_operations_blob_size_bytes_bucket` and `..._duration_seconds_bucket` | Grafana blob access heatmaps. Hermetiq storage health reads these from storage Pods only. | The heatmaps show frontend, scheduler and storage traffic only. |
+| `buildbarn_blobstore_blob_access_operations_find_missing_batch_size_bucket` | One Grafana heatmap | That heatmap loses worker traffic. |
+| `grpc_client_handling_seconds_bucket` | The Grafana gRPC clients dashboard | That dashboard no longer shows calls made by workers. |
+
+The three blob access buckets are about 1,800 more series per worker Pod on
+our test pools. To drop them as well, list every rule you want, because
+setting `worker` replaces the default list:
+
+```yaml
+vmPodScrapes:
+  metricRelabelConfigs:
+    worker:
+      - action: drop
+        sourceLabels: [__name__]
+        regex: buildbarn_fuse_raw_file_system_.+
+      - action: drop
+        sourceLabels: [__name__]
+        regex: buildbarn_blobstore_blob_access_operations_(blob_size_bytes|duration_seconds|find_missing_batch_size)_bucket
+```
+
+Rules for any drop:
+
+- Drop whole series by name. Keep each histogram's `_count` and `_sum`, which
+  the rates and averages use.
+- Don't drop or rewrite the `pod` or `instance` label to merge series. The
+  recording rules take a rate of each Pod's counters before summing them, and
+  merged counters from different Pods give wrong rates.
+- Keep `kubernetes_service`. It carries the `RbeWorker` name, which Hermetiq
+  and the dashboards use to show each pool.
+- Leave scheduler series alone. Worker autoscaling reads the scheduler's queue
+  counters, and they are a small, steady set.
+
+If you scrape with your own configuration instead, put the same rules in its
+metric relabel configuration.
+
 ## Scheduling
 
 **Values:** `k8sNodeScheduling`, and `nodeSelector` and `tolerations` on each
@@ -2304,6 +2490,29 @@ Use `sum by (le)`, not `max by (le)` — a max across heterogeneous series is no
 distribution. The `backend_type` label names each decorator in the stack, so the
 whole chain is observable and you can check you are reading the intended one:
 `deadline_enforcing, existence_caching, read_caching, local_block_device, sharding, grpc`.
+
+Last, measure how many reads the cache answers itself. A read the cache
+cannot answer shows up as a `NotFound` from `local_block_device`; the cache
+then copies the blob from the shards and reads it again from its own disk. That
+second read succeeds, so count the `NotFound` results against all the cache's
+reads, not against every `local_block_device` read:
+
+```text
+1 - (
+  sum(rate(buildbarn_blobstore_blob_access_operations_duration_seconds_count{
+    pod=~"frontend.*", backend_type="local_block_device",
+    operation="Get", grpc_code="NotFound"}[1d]))
+/
+  sum(rate(buildbarn_blobstore_blob_access_operations_duration_seconds_count{
+    pod=~"frontend.*", backend_type="read_caching", operation="Get"}[1d]))
+)
+```
+
+The result is the share of frontend reads served from local disk. Each replica
+warms its own copy, so the rate drops as `frontend.replicas` or KEDA's replica
+count rises. If it stays low once the cache has been through a day of builds,
+the blobs your builds read again are more than the cache holds: raise
+`blocksSizeGi`, then size the key-location map again.
 
 ## Remote Asset API
 
@@ -3647,7 +3856,9 @@ failures this README describes, by symptom.
 |---|---|---|
 | `helm template` or the install stops with a validation message | A required value is missing, or two settings conflict. The message names the value. | [Configure your values file](#configure-your-values-file) |
 | Install fails with `no matches for kind "VMPodScrape"` or `"VMRule"` | The VictoriaMetrics operator CRDs are not installed | [Tracing, metrics, and diagnostics](#tracing-metrics-and-diagnostics) |
-| Install fails on unknown kinds such as `BackendTrafficPolicy` or `SecurityPolicy` | `routing.provider: gateway` on a controller that is not Envoy Gateway | [Envoy Gateway policies](#envoy-gateway-policies) |
+| Install fails on unknown kinds such as `BackendTrafficPolicy`, `SecurityPolicy` or `TrafficPolicy` | `gateway.policies` names an implementation that is not installed | Set `gateway.policies` to match your Gateway; see [Gateway policies](#gateway-policies) |
+| Remote actions or cache downloads that take longer than 15 seconds fail | The Gateway is not Envoy Gateway, and its default route timeout applies to `frontend-bb-cloud-grpc` | [kgateway](#kgateway), [Other Gateway API implementations](#other-gateway-api-implementations) |
+| Under load, calls fail with `UNAVAILABLE` and `overflow` in the message | The Gateway's per-backend circuit breaker for `frontend-grpc` is full | [kgateway](#kgateway); on Envoy Gateway, keep `gateway.grpcRoutes.frontend.backendTrafficPolicy.circuitBreaker` enabled |
 | `storage-0` stays `Pending` and no other shard starts | A claim names a StorageClass the cluster does not have | [StorageClasses](#storageclasses) |
 | The install notes print `WARNING: STORAGE CLASS MISMATCH` | A store's class differs from the CAS class, or a raw store's blocks and metadata classes differ | [StorageClasses](#storageclasses) |
 | The render fails over `emptyDir.sizeLimit` | `mode: emptyDir` needs a limit for every enabled filesystem store, ISCC and FSAC included | [Storage](#storage) |

@@ -1,6 +1,7 @@
 {{- if include "buildbarn.fullDeployment" . }}
 {{- $provider := include "buildbarn.routingProvider" . -}}
 {{- $httpRouteOnly := eq $provider "gateway-httproute-only" -}}
+{{- $envoyGatewayPolicies := and (not $httpRouteOnly) (eq (include "buildbarn.gatewayPolicies" .) "envoyGateway") -}}
 {{- if and .Values.gateway.enabled (has $provider (list "gateway" "gateway-httproute-only")) }}
 {{- if .Values.gateway.httpRoutes.browser.enabled }}
 apiVersion: {{ .Values.gateway.httpRouteApiVersion }}
@@ -86,7 +87,7 @@ spec:
           port: 8980
     {{- end }}
 ---
-{{- if not $httpRouteOnly }}
+{{- if $envoyGatewayPolicies }}
 {{- with .Values.gateway.grpcRoutes.frontend.backendTrafficPolicy }}
 {{- if .enabled }}
 apiVersion: gateway.envoyproxy.io/v1alpha1
@@ -175,7 +176,7 @@ spec:
           port: 8082
     {{- end }}
 ---
-{{- if not $httpRouteOnly }}
+{{- if $envoyGatewayPolicies }}
 {{- with .Values.gateway.grpcRoutes.bes.backendTrafficPolicy }}
 {{- if .enabled }}
 apiVersion: gateway.envoyproxy.io/v1alpha1
@@ -241,7 +242,7 @@ spec:
           port: {{ .Values.remoteAsset.port }}
     {{- end }}
 ---
-{{- if not $httpRouteOnly }}
+{{- if $envoyGatewayPolicies }}
 {{- with .Values.gateway.grpcRoutes.remoteAsset.backendTrafficPolicy }}
 {{- if .enabled }}
 apiVersion: gateway.envoyproxy.io/v1alpha1
@@ -269,7 +270,7 @@ spec:
 {{- end }}
 {{- end }}
 {{- end }}
-{{- if and (not $httpRouteOnly) .Values.gateway.cors.enabled .Values.gateway.httpRoutes.browser.enabled }}
+{{- if and $envoyGatewayPolicies .Values.gateway.cors.enabled .Values.gateway.httpRoutes.browser.enabled }}
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
