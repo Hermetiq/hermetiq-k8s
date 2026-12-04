@@ -123,6 +123,12 @@ expect_schema_failure 'authorization.serviceAccounts=[{"issuer":"https://issuer.
   "projectRoles.*(minItems|at least 1|minimum)"
 expect_schema_failure 'api.jwt.profiles=[{"name":"p","issuer":"https://issuer.example","audiences":[""],"jwksUrl":"https://issuer.example/jwks","credentialUse":"browser","principalKind":"human"}]' \
   "audiences.*(minLength|length|minimum)"
+# The Microsoft Entra ID example renders on top of the CI values.
+expect_schema_success -f "$chart_dir/../../custom-values/hermetiq-values-entra.yaml"
+expect_schema_failure 'publisher.jwks.profiles=[{"name":"e","issuer":"https://login.microsoftonline.com/t/v2.0","audiences":["a"],"jwksUrl":"https://login.microsoftonline.com/t/discovery/v2.0/keys","userIdClaim":"oid","credentialUse":"build","classification":"entra","principalKind":"human","delegatedScope":"bep.publish"}]' \
+  "oneOf|one and only one"
+expect_schema_failure 'publisher.jwks.profiles=[{"name":"e","issuer":"https://issuer.example","audiences":["a"],"jwksUrl":"https://issuer.example/jwks","credentialUse":"build"}]' \
+  "oneOf|one and only one"
 expect_schema_success --set-json 'bootstrap.projectSettings={"configMap":{"name":"hermetiq-project-settings","key":"project-settings.json","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"existingSecret":"hermetiq-project-settings","dryRun":true}'
 expect_schema_failure 'bootstrap.projectSettings.configMap.sha256="ABC"' \
   "sha256.*(Does not match pattern|does not match pattern)"

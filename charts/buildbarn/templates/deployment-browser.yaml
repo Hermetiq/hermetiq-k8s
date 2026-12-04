@@ -113,9 +113,19 @@ spec:
           imagePullPolicy: {{ .Values.images.browser.pullPolicy }}
           args:
             - /config/browser.jsonnet
-          {{- if .Values.tracing.enabled }}
+          {{- $oauth2 := (.Values.browser.backendAuth | default dict).oauth2 | default dict }}
+          {{- if or .Values.tracing.enabled $oauth2.enabled }}
           env:
+            {{- if .Values.tracing.enabled }}
             {{- include "buildbarn.tracingEnv" (dict "root" . "serviceName" "bb-browser") | nindent 12 }}
+            {{- end }}
+            {{- if $oauth2.enabled }}
+            - name: BROWSER_OAUTH2_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "browser.backendAuth.oauth2.existingSecret is required" $oauth2.existingSecret | quote }}
+                  key: {{ $oauth2.existingSecretKey | default "client-secret" | quote }}
+            {{- end }}
           {{- end }}
           ports:
             - containerPort: 7984

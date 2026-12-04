@@ -55,11 +55,32 @@
 {{- if ne (len (compact (list (trim (default "" .jwksUrl)) (trim (default "" .jwksInline)) (trim (default "" .existingSecret))))) 1 -}}
 {{- fail "each JWT profile requires exactly one jwksUrl, jwksInline, or existingSecret" -}}
 {{- end -}}
-{{- if not (has .credentialUse (list "browser" "build")) -}}
-{{- fail "JWT profile credentialUse must be browser or build" -}}
+{{- if not (has .credentialUse (list "browser" "build" "mcp")) -}}
+{{- fail "JWT profile credentialUse must be browser, build or mcp" -}}
 {{- end -}}
+{{- if .classification -}}
+{{- if ne .classification "entra" -}}
+{{- fail "JWT profile classification must be entra" -}}
+{{- end -}}
+{{- if .principalKind -}}
+{{- fail "JWT profile with classification entra must not set principalKind; the token's idtyp claim decides it" -}}
+{{- end -}}
+{{- if not (or .delegatedScope .applicationRole) -}}
+{{- fail "JWT profile with classification entra requires delegatedScope or applicationRole" -}}
+{{- end -}}
+{{- if ne (default "" .userIdClaim) "oid" -}}
+{{- fail "JWT profile with classification entra requires userIdClaim oid" -}}
+{{- end -}}
+{{- if not (regexMatch "^https://[^/]+/[^/]+/v2\\.0/?$" (default "" .issuer)) -}}
+{{- fail "JWT profile with classification entra needs an issuer of the form https://login.microsoftonline.com/<tenant-id>/v2.0" -}}
+{{- end -}}
+{{- else -}}
 {{- if not (has .principalKind (list "human" "service")) -}}
 {{- fail "JWT profile principalKind must be human or service" -}}
+{{- end -}}
+{{- if or .delegatedScope .applicationRole -}}
+{{- fail "JWT profile delegatedScope and applicationRole require classification entra" -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

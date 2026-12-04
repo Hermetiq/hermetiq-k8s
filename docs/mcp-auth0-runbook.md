@@ -101,8 +101,9 @@ the bare origin is exactly where clients disagree about the trailing slash. To
 move, run Steps 2 and 3 with the `/mcp` URL, remove the `api.mcpResourceUrl`
 pin, and remove/re-add the Claude connector with the `/mcp` URL.
 
-Other IdPs (Okta, Entra, Keycloak) expose equivalent concepts — DCR, an
-API/audience definition, and a way to grant all dynamically-registered clients
-access to that audience. The chart side is identical regardless of IdP: set
-`oidc.issuerUrl` and `hosts.domainBase` and enable `api.jwt` — the MCP resource,
-token audience, and advertised authorization server all derive from those.
+Okta and Keycloak expose equivalent concepts — DCR, an API/audience definition,
+and a way to grant all dynamically-registered clients access to that audience —
+and the chart side is the same: set `oidc.issuerUrl` and `hosts.domainBase` and
+enable `api.jwt`. Microsoft Entra ID is different: it has no DCR, its access
+tokens carry the API's client ID as the audience, and MCP clients need its
+`oauth21/2026-08` endpoint. Follow [Microsoft Entra ID](entra-id.md) instead.

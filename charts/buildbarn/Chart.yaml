@@ -22,6 +22,8 @@ annotations:
       description: "BuildbarnStorageShardDown and BuildbarnStorageShardMissing alerts fire when a storage pod stops answering or is missing"
     - kind: added
       description: "storage.sharding.extraConfig merges extra fields into the storage sharding configuration of the components listed in storage.sharding.extraConfigComponents, for storage images that support them"
+    - kind: added
+      description: "frontend.jwks.allowAnonymous and metadataExtractionExpression, configurable CAS and Action Cache read and FindMissingBlobs authorizers, and browser.backendAuth.oauth2 so bb-browser can read CAS when anonymous access is off; see docs/entra-id.md"
     - kind: fixed
       description: "Frontend rollouts retain active RPCs with graceful gRPC shutdown, ordered proxy/backend draining and configurable shutdown budgets; install this fix while clients are idle because old pods retain their previous shutdown behavior"
     - kind: changed

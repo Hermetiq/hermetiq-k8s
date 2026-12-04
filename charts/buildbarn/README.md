@@ -1543,7 +1543,7 @@ calls should require a valid JWT. Keep `allow` only for clusters where another
 proxy layer is intentionally handling trust, or where open writes/execution are
 acceptable.
 
-### Reads are open by design
+### Reads are open by default
 
 With `frontend.jwks.enabled`, the frontend renders its authentication policy as
 `any: { policies: [ { jwt: ... }, { allow: {} } ] }`. An `any` policy admits a
@@ -1557,12 +1557,29 @@ above, where `mode: requireCanWriteToCache` reads the metadata the JWT arm
 attached. The result is an open read cache with authenticated writes, which is
 what most deployments want.
 
-If you want reads closed too, remove the fallback by requiring the JWT arm
-alone — that is a `configOverrides["frontend.jsonnet"]` today, and it forks the
-file. Before doing it, check every caller. `bb-browser` reads CAS through the
-frontend and presents no token, so it and any CI that reads without a token
-lose access at the same moment. bb-portal reads the storage shards directly
-and is not affected.
+If you want reads closed too, set `frontend.jwks.allowAnonymous: false`. The
+frontend then requires the JWT arm alone. Before doing it, check every caller.
+`bb-browser` reads CAS through the frontend, so give it a token with
+`browser.backendAuth.oauth2` (OAuth2 client credentials, the secret from an
+existing Secret; the browser then dials the frontend's public TLS address,
+because gRPC sends tokens only over TLS), and make sure CI presents a token
+for reads too. bb-browser also reads the Action Cache from storage directly,
+so the chart requires `browser.oauth2Proxy.enabled` and
+`browser.backendAuth.oauth2.enabled` in this mode, and a claims check
+(`claimsValidationExpression`, or both `issuer` and `audience`).
+`allowAnonymous: false` also requires `frontend.jwks.enabled: true`. bb-portal reads the storage
+shards directly and is not affected.
+
+`frontend.jwks.metadataExtractionExpression` replaces the fixed
+`canWriteToCache` metadata with your own expression over the token, and
+`frontend.contentAddressableStorage.getAuthorizer`,
+`frontend.contentAddressableStorage.findMissingAuthorizer` and
+`frontend.actionCache.getAuthorizer` take `allow`, `deny` or `custom` like the
+put authorizers. Together they let reads, writes and execution each require a
+different permission. The
+[Microsoft Entra ID guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/entra-id.md)
+and `custom-values/buildbarn-values-entra.yaml` derive them from Entra app
+roles.
 
 ### CAS read efficiency
 

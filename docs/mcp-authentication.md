@@ -77,7 +77,8 @@ point at this install's dashboard: the chart sets `MCP_BUILD_DETAILS_URL` to
 
 Admin access is granted when the token's groups claim (`api.jwt.groupsClaim`,
 default `hermetiq/roles`) contains `publisher.hermetiqAdminGroup` (default
-`hermetiq-admin`), or via `app.adminEmails`.
+`hermetiq-admin`), or a group listed in `authorization.administratorGroups`.
+`app.adminEmails` has no effect on installation administration.
 
 ## IdP setup for MCP clients (Dynamic Client Registration)
 
@@ -111,7 +112,9 @@ has the full commands):
    (`PATCH /api/v2/connections/{id}` → `is_domain_connection=true`) so
    third-party (DCR) clients can authenticate users.
 
-Other IdPs expose equivalent concepts (DCR, an API/audience definition, and a
-way to grant all dynamically-registered clients access to that audience); the
-chart side is identical — point `api.jwt.*` at the issuer, and the MCP
-audiences derive from the MCP host.
+Okta and Keycloak expose equivalent concepts (DCR, an API/audience definition,
+and a way to grant all dynamically-registered clients access to that audience);
+the chart side is identical — point `api.jwt.*` at the issuer, and the MCP
+audiences derive from the MCP host. Microsoft Entra ID has no DCR and issues
+tokens whose audience is the API's client ID, not the MCP URL; see
+[Microsoft Entra ID](entra-id.md).

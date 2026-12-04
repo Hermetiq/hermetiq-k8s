@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1440" height="1150" viewBox="0 0 1440 1150" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+  .t{font-family:'Noto Sans','DejaVu Sans',sans-serif;fill:#0F172A}
+  .m{font-family:'Noto Sans Mono','DejaVu Sans Mono',monospace;fill:#334155}
+  .h1{font-size:28px;font-weight:700}
+  .sub{font-size:15px;fill:#475569}
+  .zone{font-size:12.5px;font-weight:700;letter-spacing:1.6px;fill:#475569}
+  .bt{font-size:17px;font-weight:700}
+  .bs{font-size:13px;fill:#475569}
+  .mono{font-size:12.5px}
+  .num{font-size:13px;font-weight:700;fill:#ffffff;text-anchor:middle;dominant-baseline:central}
+  .leg{font-size:12.5px;fill:#334155}
+  .step{font-size:15px;fill:#1E293B}
+  .note{font-size:14px;fill:#475569}
+</style>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563EB"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748B"/></marker>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0F172A" flood-opacity="0.10"/></filter>
+  </defs>
+  <rect width="1440" height="1150" fill="#ffffff"/>
+  <text class="t h1" x="40" y="54">Microsoft Entra ID tokens</text>
+  <text class="t sub" x="40" y="82">Who gets a token from Entra, what it must allow, and which part of Hermetiq checks it</text>
+  <g transform="translate(980,38)">
+    <line x1="0" y1="8" x2="34" y2="8" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+    <text class="t leg" x="44" y="12">request carrying a token</text>
+    <line x1="0" y1="34" x2="34" y2="34" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+    <text class="t leg" x="44" y="38">sign-in and key checks</text>
+    <circle cx="241" cy="21" r="10" fill="#0F172A"/><text class="t num" x="241" y="21">1</text>
+    <text class="t leg" x="258" y="25">step in the list below</text>
+  </g>
+<g filter="url(#sh)"><rect x="60" y="112" width="1320" height="76" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/></g>
+<text class="t bt" x="84" y="144">Microsoft Entra ID</text>
+<text class="t bs" x="84" y="168">Your company tenant. It signs every token below and publishes the keys that prove a token is genuine.</text>
+<rect x="60" y="216" width="500" height="630" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+<text class="t zone" x="124" y="246">GETS A TOKEN FROM ENTRA</text>
+<rect x="880" y="216" width="500" height="630" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+<text class="t zone" x="904" y="246">CHECKS THE TOKEN</text>
+<g filter="url(#sh)"><rect x="114" y="264" width="422" height="80" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/></g>
+<text class="t bt" x="134" y="296">Person in a browser</text>
+<text class="t bs" x="134" y="320">opens the dashboard, Buildbarn Browser or Grafana</text>
+<g filter="url(#sh)"><rect x="114" y="360" width="422" height="80" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/></g>
+<text class="t bt" x="134" y="392">AI client</text>
+<text class="t bs" x="134" y="416">for example Claude Code, reading builds over MCP</text>
+<g filter="url(#sh)"><rect x="114" y="456" width="422" height="80" rx="10" fill="#ffffff" stroke="#BFDBFE" stroke-width="1.5"/></g>
+<text class="t bt" x="134" y="488">Developer's laptop</text>
+<text class="t bs" x="134" y="512">Bazel, and the credential helper it asks for tokens</text>
+<g filter="url(#sh)"><rect x="114" y="552" width="422" height="80" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/></g>
+<text class="t bt" x="134" y="584">CI runner</text>
+<text class="t bs" x="134" y="608">the same helper, signed in as the CI's own application</text>
+<g filter="url(#sh)"><rect x="114" y="648" width="422" height="80" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/></g>
+<text class="t bt" x="134" y="680">Buildbarn Browser</text>
+<text class="t bs" x="134" y="704">shows files it reads from the cache</text>
+<g filter="url(#sh)"><rect x="114" y="744" width="422" height="80" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/></g>
+<text class="t bt" x="134" y="776">Hermetiq API</text>
+<text class="t bs" x="134" y="800">reads build logs and profiles from the cache</text>
+<g filter="url(#sh)"><rect x="904" y="264" width="422" height="80" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/></g>
+<text class="t bt" x="924" y="296">oauth2-proxy</text>
+<text class="t bs" x="924" y="320">signs people in before they see the dashboard</text>
+<g filter="url(#sh)"><rect x="904" y="360" width="422" height="80" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/></g>
+<text class="t bt" x="924" y="392">MCP endpoint</text>
+<text class="t bs" x="924" y="416">answers AI clients' questions about builds</text>
+<g filter="url(#sh)"><rect x="904" y="456" width="422" height="80" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/></g>
+<text class="t bt" x="924" y="488">Hermetiq publisher</text>
+<text class="t bs" x="924" y="512">receives Bazel's build events</text>
+<g filter="url(#sh)"><rect x="904" y="576" width="422" height="248" rx="10" fill="#ffffff" stroke="#E2E8F0" stroke-width="1.5"/></g>
+<text class="t bt" x="924" y="608">Buildbarn frontend</text>
+<text class="t bs" x="924" y="632">the remote cache and remote execution;</text>
+<text class="t bs" x="924" y="650">each token's app roles decide read, write</text>
+<text class="t bs" x="924" y="668">and execute</text>
+<line x1="536" y1="304" x2="904" y2="304" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+<rect x="684.4" y="294" width="71.2" height="20" rx="4" fill="#ffffff"/>
+<text class="m mono" x="720" y="308" text-anchor="middle">ID token</text>
+<line x1="536" y1="400" x2="904" y2="400" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+<rect x="677.0" y="390" width="86.0" height="20" rx="4" fill="#ffffff"/>
+<text class="m mono" x="720" y="404" text-anchor="middle">mcp.access</text>
+<line x1="536" y1="496" x2="904" y2="496" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+<rect x="643.3" y="486" width="93.4" height="20" rx="4" fill="#ffffff"/>
+<text class="m mono" x="690" y="500" text-anchor="middle">bep.publish</text>
+<circle cx="870" cy="496" r="11" fill="#0F172A"/><text class="t num" x="870" y="496">3</text>
+<path d="M536,516 H760 V610 H904" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ab)"/>
+<rect x="584.8" y="506" width="130.4" height="20" rx="4" fill="#ffffff"/>
+<text class="m mono" x="650" y="520" text-anchor="middle">buildbarn.access</text>
+<circle cx="870" cy="610" r="11" fill="#0F172A"/><text class="t num" x="870" y="610">4</text>
+<path d="M536,572 H820 V520 H904" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ab)"/>
+<rect x="578.5" y="562" width="123.0" height="20" rx="4" fill="#ffffff"/>
+<text class="m mono" x="640" y="576" text-anchor="middle">Bep.Publish.All</text>
+<path d="M536,616 H700 V676 H904" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ab)"/>
+<rect x="723.7" y="666" width="152.6" height="20" rx="4" fill="#ffffff"/>
+<text class="m mono" x="800" y="680" text-anchor="middle">Buildbarn app roles</text>
+<line x1="536" y1="716" x2="904" y2="716" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+<rect x="677.0" y="706" width="86.0" height="20" rx="4" fill="#ffffff"/>
+<text class="m mono" x="720" y="720" text-anchor="middle">Cache.Read</text>
+<line x1="536" y1="784" x2="904" y2="784" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+<rect x="677.0" y="774" width="86.0" height="20" rx="4" fill="#ffffff"/>
+<text class="m mono" x="720" y="788" text-anchor="middle">Cache.Read</text>
+<path d="M114,486 H80 V188" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+<circle cx="80" cy="300" r="11" fill="#0F172A"/><text class="t num" x="80" y="300">1</text>
+<path d="M100,188 V510 H114" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+<circle cx="100" cy="420" r="11" fill="#0F172A"/><text class="t num" x="100" y="420">2</text>
+<path d="M1326,304 H1356 M1326,400 H1356 M1326,496 H1356 M1326,700 H1356" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4"/>
+<path d="M1356,700 V188" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+<circle cx="1356" cy="600" r="11" fill="#0F172A"/><text class="t num" x="1356" y="600">5</text>
+<text class="t bt" x="60" y="890">Steps for a developer's build</text>
+<circle cx="72" cy="917" r="11" fill="#0F172A"/><text class="t num" x="72" y="917">1</text>
+<text class="t step" x="94" y="922">The developer runs tools/hermetiq-credential-helper login once; the helper signs them in to Entra in the browser.</text>
+<circle cx="72" cy="947" r="11" fill="#0F172A"/><text class="t num" x="72" y="947">2</text>
+<text class="t step" x="94" y="952">Before each call, Bazel asks the helper for a token, and the helper gets one from Entra for that endpoint.</text>
+<circle cx="72" cy="977" r="11" fill="#0F172A"/><text class="t num" x="72" y="977">3</text>
+<text class="t step" x="94" y="982">Bazel sends build events to the Hermetiq publisher with a token that carries the bep.publish scope.</text>
+<circle cx="72" cy="1007" r="11" fill="#0F172A"/><text class="t num" x="72" y="1007">4</text>
+<text class="t step" x="94" y="1012">Bazel sends cache and remote execution requests to the Buildbarn frontend with a buildbarn.access token.</text>
+<circle cx="72" cy="1037" r="11" fill="#0F172A"/><text class="t num" x="72" y="1037">5</text>
+<text class="t step" x="94" y="1042">Every part of Hermetiq checks a token's signature against Entra's keys and refuses a token issued for another API.</text>
+<text class="t note" x="60" y="1086">Lowercase names such as bep.publish are scopes, granted to people. Capitalised names such as Cache.Read are app roles, granted to</text>
+<text class="t note" x="60" y="1108">applications. CI, Buildbarn Browser and the Hermetiq API sign in with their own application credentials, with no person involved.</text>
+</svg>
