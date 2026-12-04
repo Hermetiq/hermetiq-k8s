@@ -110,12 +110,19 @@
         },
         "sharding": {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
-            "extraConfig": {"type": "object"},
-            "extraConfigComponents": {
-              "type": "array",
-              "uniqueItems": true,
-              "items": {"type": "string", "enum": ["frontend", "scheduler", "worker", "browser", "remoteAsset", "portal"]}
+            "extraConfig": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "frontend": {"type": "object"},
+                "scheduler": {"type": "object"},
+                "worker": {"type": "object"},
+                "browser": {"type": "object"},
+                "remoteAsset": {"type": "object"},
+                "portal": {"type": "object"}
+              }
             }
           }
         }

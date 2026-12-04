@@ -1,10 +1,13 @@
 suite: buildbarn storage keepalive and sharding extras
 # Storage keepalive lets every client notice a storage node that dies without
 # closing its connections; the enforcement policy must allow the client's
-# pings or the server closes every connection. storage.sharding adds fields
-# that only Hermetiq-built images understand, so it must reach exactly the
-# listed components. The invariants: nothing renders unless set, both sides of
-# keepalive agree, and the extra fields reach only listed components.
+# pings with room to spare, or the server closes the connections. Each
+# storage.sharding.extraConfig entry adds fields that only Hermetiq-built
+# images understand, so it must reach exactly its own component. The
+# invariants: nothing renders unless set, the keepalive pair keeps a margin,
+# and the extra fields reach only the components they are given for.
+# tests/config_schema_test.sh checks that neither client setting changes the
+# storage pods' config checksum.
 values:
   - ../ci-values/ci.yaml
 release:
@@ -48,7 +51,7 @@ tests:
   - it: puts keepalive on every shard client, including the worker copy, and the policy on the storage listener
     set:
       storage.grpcServers.keepaliveEnforcementPolicy:
-        minTime: 10s
+        minTime: 5s
         permitWithoutStream: true
       storage.grpcClient.keepalive:
         time: 10s
@@ -71,7 +74,7 @@ tests:
           value: buildbarn-worker-config
       - matchRegex:
           path: data["storage.jsonnet"]
-          pattern: "keepaliveEnforcementPolicy: \\{\"minTime\":\"10s\",\"permitWithoutStream\":true\\},"
+          pattern: "keepaliveEnforcementPolicy: \\{\"minTime\":\"5s\",\"permitWithoutStream\":true\\},"
         template: templates/configmaps.yaml
         documentSelector:
           path: metadata.name
@@ -84,11 +87,11 @@ tests:
       deploymentMode: storage-only
       storage.name: storage-green
       storage.grpcServers.keepaliveEnforcementPolicy:
-        minTime: 10s
+        minTime: 5s
     asserts:
       - matchRegex:
           path: data["storage.jsonnet"]
-          pattern: "keepaliveEnforcementPolicy: \\{\"minTime\":\"10s\"\\},"
+          pattern: "keepaliveEnforcementPolicy: \\{\"minTime\":\"5s\"\\},"
         template: templates/configmaps.yaml
         documentSelector:
           path: metadata.name
@@ -114,10 +117,21 @@ tests:
           errorPattern: "storage.grpcClient.keepalive.time is 10s, but the storage server accepts a ping at most every 30s \\(storage.grpcServers.keepaliveEnforcementPolicy.minTime\\)"
         template: templates/validate.yaml
 
-  - it: refuses idle-connection pings the server does not permit
+  - it: refuses a client interval equal to the server minimum
     set:
       storage.grpcServers.keepaliveEnforcementPolicy:
         minTime: 10s
+      storage.grpcClient.keepalive:
+        time: 10s
+    asserts:
+      - failedTemplate:
+          errorPattern: "storage.grpcClient.keepalive.time is 10s, but the storage server accepts a ping at most every 10s .*Set keepaliveEnforcementPolicy.minTime below 10s, such as half of it"
+        template: templates/validate.yaml
+
+  - it: refuses idle-connection pings the server does not permit
+    set:
+      storage.grpcServers.keepaliveEnforcementPolicy:
+        minTime: 5s
       storage.grpcClient.keepalive:
         time: 10s
         permitWithoutStream: true
@@ -165,29 +179,33 @@ tests:
           errorPattern: "(time is required|missing property 'time'|missing properties: 'time')"
         template: templates/configmaps.yaml
 
-  - it: merges the sharding extras only into the listed components
+  - it: merges each component's extras into that component only
     set:
       storage.sharding.extraConfig:
-        replicationFactor: 2
-      storage.sharding.extraConfigComponents: [frontend, worker]
+        frontend:
+          replicationFactor: 2
+          replication:
+            repairConcurrency: 16
+        worker:
+          replicationFactor: 2
     asserts:
       - matchRegex:
           path: data["common.libsonnet"]
-          pattern: "local shardingExtra = \\{\"replicationFactor\":2\\};"
+          pattern: "local shardingExtra = \\{\"frontend\":\\{\"replication\":\\{\"repairConcurrency\":16\\},\"replicationFactor\":2\\},\"worker\":\\{\"replicationFactor\":2\\}\\};"
         template: templates/configmaps.yaml
         documentSelector:
           path: metadata.name
           value: buildbarn-config
       - matchRegex:
           path: data["common.libsonnet"]
-          pattern: "withShardingExtra:: addShardingExtra\\(self\\),\n\\}"
+          pattern: "withShardingExtra\\(component\\):: addShardingExtra\\(self, shardingExtra\\[component\\]\\),\n\\}"
         template: templates/configmaps.yaml
         documentSelector:
           path: metadata.name
           value: buildbarn-config
       - matchRegex:
           path: data["frontend.jsonnet"]
-          pattern: "(^|\n)local common = \\(import 'common.libsonnet'\\)\\.withShardingExtra;"
+          pattern: "(^|\n)local common = \\(import 'common.libsonnet'\\)\\.withShardingExtra\\('frontend'\\);"
         template: templates/configmaps.yaml
         documentSelector:
           path: metadata.name
@@ -208,24 +226,24 @@ tests:
           value: buildbarn-config
       - matchRegex:
           path: data["common.libsonnet"]
-          pattern: "// storage.sharding.extraConfigComponents lists worker[^\n]*\n[^\n]*\n\\(\n"
+          pattern: "// storage.sharding.extraConfig has a worker entry[^\n]*\n[^\n]*\n\\(\n"
         template: templates/configmaps.yaml
         documentSelector:
           path: metadata.name
           value: buildbarn-worker-config
       - matchRegex:
           path: data["common.libsonnet"]
-          pattern: "\n\\)\\.withShardingExtra$"
+          pattern: "\n\\)\\.withShardingExtra\\('worker'\\)$"
         template: templates/configmaps.yaml
         documentSelector:
           path: metadata.name
           value: buildbarn-worker-config
 
-  - it: leaves workers on the plain common file when they are not listed
+  - it: leaves workers on the plain common file without a worker entry
     set:
       storage.sharding.extraConfig:
-        replicationFactor: 2
-      storage.sharding.extraConfigComponents: [frontend]
+        frontend:
+          replicationFactor: 2
     asserts:
       - notMatchRegex:
           path: data["common.libsonnet"]
@@ -235,28 +253,31 @@ tests:
           path: metadata.name
           value: buildbarn-worker-config
 
-  - it: refuses sharding extras without components
+  - it: treats an empty entry as no entry
     set:
       storage.sharding.extraConfig:
-        replicationFactor: 2
+        frontend: {}
     asserts:
-      - failedTemplate:
-          errorPattern: "storage.sharding.extraConfig and storage.sharding.extraConfigComponents must be set together"
-        template: templates/validate.yaml
-
-  - it: refuses components without sharding extras
-    set:
-      storage.sharding.extraConfigComponents: [frontend]
-    asserts:
-      - failedTemplate:
-          errorPattern: "storage.sharding.extraConfig and storage.sharding.extraConfigComponents must be set together"
-        template: templates/validate.yaml
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "withShardingExtra"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "(^|\n)local common = import 'common.libsonnet';"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
 
   - it: refuses sharding extras alongside a common.libsonnet override
     set:
       storage.sharding.extraConfig:
-        replicationFactor: 2
-      storage.sharding.extraConfigComponents: [frontend]
+        frontend:
+          replicationFactor: 2
       configOverrides:
         common.libsonnet: "{}"
     asserts:
@@ -267,8 +288,16 @@ tests:
   - it: rejects an unknown sharding component
     set:
       storage.sharding.extraConfig:
-        replicationFactor: 2
-      storage.sharding.extraConfigComponents: [storage]
+        storage:
+          replicationFactor: 2
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraConfig"
+        template: templates/configmaps.yaml
+
+  - it: rejects the component list from the earlier hook shape
+    set:
+      storage.sharding.extraConfigComponents: [frontend]
     asserts:
       - failedTemplate:
           errorPattern: "extraConfigComponents"
