@@ -10,6 +10,7 @@ gives a starting point. The defaults and behaviour below are from Bazel 7.4,
 
 ```bazelrc
 build:hermetiq --remote_retries=12
+# Bazel 6.2 and later. Older releases reject this flag; leave the line out.
 build:hermetiq --remote_retry_max_delay=60s
 build:hermetiq --remote_timeout=600s
 build:hermetiq --bes_timeout=600s
@@ -21,7 +22,7 @@ build:hermetiq --grpc_keepalive_time=60s
 | Flag | Default | Starting point | What it bounds |
 |---|---|---|---|
 | `--remote_retries` | `5` | `12` | Attempts for each failed cache or execution call |
-| `--remote_retry_max_delay` | `5s` | `60s` | Longest wait between two attempts |
+| `--remote_retry_max_delay` | `5s`; the flag exists from Bazel 6.2 | `60s` | Longest wait between two attempts |
 | `--remote_timeout` | `60s` | `600s` for clients outside the cluster | One cache call, including a whole `ByteStream` upload or download. Not `Execute`. |
 | `--grpc_keepalive_time` | none before Bazel 9.0; `60s` from 9.0 | `60s` | How soon Bazel notices a dead connection under an open call |
 | `--grpc_keepalive_timeout` | `20s` | default | How long a keepalive ping may go unanswered |
@@ -44,6 +45,9 @@ A storage shard or frontend Pod that restarts takes one to two minutes to
 answer again, so the defaults fail the build and 12 retries with a 60-second
 cap ride it out. When the backend really is down, each call waits the full
 3.7 minutes before it fails.
+
+Before Bazel 6.2 the cap is fixed at 5 seconds, so 12 retries wait about 36
+seconds. On those releases, `--remote_retries=30` waits about two minutes.
 
 - Bazel retries `UNAVAILABLE`, `UNKNOWN`, `DEADLINE_EXCEEDED`, `ABORTED`,
   `INTERNAL`, `RESOURCE_EXHAUSTED`, and `CANCELLED` when Bazel did not cancel
