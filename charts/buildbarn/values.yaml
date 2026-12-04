@@ -72,6 +72,11 @@ upgradeChecks:
   # still owned by this release, or runs a different number of replicas than
   # storage.replicas, each of which leaves clients without working storage.
   skipExternalStorageCheck: false
+  # Skip the per-shard Service check for storage.shardServices.enabled=true
+  # with create=false. Leave this false: the check refuses an upgrade while any
+  # <namePrefix>-<i> Service is missing, because every client would then dial
+  # an address that does not resolve.
+  skipShardServicesCheck: false
   # The two switches below exist for installs the checks cannot serve. Leave
   # them false unless you hit one of the cases named, and verify by hand what
   # the check would have verified.
@@ -434,6 +439,43 @@ storage:
       mode: ""
       denyMessage: ""
       custom: ""
+    # Optional gRPC keepalive parameters for the storage listener (:8981),
+    # rendered as keepaliveParameters in its grpc.ServerConfiguration. Unset,
+    # the server keeps connections open indefinitely. maxConnectionAge makes
+    # every client reconnect after that age, which lets clients follow a
+    # repointed per-shard Service (storage.shardServices). Set
+    # maxConnectionAgeGrace longer than the longest storage RPC, such as a
+    # large ByteStream read, or that RPC is cut off when its connection ages
+    # out. Changing these restarts every storage shard, so set them in the same
+    # planned window as a storage image upgrade. Accepted keys:
+    # maxConnectionIdle, maxConnectionAge, maxConnectionAgeGrace, time and
+    # timeout, each a duration such as "1800s". Example:
+    #   keepaliveParameters:
+    #     maxConnectionAge: 1800s
+    #     maxConnectionAgeGrace: 600s
+    keepaliveParameters: null
+  # Stable per-shard client addresses. With enabled=false (the default),
+  # clients dial each shard by its Pod DNS name,
+  # <storage.name>-<i>.<storage.name>.<namespace>. With enabled=true, every
+  # client (frontend, scheduler, browser, remote asset, bb-portal, and RbeWorkers
+  # through common.libsonnet) dials <namePrefix>-<i>.<namespace> instead: one
+  # ClusterIP Service per shard. A Service can be repointed at a replacement
+  # shard without changing any client. Turning this on or off rolls every client
+  # once; storage does not restart. Workers with custom configuration that
+  # hardcodes storage addresses need the same change made by hand. With
+  # security.grpcMtls.enabled, storage certificates must also cover
+  # <namePrefix>-<i>.<namespace>.
+  shardServices:
+    enabled: false
+    # true: this release renders the Services, each selecting Pod
+    # <storage.name>-<i>. They carry helm.sh/resource-policy: keep, so turning
+    # shardServices off, or handing the Services to another owner, never
+    # deletes them under connected clients; delete them by hand once nothing
+    # dials them.
+    # false: clients dial the Services but something else owns them. Install
+    # and upgrade refuse to continue while any <namePrefix>-<i> is missing.
+    create: true
+    namePrefix: storage-shard
   # Mounts secrets.mtlsClientCert into the storage pod. Use together with
   # tracing.enabled + tracing.tls.clientCertificate.enabled for mTLS tracing.
   mtlsClientCert:
@@ -932,6 +974,13 @@ storage:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  # Example: keep Karpenter from voluntarily disrupting storage pods:
+  #   podAnnotations:
+  #     karpenter.sh/do-not-disrupt: "true"
+  podAnnotations: {}
   podAntiAffinity:
     # Storage shards must run on distinct nodes. With replicas=3, at least
     # three eligible nodes are required while this is enabled.
@@ -1056,6 +1105,10 @@ frontend:
       # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
       nodeSelector: null
       tolerations: null
+      # Pod annotations for the sync CronJob and initial Job only, merged over
+      # top-level commonAnnotations and podAnnotations; this value wins on a
+      # shared key.
+      podAnnotations: {}
       image:
         repository: ghcr.io/buildbarn/sync-jwks-to-configmap
         tag: "20261118T120531Z-06739f2"
@@ -1301,6 +1354,10 @@ frontend:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   # Prefer replicas on different nodes without making scheduling fail when the
   # cluster has fewer eligible nodes than replicas.
   podAntiAffinity:
@@ -1496,6 +1553,10 @@ scheduler:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   podDisruptionBudget:
     enabled: false
     maxUnavailable: 1
@@ -1531,6 +1592,10 @@ browser:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   resources:
     requests:
       cpu: 200m
@@ -1622,6 +1687,10 @@ remoteAsset:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   probes:
     enabled: true
     readiness:
@@ -1764,6 +1833,10 @@ portal:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   tmpDirSizeLimit: 1Gi
   podDisruptionBudget:
     enabled: false

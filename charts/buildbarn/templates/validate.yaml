@@ -762,3 +762,34 @@
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- /* Per-shard Service preflight. With storage.shardServices.enabled and
+       create=false, every client is rewritten to dial <namePrefix>-<i>, which
+       something other than this release owns. A missing Service is an address
+       that does not resolve, so every request to that shard fails: check that
+       each one exists before anything is applied. An offline render has no
+       list result and checks nothing. */ -}}
+{{- $shardServices := default (dict) $.Values.storage.shardServices -}}
+{{- if and $full $shardServices.enabled (not $shardServices.create) (not (index $upgradeChecks "skipShardServicesCheck")) -}}
+{{- $services := dict -}}
+{{- if hasKey $mockLookup "services" -}}
+{{- $services = default (dict) (index $mockLookup "services") -}}
+{{- else -}}
+{{- $services = default (dict) (lookup "v1" "Service" $ns "") -}}
+{{- end -}}
+{{- if hasKey $services "items" -}}
+{{- $present := dict -}}
+{{- range $svc := default (list) (index $services "items") -}}
+{{- $_ := set $present (toString (index (default (dict) (index $svc "metadata")) "name")) true -}}
+{{- end -}}
+{{- $missing := list -}}
+{{- range $i := until (int $.Values.storage.replicas) -}}
+{{- $name := printf "%s-%d" (default "storage-shard" $shardServices.namePrefix) $i -}}
+{{- if not (hasKey $present $name) -}}
+{{- $missing = append $missing $name -}}
+{{- end -}}
+{{- end -}}
+{{- if $missing -}}
+{{- fail (printf "storage.shardServices.create=false points every client at per-shard Services that do not exist in namespace %s: %s. Create one ClusterIP Service per shard on port 8981 first, or set storage.shardServices.create=true so this release renders them. Set upgradeChecks.skipShardServicesCheck=true to skip this check" $ns (join ", " $missing)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

@@ -1,0 +1,44 @@
+{{- /*
+One ClusterIP Service per storage shard, for storage.shardServices. Clients
+dial <namePrefix>-<i>.<namespace>, so repointing a Service moves that shard's
+traffic without changing any client. Rendered by the release that renders the
+clients (full mode), selecting the Pods of storage.name whether this release
+runs that StatefulSet or another release does.
+*/ -}}
+{{- $shardServices := default (dict) .Values.storage.shardServices -}}
+{{- if and (include "buildbarn.fullDeployment" .) $shardServices.enabled $shardServices.create }}
+{{- $storageName := include "buildbarn.storageName" . }}
+{{- $prefix := default "storage-shard" $shardServices.namePrefix }}
+{{- range $i := until (int .Values.storage.replicas) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-%d" $prefix $i }}
+  namespace: {{ include "buildbarn.namespace" $ }}
+  labels:
+    {{- include "buildbarn.labels" $ | nindent 4 }}
+    {{- include "buildbarn.componentLabel" (dict "component" "storage") | nindent 4 }}
+  annotations:
+    {{- with $.Values.commonAnnotations }}
+    {{- include "buildbarn.commonAnnotations" $ | nindent 4 }}
+    {{- end }}
+    # Clients hold connections to this address. Never let Helm delete it:
+    # turning shardServices off, or a new owner taking it over, leaves it
+    # in place until nothing dials it.
+    helm.sh/resource-policy: keep
+spec:
+  type: ClusterIP
+  # Like the headless storage Service: route to the shard as soon as it
+  # listens, not after its readiness probe passes, so a restarting shard is
+  # reachable no later than it is through Pod DNS.
+  publishNotReadyAddresses: true
+  selector:
+    statefulset.kubernetes.io/pod-name: {{ printf "%s-%d" $storageName $i }}
+  ports:
+    - name: grpc
+      port: 8981
+      targetPort: 8981
+      protocol: TCP
+{{- end }}
+{{- end }}

@@ -19,7 +19,7 @@ local shardedStorage = {
     shards: {
 {{- range $i, $_ := until (int .Values.storage.replicas) }}
       "{{ $i }}": {
-        backend: { grpc: { client: { address: '{{ include "buildbarn.storageName" $ }}-{{ $i }}.{{ include "buildbarn.storageName" $ }}.{{ $namespace }}:8981' }{{ if $.Values.security.grpcMtls.enabled }} + storageClientTls{{ end }} } },
+        backend: { grpc: { client: { address: '{{ include "buildbarn.storageShardHost" (dict "root" $ "index" $i) }}:8981' }{{ if $.Values.security.grpcMtls.enabled }} + storageClientTls{{ end }} } },
         weight: 1,
       },
 {{- end }}

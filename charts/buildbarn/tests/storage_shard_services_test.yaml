@@ -1,0 +1,210 @@
+suite: buildbarn per-shard storage Services and storage keepalive
+# storage.shardServices moves every client's storage address from Pod DNS to
+# one Service per shard, so a Service can later be repointed at a replacement
+# shard without touching clients. The invariants: nothing changes unless it is
+# enabled, the address and the Service agree, and an address nobody serves is
+# refused before it reaches clients.
+values:
+  - ../ci-values/ci.yaml
+release:
+  name: buildbarn
+  namespace: buildbarn
+capabilities:
+  majorVersion: 1
+  minorVersion: 32
+templates:
+  - templates/service-storage-shards.yaml
+  - templates/configmaps.yaml
+  - templates/validate.yaml
+tests:
+  - it: keeps Pod DNS addresses and renders no shard Services by default
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/service-storage-shards.yaml
+      - matchRegex:
+          path: data["common.libsonnet"]
+          pattern: "address: 'storage-0\\.storage\\.buildbarn:8981'"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "storage-shard-"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+
+  - it: renders one Service per shard and points every client at them
+    set:
+      storage.shardServices.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 3
+        template: templates/service-storage-shards.yaml
+      - equal:
+          path: spec.selector
+          value:
+            statefulset.kubernetes.io/pod-name: storage-1
+        template: templates/service-storage-shards.yaml
+        documentSelector:
+          path: metadata.name
+          value: storage-shard-1
+      - equal:
+          path: spec.publishNotReadyAddresses
+          value: true
+        template: templates/service-storage-shards.yaml
+        documentSelector:
+          path: metadata.name
+          value: storage-shard-1
+      - equal:
+          path: metadata.annotations["helm.sh/resource-policy"]
+          value: keep
+        template: templates/service-storage-shards.yaml
+        documentSelector:
+          path: metadata.name
+          value: storage-shard-1
+      - contains:
+          path: spec.ports
+          content:
+            name: grpc
+            port: 8981
+            targetPort: 8981
+            protocol: TCP
+        template: templates/service-storage-shards.yaml
+        documentSelector:
+          path: metadata.name
+          value: storage-shard-2
+      - matchRegex:
+          path: data["common.libsonnet"]
+          pattern: "address: 'storage-shard-2\\.buildbarn:8981'"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "storage-0\\.storage\\."
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+
+  - it: selects the external storage ring's Pods under a custom prefix
+    set:
+      storage.enabled: false
+      storage.name: storage-green
+      storage.shardServices.enabled: true
+      storage.shardServices.namePrefix: cas-shard
+    asserts:
+      - equal:
+          path: spec.selector
+          value:
+            statefulset.kubernetes.io/pod-name: storage-green-0
+        template: templates/service-storage-shards.yaml
+        documentSelector:
+          path: metadata.name
+          value: cas-shard-0
+      - matchRegex:
+          path: data["common.libsonnet"]
+          pattern: "address: 'cas-shard-0\\.buildbarn:8981'"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+
+  - it: renders no shard Services from a storage-only release
+    set:
+      deploymentMode: storage-only
+      storage.name: storage-green
+      storage.shardServices.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/service-storage-shards.yaml
+
+  - it: points clients at Services it does not own when create is false
+    set:
+      storage.shardServices.enabled: true
+      storage.shardServices.create: false
+      _testLookup:
+        services:
+          items:
+            - metadata: {name: storage-shard-0}
+            - metadata: {name: storage-shard-1}
+            - metadata: {name: storage-shard-2}
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/service-storage-shards.yaml
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+      - matchRegex:
+          path: data["common.libsonnet"]
+          pattern: "address: 'storage-shard-0\\.buildbarn:8981'"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+
+  - it: refuses create=false while a shard Service is missing
+    set:
+      storage.shardServices.enabled: true
+      storage.shardServices.create: false
+      _testLookup:
+        services:
+          items:
+            - metadata: {name: storage-shard-0}
+            - metadata: {name: unrelated}
+    asserts:
+      - failedTemplate:
+          errorPattern: "per-shard Services that do not exist in namespace buildbarn: storage-shard-1, storage-shard-2"
+        template: templates/validate.yaml
+
+  - it: lets skipShardServicesCheck bypass the missing-Service check
+    set:
+      storage.shardServices.enabled: true
+      storage.shardServices.create: false
+      upgradeChecks.skipShardServicesCheck: true
+      _testLookup:
+        services:
+          items: []
+    asserts:
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+
+  - it: leaves storage keepalive unset by default
+    asserts:
+      - notMatchRegex:
+          path: data["storage.jsonnet"]
+          pattern: "keepaliveParameters"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+
+  - it: renders storage keepalive parameters on the storage listener
+    set:
+      storage.grpcServers.keepaliveParameters:
+        maxConnectionAge: 1800s
+        maxConnectionAgeGrace: 600s
+    asserts:
+      - matchRegex:
+          path: data["storage.jsonnet"]
+          pattern: "keepaliveParameters: \\{\"maxConnectionAge\":\"1800s\",\"maxConnectionAgeGrace\":\"600s\"\\}"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+
+  - it: rejects a keepalive duration that is not in seconds
+    set:
+      storage.grpcServers.keepaliveParameters:
+        maxConnectionAge: 30m
+    asserts:
+      # Helm 3 and Helm 4 word schema pattern errors differently.
+      - failedTemplate:
+          errorPattern: "maxConnectionAge.*(Does not match pattern|does not match pattern)"
+        template: templates/configmaps.yaml

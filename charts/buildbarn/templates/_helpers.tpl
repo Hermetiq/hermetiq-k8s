@@ -80,12 +80,23 @@ affinity:
 {{- end -}}
 {{- end -}}
 
+{{/*
+Pod template annotations for one workload: commonAnnotations, then
+podAnnotations, then the workload's own podAnnotations. A later source wins
+on a shared key. Renders nothing when all three are empty.
+Call with (dict "root" $ "workload" .Values.<workload>).
+*/}}
 {{- define "buildbarn.podAnnotations" -}}
-{{- with .Values.commonAnnotations }}
-{{- include "buildbarn.tplvalues.render" (dict "value" . "context" $) }}
+{{- $root := required "root is required" .root -}}
+{{- $workload := required "workload is required" .workload -}}
+{{- $annotations := dict -}}
+{{- range $source := list $root.Values.commonAnnotations $root.Values.podAnnotations $workload.podAnnotations }}
+{{- range $key, $value := $source }}
+{{- $_ := set $annotations $key $value }}
 {{- end }}
-{{- with .Values.podAnnotations }}
-{{- include "buildbarn.tplvalues.render" (dict "value" . "context" $) }}
+{{- end }}
+{{- with $annotations }}
+{{- include "buildbarn.tplvalues.render" (dict "value" . "context" $root) }}
 {{- end }}
 {{- end -}}
 
@@ -130,6 +141,24 @@ affinity:
 {{- end -}}
 
 {{- define "buildbarn.storageName" -}}{{ default "storage" .Values.storage.name }}{{- end -}}
+
+{{/*
+Host every client dials for storage shard .index: the per-shard Service
+<namePrefix>-<i>.<namespace> when storage.shardServices.enabled, otherwise the
+shard Pod's DNS name under the headless storage Service. Values from releases
+older than storage.shardServices have no such key and keep Pod DNS.
+*/}}
+{{- define "buildbarn.storageShardHost" -}}
+{{- $root := .root -}}
+{{- $ns := include "buildbarn.namespace" $root -}}
+{{- $shardServices := default (dict) $root.Values.storage.shardServices -}}
+{{- if $shardServices.enabled -}}
+{{- printf "%s-%d.%s" (default "storage-shard" $shardServices.namePrefix) (int .index) $ns -}}
+{{- else -}}
+{{- $name := include "buildbarn.storageName" $root -}}
+{{- printf "%s-%d.%s.%s" $name (int .index) $name $ns -}}
+{{- end -}}
+{{- end -}}
 
 {{/* True unless storage.enabled is explicitly false. `helm upgrade
      --reuse-values` replaces this chart's defaults with the previous release's

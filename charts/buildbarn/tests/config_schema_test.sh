@@ -516,5 +516,25 @@ for reload_enabled, handover_enabled in [(True, False), (False, True), (True, Tr
         scheduler, "configurationReloadInterval" if reload_enabled else "coordinator",
     )
 
+# 11. Per-shard storage Services + storage keepalive: the shard address every
+# client dials and the keepalive block on the storage listener must parse.
+configs = render_and_validate(
+    "shard-services-keepalive",
+    value_files=[ci_values],
+    inline_overrides={
+        "storage": {
+            "shardServices": {"enabled": True},
+            "grpcServers": {"keepaliveParameters": {
+                "maxConnectionAge": "1800s", "maxConnectionAgeGrace": "600s",
+            }},
+        },
+    },
+)
+storage_server = configs["storage.jsonnet"]["grpcServers"][0]
+assert storage_server["keepaliveParameters"] == {
+    "maxConnectionAge": "1800s", "maxConnectionAgeGrace": "600s",
+}, storage_server
+assert "storage-shard-0." in json.dumps(configs["frontend.jsonnet"]), "frontend does not dial the shard Services"
+
 print("All Buildbarn Jsonnet configurations validated against protobuf descriptors.")
 PY
