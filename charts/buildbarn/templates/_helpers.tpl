@@ -142,24 +142,6 @@ Call with (dict "root" $ "workload" .Values.<workload>).
 
 {{- define "buildbarn.storageName" -}}{{ default "storage" .Values.storage.name }}{{- end -}}
 
-{{/*
-Host every client dials for storage shard .index: the per-shard Service
-<namePrefix>-<i>.<namespace> when storage.shardServices.enabled, otherwise the
-shard Pod's DNS name under the headless storage Service. Values from releases
-older than storage.shardServices have no such key and keep Pod DNS.
-*/}}
-{{- define "buildbarn.storageShardHost" -}}
-{{- $root := .root -}}
-{{- $ns := include "buildbarn.namespace" $root -}}
-{{- $shardServices := default (dict) $root.Values.storage.shardServices -}}
-{{- if $shardServices.enabled -}}
-{{- printf "%s-%d.%s" (default "storage-shard" $shardServices.namePrefix) (int .index) $ns -}}
-{{- else -}}
-{{- $name := include "buildbarn.storageName" $root -}}
-{{- printf "%s-%d.%s.%s" $name (int .index) $name $ns -}}
-{{- end -}}
-{{- end -}}
-
 {{/* True unless storage.enabled is explicitly false. `helm upgrade
      --reuse-values` replaces this chart's defaults with the previous release's
      values, so a release from before storage.enabled existed arrives without
@@ -174,6 +156,30 @@ older than storage.shardServices have no such key and keep Pod DNS.
 {{- end -}}
 {{- define "buildbarn.workerConfigName" -}}buildbarn-worker-config{{- end -}}
 
+{{/* storage.sharding.extraConfig is merged into the client sharding blocks of
+     the components in storage.sharding.extraConfigComponents, for images built
+     with sharding fields stock Buildbarn does not have. It applies only when
+     both are set; templates/validate.yaml refuses one without the other.
+     `helm upgrade --reuse-values` can arrive without storage.sharding. */}}
+{{- define "buildbarn.shardingExtraEnabled" -}}
+{{- $sharding := default (dict) .Values.storage.sharding -}}
+{{- if and (include "buildbarn.fullDeployment" .) (default (dict) (index $sharding "extraConfig")) (default (list) (index $sharding "extraConfigComponents")) -}}true{{- end -}}
+{{- end -}}
+{{- define "buildbarn.shardingExtraFor" -}}
+{{- if include "buildbarn.shardingExtraEnabled" .root -}}
+{{- if has .component (default (list) (index (default (dict) .root.Values.storage.sharding) "extraConfigComponents")) -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+{{/* The Jsonnet expression a component config binds to `common`: the shared
+     common.libsonnet, or its withShardingExtra view for a listed component. */}}
+{{- define "buildbarn.commonImport" -}}
+{{- if include "buildbarn.shardingExtraFor" . -}}
+(import 'common.libsonnet').withShardingExtra
+{{- else -}}
+import 'common.libsonnet'
+{{- end -}}
+{{- end -}}
+
 {{/* Shared source for the standard worker ConfigMap and custom worker wrappers.
      Keep worker-only CAS settings here so custom pools inherit the same defaults.
      A complete common.libsonnet override remains authoritative. */}}
@@ -184,6 +190,12 @@ older than storage.shardServices have no such key and keep Pod DNS.
 {{- if $commonOverride -}}
 {{ $commonOverride }}
 {{- else -}}
+{{- $workerShardingExtra := include "buildbarn.shardingExtraFor" (dict "root" . "component" "worker") -}}
+{{- if $workerShardingExtra -}}
+// storage.sharding.extraConfigComponents lists worker, so workers read the
+// sharding blocks with storage.sharding.extraConfig merged in.
+(
+{{ end -}}
 {{ tpl (.Files.Get "files/config/common.libsonnet") . }}
 {{- if gt (int64 $chunkCache.cacheSize) 0 }}
 + {
@@ -199,6 +211,9 @@ older than storage.shardServices have no such key and keep Pod DNS.
     },
   },
 }
+{{- end -}}
+{{- if $workerShardingExtra }}
+).withShardingExtra
 {{- end -}}
 {{- end -}}
 {{- end -}}

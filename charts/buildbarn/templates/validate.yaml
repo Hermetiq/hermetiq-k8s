@@ -762,34 +762,36 @@
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- /* Per-shard Service preflight. With storage.shardServices.enabled and
-       create=false, every client is rewritten to dial <namePrefix>-<i>, which
-       something other than this release owns. A missing Service is an address
-       that does not resolve, so every request to that shard fails: check that
-       each one exists before anything is applied. An offline render has no
-       list result and checks nothing. */ -}}
-{{- $shardServices := default (dict) $.Values.storage.shardServices -}}
-{{- if and $full $shardServices.enabled (not $shardServices.create) (not (index $upgradeChecks "skipShardServicesCheck")) -}}
-{{- $services := dict -}}
-{{- if hasKey $mockLookup "services" -}}
-{{- $services = default (dict) (index $mockLookup "services") -}}
-{{- else -}}
-{{- $services = default (dict) (lookup "v1" "Service" $ns "") -}}
+{{- /* Storage gRPC keepalive. A client that pings more often than the storage
+       server's enforcement policy allows, or pings idle connections the server
+       does not accept pings on, gets GOAWAY "too_many_pings": the server
+       closes the connection and every RPC on it fails. Check the pair whenever
+       this release renders both sides; a release pointed at another release's
+       storage ring cannot see that ring's policy. */ -}}
+{{- $storageKeepalive := (default (dict) .Values.storage.grpcClient).keepalive -}}
+{{- if and $full $manageStorage $storageKeepalive -}}
+{{- $keepalivePolicy := default (dict) (default (dict) .Values.storage.grpcServers).keepaliveEnforcementPolicy -}}
+{{- $minTime := toString (default "300s" (index $keepalivePolicy "minTime")) -}}
+{{- $pingTime := toString (index $storageKeepalive "time") -}}
+{{- if lt (float64 (trimSuffix "s" $pingTime)) (float64 (trimSuffix "s" $minTime)) -}}
+{{- fail (printf "storage.grpcClient.keepalive.time is %s, but the storage server accepts a ping at most every %s (storage.grpcServers.keepaliveEnforcementPolicy.minTime%s), so it would close every client connection with GOAWAY too_many_pings. Set keepaliveEnforcementPolicy.minTime to %s or less, and roll the server setting out before the client setting" $pingTime $minTime (ternary "" ", unset: the 5m default" (hasKey $keepalivePolicy "minTime")) $pingTime) -}}
 {{- end -}}
-{{- if hasKey $services "items" -}}
-{{- $present := dict -}}
-{{- range $svc := default (list) (index $services "items") -}}
-{{- $_ := set $present (toString (index (default (dict) (index $svc "metadata")) "name")) true -}}
-{{- end -}}
-{{- $missing := list -}}
-{{- range $i := until (int $.Values.storage.replicas) -}}
-{{- $name := printf "%s-%d" (default "storage-shard" $shardServices.namePrefix) $i -}}
-{{- if not (hasKey $present $name) -}}
-{{- $missing = append $missing $name -}}
+{{- if and (index $storageKeepalive "permitWithoutStream") (not (index $keepalivePolicy "permitWithoutStream")) -}}
+{{- fail "storage.grpcClient.keepalive.permitWithoutStream=true makes clients ping idle connections, which the storage server rejects with GOAWAY too_many_pings unless storage.grpcServers.keepaliveEnforcementPolicy.permitWithoutStream=true. Set both, rolling the server setting out first" -}}
 {{- end -}}
 {{- end -}}
-{{- if $missing -}}
-{{- fail (printf "storage.shardServices.create=false points every client at per-shard Services that do not exist in namespace %s: %s. Create one ClusterIP Service per shard on port 8981 first, or set storage.shardServices.create=true so this release renders them. Set upgradeChecks.skipShardServicesCheck=true to skip this check" $ns (join ", " $missing)) -}}
+{{- /* storage.sharding hook: extra sharding fields for images that know them.
+       Fields without components (or the reverse) would silently do nothing,
+       and the listed components read the fields from the chart's own
+       common.libsonnet, which a configOverrides copy replaces. */ -}}
+{{- $shardingHook := default (dict) .Values.storage.sharding -}}
+{{- $shardingExtraConfig := default (dict) (index $shardingHook "extraConfig") -}}
+{{- $shardingExtraComponents := default (list) (index $shardingHook "extraConfigComponents") -}}
+{{- if and $full (or $shardingExtraConfig $shardingExtraComponents) -}}
+{{- if not (and $shardingExtraConfig $shardingExtraComponents) -}}
+{{- fail "storage.sharding.extraConfig and storage.sharding.extraConfigComponents must be set together: the fields need components to apply to, and the components need fields" -}}
 {{- end -}}
+{{- if index (default (dict) .Values.configOverrides) "common.libsonnet" -}}
+{{- fail "storage.sharding.extraConfig cannot be combined with configOverrides[\"common.libsonnet\"]: the listed components read the extra fields from the chart's common.libsonnet, which the override replaces. Put the fields in the override's sharding block instead" -}}
 {{- end -}}
 {{- end -}}

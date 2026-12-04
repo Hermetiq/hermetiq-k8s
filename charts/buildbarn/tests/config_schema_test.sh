@@ -516,25 +516,95 @@ for reload_enabled, handover_enabled in [(True, False), (False, True), (True, Tr
         scheduler, "configurationReloadInterval" if reload_enabled else "coordinator",
     )
 
-# 11. Per-shard storage Services + storage keepalive: the shard address every
-# client dials and the keepalive block on the storage listener must parse.
+# 11. Storage keepalive: the client keepalive on every shard client and the
+# enforcement policy on the storage listener must parse.
+keepalive = {"time": "10s", "timeout": "5s", "permitWithoutStream": True}
+policy = {"minTime": "10s", "permitWithoutStream": True}
 configs = render_and_validate(
-    "shard-services-keepalive",
+    "storage-keepalive",
     value_files=[ci_values],
     inline_overrides={
-        "storage": {
-            "shardServices": {"enabled": True},
-            "grpcServers": {"keepaliveParameters": {
-                "maxConnectionAge": "1800s", "maxConnectionAgeGrace": "600s",
-            }},
-        },
+        "portal": {"enabled": True},
+        "remoteAsset": {"enabled": True},
+        "storage": {"grpcServers": {"keepaliveEnforcementPolicy": policy}, "grpcClient": {"keepalive": keepalive}},
     },
+    expected_files=("storage.jsonnet", "frontend.jsonnet", "scheduler.jsonnet", "browser.jsonnet", "portal.jsonnet", "asset.jsonnet"),
 )
-storage_server = configs["storage.jsonnet"]["grpcServers"][0]
-assert storage_server["keepaliveParameters"] == {
-    "maxConnectionAge": "1800s", "maxConnectionAgeGrace": "600s",
-}, storage_server
-assert "storage-shard-0." in json.dumps(configs["frontend.jsonnet"]), "frontend does not dial the shard Services"
+assert configs["storage.jsonnet"]["grpcServers"][0]["keepaliveEnforcementPolicy"] == policy, configs["storage.jsonnet"]["grpcServers"]
+
+
+def shard_clients(value):
+    if isinstance(value, dict):
+        if "sharding" in value:
+            for shard in value["sharding"]["shards"].values():
+                yield shard["backend"]["grpc"]["client"]
+        for child in value.values():
+            yield from shard_clients(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from shard_clients(child)
+
+
+for filename in ("frontend.jsonnet", "scheduler.jsonnet", "browser.jsonnet", "portal.jsonnet", "asset.jsonnet"):
+    clients = list(shard_clients(configs[filename]))
+    assert clients and all(client.get("keepalive") == keepalive for client in clients), (filename, clients)
+
+# 12. storage.sharding hook: the extra fields reach the sharding blocks of the
+# listed components (frontend and workers here) and nothing else changes. The
+# stock schema rejects the extra field, which is why only components on images
+# that know it may be listed.
+with tempfile.TemporaryDirectory() as tmpdir:
+    tmpdir = pathlib.Path(tmpdir)
+    override_path = tmpdir / "overrides.yaml"
+    override_path.write_text(yaml.safe_dump({"storage": {"sharding": {
+        "extraConfig": {"replicationFactor": 2},
+        "extraConfigComponents": ["frontend", "worker"],
+    }}}))
+    output = subprocess.check_output(
+        ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn", "-f", str(ci_values), "-f", str(override_path)],
+        text=True,
+    )
+    config_maps = {
+        obj["metadata"]["name"]: obj["data"]
+        for obj in yaml.safe_load_all(output)
+        if obj and obj.get("kind") == "ConfigMap"
+    }
+    ext_vars = {"SERVICE_NAME": "bb-service", "K8S_LOCAL_NODE_IP": "10.0.0.2", "POD_NAMESPACE": "buildbarn"}
+
+    def evaluate(config_map, filename):
+        directory = tmpdir / config_map
+        directory.mkdir(exist_ok=True)
+        for name, content in config_maps[config_map].items():
+            (directory / name).write_text(content)
+        return json.loads(_jsonnet.evaluate_file(str(directory / filename), ext_vars=ext_vars))
+
+    def sharding_blocks(value):
+        if isinstance(value, dict):
+            if "sharding" in value:
+                yield value["sharding"]
+            for child in value.values():
+                yield from sharding_blocks(child)
+        elif isinstance(value, list):
+            for child in value:
+                yield from sharding_blocks(child)
+
+    def without_extra(value):
+        if isinstance(value, dict):
+            return {k: without_extra(v) for k, v in value.items() if k != "replicationFactor"}
+        if isinstance(value, list):
+            return [without_extra(v) for v in value]
+        return value
+
+    frontend = evaluate("buildbarn-config", "frontend.jsonnet")
+    browser = evaluate("buildbarn-config", "browser.jsonnet")
+    worker_common = evaluate("buildbarn-worker-config", "common.libsonnet")
+    for label, value, expected in (("frontend", frontend, 2), ("worker", worker_common["blobstore"], 2), ("browser", browser, None)):
+        blocks = list(sharding_blocks(value))
+        assert blocks and all(block.get("replicationFactor") == expected for block in blocks), (label, blocks)
+    assert "chunkCache" in worker_common["blobstore"]["contentAddressableStorage"], "worker chunk cache lost behind the sharding hook"
+    validate_message(CONFIG_SPECS["frontend.jsonnet"][0], without_extra(frontend), cdc_registry, "sharding-hook:frontend")
+    expect_invalid("sharding-hook-not-upstream", CONFIG_SPECS["frontend.jsonnet"][0], frontend, "replicationFactor")
+print("PASS storage-sharding-hook: frontend and workers only")
 
 print("All Buildbarn Jsonnet configurations validated against protobuf descriptors.")
 PY

@@ -51,7 +51,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Routing and TLS](#routing-and-tls): providers, Envoy Gateway policies,
   certificates
 - [Storage](#storage): StorageClasses, persistent defaults, raw block devices,
-  ISCC and FSAC
+  ISCC and FSAC, detecting a failed storage node
 - [Image and configuration checks](#image-and-configuration-checks)
 - [Frontend authentication and writes](#frontend-authentication-and-writes):
   JWT validation, write authorizers, JWKS sync
@@ -857,10 +857,8 @@ storage:
 
 Keep `storage.replicas`, the enabled ISCC/FSAC stores, and in-cluster mTLS settings
 consistent between both releases. Generated clients dial
-`storage-cdc-<ordinal>.storage-cdc.<namespace>:8981`, or the per-shard Services
-when `storage.shardServices.enabled` is set (see
-[Per-shard client addresses](#per-shard-client-addresses-and-connection-age)).
-Certificates must cover those names. An external-storage release rejects a `common.libsonnet` override because
+`storage-cdc-<ordinal>.storage-cdc.<namespace>:8981`. Certificates must cover those
+names. An external-storage release rejects a `common.libsonnet` override because
 it would bypass the generated target; update custom worker configuration separately.
 
 Before anything is applied, the upgrade looks up StatefulSet `storage.name` in the
@@ -877,62 +875,6 @@ upgrade need a coordinated maintenance window. There is no automatic cache copy,
 fallback or zero-downtime guarantee. Rollback to the previous Helm revision
 recreates the old StatefulSet against its retained PVCs; coordinate worker images
 and configuration with that rollback too.
-
-### Per-shard client addresses and connection age
-
-**Values:** `storage.shardServices`, `storage.grpcServers.keepaliveParameters`,
-`upgradeChecks.skipShardServicesCheck`. Both features are off by default.
-
-Clients reach each shard by its Pod DNS name,
-`<storage.name>-<i>.<storage.name>.<namespace>:8981`. With
-`storage.shardServices.enabled: true`, every client dials one ClusterIP Service
-per shard instead, `<namePrefix>-<i>.<namespace>:8981` (`storage-shard-<i>` by
-default). A shard's traffic can then move to a replacement shard by repointing
-its Service, without changing any client. This is groundwork for replacing
-storage without downtime; on its own it changes only the address clients dial.
-
-```yaml
-storage:
-  shardServices:
-    enabled: true
-```
-
-- Turning it on or off rolls every client once (frontend, scheduler, browser,
-  remote asset, bb-portal, and RbeWorkers through `common.libsonnet`); storage
-  does not restart. Worker configuration that hardcodes storage addresses needs
-  the same change by hand.
-- With `create: true` (the default) this release renders the Services, each
-  selecting Pod `<storage.name>-<i>`, including a ring another release runs
-  (`storage.enabled: false`). A storage-only release renders none. The Services
-  carry `helm.sh/resource-policy: keep`, so Helm never deletes them: turning the
-  feature off leaves them in place for connected clients. Delete them by hand
-  once nothing dials them.
-- With `create: false`, clients dial Services that something else owns. Install
-  and upgrade look them up and refuse to continue while any `<namePrefix>-<i>`
-  is missing; `upgradeChecks.skipShardServicesCheck=true` turns the check off.
-- Like the headless storage Service, the Services set
-  `publishNotReadyAddresses: true`, so a restarting shard is reachable as soon
-  as it listens.
-- With in-cluster mTLS, storage certificates must also cover
-  `<namePrefix>-<i>.<namespace>`.
-
-`storage.grpcServers.keepaliveParameters` sets gRPC keepalive on the storage
-listener. `maxConnectionAge` makes clients reconnect after that age, which is
-how they follow a repointed Service:
-
-```yaml
-storage:
-  grpcServers:
-    keepaliveParameters:
-      maxConnectionAge: 1800s
-      maxConnectionAgeGrace: 600s
-```
-
-Set `maxConnectionAgeGrace` longer than the longest storage RPC, such as a large
-ByteStream read, or that RPC is cut off when its connection ages out. Changing
-these restarts every storage shard, and one shard down fails builds across the
-cluster, so set them in a planned window, together with any storage image
-upgrade.
 
 ### Storage sizing
 
@@ -1397,6 +1339,88 @@ override discards the learned history on every storage-process restart. See the
 for the Local SSD metadata layout, and
 [What Survives a Restart](../../docs/buildbarn-storage-operations.md#what-survives-a-restart)
 for the volume-lifetime limits.
+
+### Detecting a failed storage node
+
+**Values:** `storage.grpcClient.keepalive`,
+`storage.grpcServers.keepaliveEnforcementPolicy`. Both are off by default.
+
+When a storage process crashes, its connections reset and clients fail fast
+with `Unavailable`. When the node under it dies or stops answering, nothing
+resets the connections: requests to that shard hang until their deadline, and
+Bazel sees slow, then failed, actions. Client keepalive pings each storage
+connection, so a silent node is noticed within `time` plus `timeout` (about 15
+seconds with the values below), and requests to it fail instead of hanging.
+
+The client settings go on every storage client the chart configures: frontend,
+scheduler, browser, Remote Asset, bb-portal and the workers' copy in
+`buildbarn-worker-config`. The storage server accepts a ping at most every
+5 minutes by default, and only on connections with a request in flight; a
+client that pings more often has its connections closed with
+`too_many_pings`. Relax the server policy to match:
+
+```yaml
+storage:
+  grpcServers:
+    keepaliveEnforcementPolicy:
+      minTime: 10s
+      permitWithoutStream: true
+  grpcClient:
+    keepalive:
+      time: 10s
+      timeout: 5s
+      permitWithoutStream: true
+```
+
+Durations are in seconds (`10s`, `2.5s`). gRPC raises a client `time` below
+`10s` to `10s`. `permitWithoutStream` on the client also pings idle
+connections, so a node that died between builds is noticed before the next
+request reaches it.
+
+Roll this out in two upgrades: first `keepaliveEnforcementPolicy`, then, once
+every storage pod runs it, `keepalive`. A client that pings a storage pod still
+on the default policy loses its connection, and gRPC then doubles that
+client's ping interval until it restarts. The chart refuses a release whose
+client `time` is shorter than the server's `minTime` (5 minutes when unset), or
+whose client sets `permitWithoutStream: true` against a server that does not.
+That check needs both sides in one release: with `storage.enabled: false` or a
+`storage-only` release, set the policy in the release that runs storage and
+keep the two in step yourself. Either change rolls the storage pods, because
+their configuration checksum covers both files.
+
+This does not keep builds running while a shard is down. Each blob lives on one
+shard, so uploads, and lookups that touch that shard, fail until it is back;
+keepalive only makes them fail in seconds rather than at the deadline. With
+`vmRules.enabled`, `BuildbarnStorageShardDown` fires when a storage pod stops
+answering metrics scrapes for 2 minutes, and `BuildbarnStorageShardMissing`
+when a storage pod is gone or Pending (fewer storage scrape targets than at
+any point in the last day; it also fires for a day after you reduce
+`storage.replicas`). A StatefulSet does not replace a pod on a lost node until
+the Node object is deleted or the pod is force-deleted.
+
+### Sharding settings for custom storage images
+
+**Values:** `storage.sharding.extraConfig`,
+`storage.sharding.extraConfigComponents`. Empty by default.
+
+Buildbarn builds that add fields to the storage `sharding` configuration need
+those fields in the generated client configuration. `extraConfig` is merged
+into every `sharding` block in `common.libsonnet`, for the components listed in
+`extraConfigComponents` only (`frontend`, `scheduler`, `worker`, `browser`,
+`remoteAsset`, `portal`):
+
+```yaml
+storage:
+  sharding:
+    extraConfig:
+      replicationFactor: 2
+    extraConfigComponents: [frontend, scheduler, worker]
+```
+
+List only components whose images understand the fields. Stock Buildbarn
+images reject configuration fields they do not know and fail to start. Set both
+values or neither; they cannot be combined with
+`configOverrides["common.libsonnet"]`.
 
 ## Image and configuration checks
 
@@ -2071,8 +2095,9 @@ If you keep the rules but scrape with your own configuration, copy the
 `VMPodScrape` resources do. The key-location-map and retention recording rules
 select `kubernetes_service="storage"`. Without that label they produce
 nothing: the dashboard panels built on them are blank, and
-`BuildbarnKeyLocationMapPutsDropped`, `BuildbarnKeyLocationMapGetsExhausted`
-and `BuildbarnCacheRetentionLow` stay silent.
+`BuildbarnKeyLocationMapPutsDropped`, `BuildbarnKeyLocationMapGetsExhausted`,
+`BuildbarnCacheRetentionLow`, `BuildbarnStorageShardDown` and
+`BuildbarnStorageShardMissing` stay silent.
 
 The storage dashboards show chunk storage (`cs`) and chunk mappings (`cms`)
 separately. The CMS has its own retention and index views, which show mapping
@@ -3244,8 +3269,6 @@ cover every in-cluster name the chart dials, or the peer rejects it by name
 rather than by CA:
 
 - `storage-<i>.storage.<namespace>` for `i` in `0..storage.replicas-1`
-- `<namePrefix>-<i>.<namespace>` when `storage.shardServices.enabled`
-  (`storage-shard-<i>` by default)
 - `scheduler`
 
 `refreshInterval` (default `20000s`) is what makes rotation work. Only the

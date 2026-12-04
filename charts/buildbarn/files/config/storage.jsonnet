@@ -398,8 +398,8 @@ local common = import 'common.libsonnet';
     {{ include "buildbarn.mtlsServerTls" . | indent 4 | trim }}
     {{- end }}
     {{ include "buildbarn.authenticationPolicy" (dict "root" $ "config" .Values.storage.grpcServers.authenticationPolicy "path" "storage.grpcServers.authenticationPolicy") | indent 4 | trim }}
-    {{- with .Values.storage.grpcServers.keepaliveParameters }}
-    keepaliveParameters: {{ toJson . }},
+    {{- with (default (dict) .Values.storage.grpcServers).keepaliveEnforcementPolicy }}
+    keepaliveEnforcementPolicy: {{ toJson . }},
     {{- end }}
   }],
 }
