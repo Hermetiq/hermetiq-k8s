@@ -1072,6 +1072,18 @@ frontend:
     # if both are empty). Set to "`true`" (backticks included) to accept any
     # signed JWT, or write your own JMESPath to validate additional claims.
     claimsValidationExpression: ""
+    # Accept requests without a valid token as anonymous. true keeps the
+    # default `any: [jwt, allow]` policy; false makes a valid JWT mandatory.
+    # Anonymous callers carry no authentication metadata, so authorizers that
+    # read it refuse them either way. false requires enabled: true and
+    # browser.backendAuth.oauth2.
+    allowAnonymous: true
+    # Optional override for the JMESPath expression that turns a verified
+    # token into authentication metadata for the authorizers. Empty keeps
+    # `{ "private": { "canWriteToCache": true } }` for every valid token. See
+    # the Microsoft Entra ID example in docs/entra-id.md, which derives read,
+    # write and execute from app roles.
+    metadataExtractionExpression: ""
     # ConfigMap mounted into the frontend pod containing the JWKS file.
     # The frontend reloads the file every 300s; kubelet propagates ConfigMap
     # updates to the mounted volume within ~60s, so key rotation is hands-off.
@@ -1118,6 +1130,11 @@ frontend:
           cpu: 200m
           memory: 128Mi
   actionCache:
+    getAuthorizer:
+      # Supported modes: allow, deny, custom. Used when mode=custom: inserted as
+      # the body of `getAuthorizer: { ... }`.
+      mode: allow
+      custom: ""
     putAuthorizer:
       # Supported modes: allow, deny, requireCanWriteToCache, custom.
       mode: allow
@@ -1151,6 +1168,15 @@ frontend:
       enabled: true
       cacheSize: 1000000
       cacheDuration: 300s
+    # Reads and existence checks. Supported modes: allow, deny, custom. Used
+    # when mode=custom: inserted as the body of `getAuthorizer: { ... }` or
+    # `findMissingAuthorizer: { ... }`.
+    getAuthorizer:
+      mode: allow
+      custom: ""
+    findMissingAuthorizer:
+      mode: allow
+      custom: ""
     putAuthorizer:
       # Supported modes: allow, deny, requireCanWriteToCache, custom.
       mode: allow
@@ -1583,6 +1609,26 @@ scheduler:
 
 browser:
   replicas: 1
+  # OAuth2 client credentials for the browser's CAS reads through the
+  # frontend. Needed once frontend.jwks.allowAnonymous is false: the token's
+  # identity needs read permission (for Microsoft Entra ID, an application
+  # with the Cache.Read role; see docs/entra-id.md). The client secret comes
+  # from existingSecret and never appears in the rendered configuration.
+  backendAuth:
+    oauth2:
+      enabled: false
+      # The frontend's public TLS address, host:port, for example
+      # bb.example.com:443. gRPC sends OAuth2 tokens only over TLS, and the
+      # in-cluster frontend Service is plaintext.
+      address: ""
+      # TLS server name sent as SNI. Empty uses the host part of address;
+      # Buildbarn's client sends no SNI otherwise.
+      serverName: ""
+      tokenEndpointUrl: ""
+      clientId: ""
+      scopes: []
+      existingSecret: ""
+      existingSecretKey: client-secret
   # Set to true/false to override serviceAccount.automountServiceAccountToken.
   automountServiceAccountToken: null
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.

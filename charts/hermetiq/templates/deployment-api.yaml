@@ -231,6 +231,45 @@ spec:
             - name: MCP_AUTHORIZATION_SERVER
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.api.mcpAuthorizationServerMetadataUrl }}
+            # Where well-known authorization-server probes on the MCP host are sent.
+            - name: MCP_AUTHORIZATION_SERVER_METADATA_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.api.mcpScopesSupported }}
+            - name: MCP_SCOPES_SUPPORTED
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with (.Values.api.credentialHelper | default dict).entra }}
+            {{- /* Any field opts in, as on the server, so a partial block fails
+            here instead of silently leaving the helper off. */}}
+            {{- if or .tenantId .clientId .bepScope .buildbarnScope }}
+            # Microsoft Entra ID for the generated Bazel credential helper. The
+            # helper maps this install's BES and cache endpoints to these scopes.
+            - name: CREDENTIAL_HELPER_ENTRA_TENANT_ID
+              value: {{ required "api.credentialHelper.entra.tenantId is required" .tenantId | quote }}
+            - name: CREDENTIAL_HELPER_ENTRA_CLIENT_ID
+              value: {{ required "api.credentialHelper.entra.clientId is required" .clientId | quote }}
+            - name: CREDENTIAL_HELPER_ENTRA_BEP_SCOPE
+              value: {{ required "api.credentialHelper.entra.bepScope is required" .bepScope | quote }}
+            {{- with .buildbarnScope }}
+            - name: CREDENTIAL_HELPER_ENTRA_BUILDBARN_SCOPE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if not (hasKey ($.Values.api.env | default dict) "MCP_SETUP_BES_ENDPOINT") }}
+            - name: MCP_SETUP_BES_ENDPOINT
+              value: {{ printf "grpcs://%s" (include "hermetiq-core.bepGrpcHost" $) | quote }}
+            {{- end }}
+            {{- $cache := include "hermetiq-core.dashboardRemoteCacheUrl" $ }}
+            {{- if and .buildbarnScope (not $cache) (not (hasKey ($.Values.api.env | default dict) "MCP_SETUP_REMOTE_CACHE_ENDPOINT")) }}
+            {{- fail "api.credentialHelper.entra.buildbarnScope needs the Buildbarn frontend address: set dashboard.remoteCacheUrl or hosts.domainBase" }}
+            {{- end }}
+            {{- if and $cache (not (hasKey ($.Values.api.env | default dict) "MCP_SETUP_REMOTE_CACHE_ENDPOINT")) }}
+            - name: MCP_SETUP_REMOTE_CACHE_ENDPOINT
+              value: {{ $cache | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             - name: MCP_PROTO_INTEL_TOOLS_ENABLED
               value: {{ .Values.app.mcpProtoIntelToolsEnabled | quote }}
             - name: MCP_AUTH_DISABLED

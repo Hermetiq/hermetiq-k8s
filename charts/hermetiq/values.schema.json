@@ -867,6 +867,40 @@
         "mcpAuthDisabled": {
           "type": "boolean"
         },
+        "mcpScopesSupported": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "mcpAuthorizationServerMetadataUrl": {
+          "type": "string"
+        },
+        "credentialHelper": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "entra": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tenantId": {
+                  "type": "string"
+                },
+                "clientId": {
+                  "type": "string"
+                },
+                "bepScope": {
+                  "type": "string"
+                },
+                "buildbarnScope": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
         "mcpExposeUserIdentities": {
           "type": "boolean"
         },
@@ -933,8 +967,29 @@
                   "name",
                   "issuer",
                   "audiences",
-                  "credentialUse",
-                  "principalKind"
+                  "credentialUse"
+                ],
+                "oneOf": [
+                  {
+                    "required": [
+                      "principalKind"
+                    ],
+                    "not": {
+                      "required": [
+                        "classification"
+                      ]
+                    }
+                  },
+                  {
+                    "required": [
+                      "classification"
+                    ],
+                    "not": {
+                      "required": [
+                        "principalKind"
+                      ]
+                    }
+                  }
                 ],
                 "properties": {
                   "name": {
@@ -1011,7 +1066,8 @@
                   "credentialUse": {
                     "enum": [
                       "browser",
-                      "build"
+                      "build",
+                      "mcp"
                     ]
                   },
                   "principalKind": {
@@ -1019,6 +1075,17 @@
                       "human",
                       "service"
                     ]
+                  },
+                  "classification": {
+                    "enum": [
+                      "entra"
+                    ]
+                  },
+                  "delegatedScope": {
+                    "type": "string"
+                  },
+                  "applicationRole": {
+                    "type": "string"
                   }
                 }
               }
@@ -1191,8 +1258,29 @@
                   "name",
                   "issuer",
                   "audiences",
-                  "credentialUse",
-                  "principalKind"
+                  "credentialUse"
+                ],
+                "oneOf": [
+                  {
+                    "required": [
+                      "principalKind"
+                    ],
+                    "not": {
+                      "required": [
+                        "classification"
+                      ]
+                    }
+                  },
+                  {
+                    "required": [
+                      "classification"
+                    ],
+                    "not": {
+                      "required": [
+                        "principalKind"
+                      ]
+                    }
+                  }
                 ],
                 "properties": {
                   "name": {
@@ -1269,7 +1357,8 @@
                   "credentialUse": {
                     "enum": [
                       "browser",
-                      "build"
+                      "build",
+                      "mcp"
                     ]
                   },
                   "principalKind": {
@@ -1277,6 +1366,17 @@
                       "human",
                       "service"
                     ]
+                  },
+                  "classification": {
+                    "enum": [
+                      "entra"
+                    ]
+                  },
+                  "delegatedScope": {
+                    "type": "string"
+                  },
+                  "applicationRole": {
+                    "type": "string"
                   }
                 }
               }
@@ -1381,6 +1481,12 @@
         "oauth2Proxy": {
           "type": "object",
           "properties": {
+            "codeChallengeMethod": {
+              "enum": [
+                "",
+                "S256"
+              ]
+            },
             "enabled": {
               "type": "boolean"
             },

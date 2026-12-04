@@ -1,0 +1,116 @@
+# Microsoft Entra ID for Hermetiq: dashboard sign-in, build events, MCP and
+# the generated Bazel credential helper. Layer this on top of your usual
+# Hermetiq values:
+#
+#   helm upgrade hmq ... -f hermetiq-values.yaml -f hermetiq-values-entra.yaml
+#
+# Replace the <...> placeholders. docs/entra-id.md explains the Entra
+# registrations these IDs come from.
+
+oidc:
+  issuerUrl: https://login.microsoftonline.com/<tenant-id>/v2.0
+  # Entra doesn't serve <issuer>/.well-known/jwks.json.
+  jwksUrl: https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys
+
+dashboard:
+  oauth2Proxy:
+    # The oauth2-proxy-client Secret holds the dashboard application's client
+    # ID and secret.
+    codeChallengeMethod: S256
+    # Entra puts group object IDs in the groups claim.
+    oidcGroupsClaim: groups
+    scope: openid email profile offline_access
+    # Admit members of these Entra groups (object IDs, not names). Roles come
+    # from the authorization block below.
+    emailDomains: ["*"]
+    allowedGroups: ["<hermetiq-users-group-object-id>"]
+  # Quickstart hands out the generated Entra credential helper. It holds no
+  # secrets, so developers commit it and sign in once per machine.
+  quickstartConfig:
+    data:
+      step1:
+        title: Download the Credential Helper
+        bullets:
+          - - text: "Save it as "
+            - code: tools/hermetiq-credential-helper
+            - text: " at the root of your Bazel workspace and commit it. It needs python3."
+          - - text: "Make it executable: "
+            - code: chmod +x tools/hermetiq-credential-helper
+          - - text: "Sign in once on each machine: "
+            - code: tools/hermetiq-credential-helper login
+            - text: ". Over SSH, add --device."
+        downloads:
+          helper: true
+
+api:
+  jwt:
+    profiles:
+      # oauth2-proxy forwards the signed-in person's ID token. ID tokens carry
+      # no idtyp, scp or roles, so this profile has no classification.
+      - name: entra-dashboard
+        issuer: https://login.microsoftonline.com/<tenant-id>/v2.0
+        audiences: ["<dashboard-client-id>"]
+        jwksUrl: https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys
+        userIdClaim: oid
+        groupsClaim: groups
+        nameClaim: name
+        credentialUse: browser
+        principalKind: human
+      - name: entra-mcp
+        issuer: https://login.microsoftonline.com/<tenant-id>/v2.0
+        audiences: ["<mcp-api-client-id>"]
+        jwksUrl: https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys
+        userIdClaim: oid
+        groupsClaim: groups
+        nameClaim: name
+        credentialUse: mcp
+        classification: entra
+        delegatedScope: mcp.access
+        applicationRole: Mcp.Access.All
+  # MCP clients sign in through Entra's endpoint that advertises PKCE and
+  # accepts the resource parameter. Tokens still carry the v2.0 issuer above.
+  mcpAuthorizationServer: https://login.microsoftonline.com/<tenant-id>/oauth21/2026-08
+  mcpAuthorizationServerMetadataUrl: https://login.microsoftonline.com/<tenant-id>/oauth21/2026-08/.well-known/openid-configuration
+  # The MCP API's Application ID URI must be the MCP URL itself.
+  mcpScopesSupported: ["https://mcp.<domain>/mcp/mcp.access"]
+  credentialHelper:
+    entra:
+      tenantId: <tenant-id>
+      clientId: <developer-client-id>
+      bepScope: api://<bep-api-client-id>/bep.publish
+      buildbarnScope: api://<buildbarn-api-client-id>/buildbarn.access
+
+publisher:
+  jwks:
+    profiles:
+      # Developers and CI publish with the same profile; idtyp decides whether
+      # the caller is a person (needs bep.publish) or an application (needs
+      # Bep.Publish.All).
+      - name: entra-build
+        issuer: https://login.microsoftonline.com/<tenant-id>/v2.0
+        audiences: ["<bep-api-client-id>"]
+        jwksUrl: https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys
+        userIdClaim: oid
+        groupsClaim: groups
+        credentialUse: build
+        classification: entra
+        delegatedScope: bep.publish
+        applicationRole: Bep.Publish.All
+
+authorization:
+  # Nobody gets access without a group binding or service account grant.
+  defaultAccess: none
+  administratorGroups:
+    - {issuer: "https://login.microsoftonline.com/<tenant-id>/v2.0", group: "<hermetiq-admins-group-object-id>", source: jwt}
+  groupBindings:
+    - projectId: <project-id>
+      issuer: https://login.microsoftonline.com/<tenant-id>/v2.0
+      group: <builders-group-object-id>
+      roles: [builder]
+  # CI applications are named by their service principal's object ID, which is
+  # also the oid and sub of their tokens.
+  serviceAccounts:
+    - issuer: https://login.microsoftonline.com/<tenant-id>/v2.0
+      subject: <ci-service-principal-object-id>
+      projectRoles:
+        <project-id>: [builder]

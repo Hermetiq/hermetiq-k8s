@@ -335,8 +335,11 @@ namespace and should not be duplicated without explicit namespace scoping.
 #### Identity provider
 
 Use your organization's OIDC provider (such as Auth0, Okta, or Microsoft Entra
-ID) when available. For a test or evaluation deployment when a corporate IdP is
-not ready yet, create a free Auth0 developer tenant and follow the
+ID) when available. For Microsoft Entra ID, follow
+[Microsoft Entra ID](docs/entra-id.md): it covers the dashboard, builds, CI,
+Buildbarn and MCP clients, and replaces the two-application setup below. For a
+test or evaluation deployment when a corporate IdP is not ready yet, create a
+free Auth0 developer tenant and follow the
 [Auth0 setup runbook](docs/mcp-auth0-runbook.md).
 
 For authenticated Bazel traffic as well as browser sign-in, prepare two OIDC
