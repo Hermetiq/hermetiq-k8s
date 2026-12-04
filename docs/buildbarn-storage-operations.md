@@ -362,8 +362,12 @@ retries them. Take storage nodes out one at a time:
      `<store>-<statefulset>-<ordinal>`, for example `cas-storage-2`.
    - `hostPath` and `emptyDir` stores start empty on a new node.
 
-   A shard that starts empty costs cache misses on its share of blobs, not
-   failed builds.
+   A shard that starts empty causes cache misses and can fail active builds
+   whose required inputs or outputs were stored there. Before discarding local
+   storage, let active builds finish or configure
+   [cache-eviction retries](bazel-client-settings.md#cache-evictions) on clients
+   and allow for whole-invocation restarts. Bazel 7 defaults these retries off;
+   even with retries enabled, recovery can fail if the retry budget runs out.
 3. Leave room for the replacement node. Storage anti-affinity needs a node
    with no other shard on it, so the shard usually waits for a new node.
    Cordoned and draining nodes still count against a Karpenter NodePool's

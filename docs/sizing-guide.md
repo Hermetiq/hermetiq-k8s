@@ -263,10 +263,12 @@ size and watch it as part of the build path.
   counters of a scheduler that restarted, so set the limit well above your
   measured series per day and alert on
   `vm_daily_series_limit_rows_dropped_total`.
-- **Plan for missing data.** Give each `RbeWorker` an `autoscaling.fallback`
-  that can carry normal load, and a working-hours floor with
-  `autoscaling.cron`, so a pool keeps a useful size while the queue metrics
-  are missing; see
+- **Plan for missing data.** `autoscaling.fallback` covers scaler query
+  failures, not missing or stale queue series. The default queue query uses
+  `or vector(0)`, so missing counters return zero without triggering fallback.
+  For a continuous floor, set a positive `autoscaling.minReplicas` sized for
+  normal load and leave `autoscaling.idleReplicas` unset. `autoscaling.cron`
+  adds a floor only during its scheduled windows. See
   [KEDA Autoscaling](../charts/bb-worker-operator/README.md#keda-autoscaling).
 
 ## Worked examples
