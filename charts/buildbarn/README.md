@@ -857,10 +857,8 @@ storage:
 
 Keep `storage.replicas`, the enabled ISCC/FSAC stores, and in-cluster mTLS settings
 consistent between both releases. Generated clients dial
-`storage-cdc-<ordinal>.storage-cdc.<namespace>:8981`, or the per-shard Services
-when `storage.shardServices.enabled` is set (see
-[Per-shard client addresses](#per-shard-client-addresses-and-connection-age)).
-Certificates must cover those names. An external-storage release rejects a `common.libsonnet` override because
+`storage-cdc-<ordinal>.storage-cdc.<namespace>:8981`. Certificates must cover those
+names. An external-storage release rejects a `common.libsonnet` override because
 it would bypass the generated target; update custom worker configuration separately.
 
 Before anything is applied, the upgrade looks up StatefulSet `storage.name` in the
@@ -877,62 +875,6 @@ upgrade need a coordinated maintenance window. There is no automatic cache copy,
 fallback or zero-downtime guarantee. Rollback to the previous Helm revision
 recreates the old StatefulSet against its retained PVCs; coordinate worker images
 and configuration with that rollback too.
-
-### Per-shard client addresses and connection age
-
-**Values:** `storage.shardServices`, `storage.grpcServers.keepaliveParameters`,
-`upgradeChecks.skipShardServicesCheck`. Both features are off by default.
-
-Clients reach each shard by its Pod DNS name,
-`<storage.name>-<i>.<storage.name>.<namespace>:8981`. With
-`storage.shardServices.enabled: true`, every client dials one ClusterIP Service
-per shard instead, `<namePrefix>-<i>.<namespace>:8981` (`storage-shard-<i>` by
-default). A shard's traffic can then move to a replacement shard by repointing
-its Service, without changing any client. This is groundwork for replacing
-storage without downtime; on its own it changes only the address clients dial.
-
-```yaml
-storage:
-  shardServices:
-    enabled: true
-```
-
-- Turning it on or off rolls every client once (frontend, scheduler, browser,
-  remote asset, bb-portal, and RbeWorkers through `common.libsonnet`); storage
-  does not restart. Worker configuration that hardcodes storage addresses needs
-  the same change by hand.
-- With `create: true` (the default) this release renders the Services, each
-  selecting Pod `<storage.name>-<i>`, including a ring another release runs
-  (`storage.enabled: false`). A storage-only release renders none. The Services
-  carry `helm.sh/resource-policy: keep`, so Helm never deletes them: turning the
-  feature off leaves them in place for connected clients. Delete them by hand
-  once nothing dials them.
-- With `create: false`, clients dial Services that something else owns. Install
-  and upgrade look them up and refuse to continue while any `<namePrefix>-<i>`
-  is missing; `upgradeChecks.skipShardServicesCheck=true` turns the check off.
-- Like the headless storage Service, the Services set
-  `publishNotReadyAddresses: true`, so a restarting shard is reachable as soon
-  as it listens.
-- With in-cluster mTLS, storage certificates must also cover
-  `<namePrefix>-<i>.<namespace>`.
-
-`storage.grpcServers.keepaliveParameters` sets gRPC keepalive on the storage
-listener. `maxConnectionAge` makes clients reconnect after that age, which is
-how they follow a repointed Service:
-
-```yaml
-storage:
-  grpcServers:
-    keepaliveParameters:
-      maxConnectionAge: 1800s
-      maxConnectionAgeGrace: 600s
-```
-
-Set `maxConnectionAgeGrace` longer than the longest storage RPC, such as a large
-ByteStream read, or that RPC is cut off when its connection ages out. Changing
-these restarts every storage shard, and one shard down fails builds across the
-cluster, so set them in a planned window, together with any storage image
-upgrade.
 
 ### Storage sizing
 
@@ -3244,8 +3186,6 @@ cover every in-cluster name the chart dials, or the peer rejects it by name
 rather than by CA:
 
 - `storage-<i>.storage.<namespace>` for `i` in `0..storage.replicas-1`
-- `<namePrefix>-<i>.<namespace>` when `storage.shardServices.enabled`
-  (`storage-shard-<i>` by default)
 - `scheduler`
 
 `refreshInterval` (default `20000s`) is what makes rotation work. Only the

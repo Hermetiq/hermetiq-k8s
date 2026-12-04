@@ -20,8 +20,7 @@
         "skipWorkerChecks": {"type": "boolean"},
         "skipConfigTextCheck": {"type": "boolean"},
         "skipStorageClaimTemplateCheck": {"type": "boolean"},
-        "skipExternalStorageCheck": {"type": "boolean"},
-        "skipShardServicesCheck": {"type": "boolean"}
+        "skipExternalStorageCheck": {"type": "boolean"}
       }
     },
     "config": {
@@ -80,32 +79,7 @@
         "enabled": {"type": "boolean"},
         "name": {"type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$"},
         "replicas": {"type": "integer", "minimum": 1},
-        "podAnnotations": {"type": "object"},
-        "grpcServers": {
-          "type": "object",
-          "properties": {
-            "keepaliveParameters": {
-              "type": ["object", "null"],
-              "additionalProperties": false,
-              "properties": {
-                "maxConnectionIdle": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?s$"},
-                "maxConnectionAge": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?s$"},
-                "maxConnectionAgeGrace": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?s$"},
-                "time": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?s$"},
-                "timeout": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?s$"}
-              }
-            }
-          }
-        },
-        "shardServices": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {"type": "boolean"},
-            "create": {"type": "boolean"},
-            "namePrefix": {"type": "string", "minLength": 1, "maxLength": 56, "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$"}
-          }
-        }
+        "podAnnotations": {"type": "object"}
       }
     },
     "vmPodScrapes": {"type": "object"}

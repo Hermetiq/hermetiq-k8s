@@ -142,24 +142,6 @@ Call with (dict "root" $ "workload" .Values.<workload>).
 
 {{- define "buildbarn.storageName" -}}{{ default "storage" .Values.storage.name }}{{- end -}}
 
-{{/*
-Host every client dials for storage shard .index: the per-shard Service
-<namePrefix>-<i>.<namespace> when storage.shardServices.enabled, otherwise the
-shard Pod's DNS name under the headless storage Service. Values from releases
-older than storage.shardServices have no such key and keep Pod DNS.
-*/}}
-{{- define "buildbarn.storageShardHost" -}}
-{{- $root := .root -}}
-{{- $ns := include "buildbarn.namespace" $root -}}
-{{- $shardServices := default (dict) $root.Values.storage.shardServices -}}
-{{- if $shardServices.enabled -}}
-{{- printf "%s-%d.%s" (default "storage-shard" $shardServices.namePrefix) (int .index) $ns -}}
-{{- else -}}
-{{- $name := include "buildbarn.storageName" $root -}}
-{{- printf "%s-%d.%s.%s" $name (int .index) $name $ns -}}
-{{- end -}}
-{{- end -}}
-
 {{/* True unless storage.enabled is explicitly false. `helm upgrade
      --reuse-values` replaces this chart's defaults with the previous release's
      values, so a release from before storage.enabled existed arrives without
