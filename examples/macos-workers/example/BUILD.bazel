@@ -1,0 +1,97 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+# Matches the runner platform in ../bb_worker.jsonnet.
+platform(
+    name = "darwin_arm64",
+    constraint_values = [
+        "@platforms//cpu:arm64",
+        "@platforms//os:macos",
+    ],
+    exec_properties = {
+        "Arch": "arm64",
+        "OSFamily": "Darwin",
+    },
+)
+
+# Runs on a Mac worker and records what it ran on.
+genrule(
+    name = "host_info",
+    outs = ["host_info.txt"],
+    cmd = "(sw_vers; uname -m; xcrun --show-sdk-version) > $@",
+    exec_compatible_with = [
+        "@platforms//cpu:arm64",
+        "@platforms//os:macos",
+    ],
+)
+
+# Compiled and linked with Xcode on a Mac worker. Build it from a Mac client.
+cc_binary(
+    name = "hello",
+    srcs = ["hello.cc"],
+    target_compatible_with = ["@platforms//os:macos"],
+)
+
+# Proves an action can't reach the worker's secrets, cache, runner or logs,
+# and that nothing it leaves behind survives. Run it twice after every worker
+# change; the second run checks the first run's leftovers were cleaned up. A
+# new ISOLATION_RUN value makes Bazel run it again instead of reusing the
+# last output:
+#   bazel build //:isolation_check --action_env=ISOLATION_RUN=$(uuidgen)
+genrule(
+    name = "isolation_check",
+    srcs = ["hello.cc"],
+    outs = ["isolation_check.txt"],
+    cmd = """
+r=0
+ok() { echo "ok: $$1" >> $@; }
+fail() { echo "FAIL: $$1" >> $@; r=1; }
+echo "user: $$(id -un), groups: $$(id -Gn)" > $@
+# The input must be readable, so the denials below are not about a missing file.
+if [ -r $(execpath hello.cc) ]; then ok "input readable"; else fail "input missing"; fi
+if cat /var/bb/worker/headers.json >/dev/null 2>&1; then fail "credentials readable"; else ok "credentials not readable"; fi
+if cat /var/bb/worker/env >/dev/null 2>&1; then fail "worker env readable"; else ok "worker env not readable"; fi
+if ls /var/bb/cas >/dev/null 2>&1; then fail "worker CAS listable"; else ok "worker CAS not listable"; fi
+if head -c 1 /var/bb/log/worker.log >/dev/null 2>&1; then fail "worker log readable"; else ok "worker log not readable"; fi
+if head -c 1 /var/bb/filepool >/dev/null 2>&1; then fail "file pool readable"; else ok "file pool not readable"; fi
+if sudo -n true >/dev/null 2>&1; then fail "sudo works"; else ok "no sudo"; fi
+if id -Gn | tr ' ' '\\n' | grep -qxE 'admin|wheel|staff'; then fail "in an admin group"; else ok "no admin groups"; fi
+# bb_runner must run as a user actions can't signal, behind a socket they
+# can't replace.
+# -a: bb_runner is this action's ancestor, which pgrep skips by default.
+runner=$$(pgrep -a -x bb_runner | head -n 1)
+if [ -z "$$runner" ]; then fail "bb_runner not found"
+elif kill -0 "$$runner" 2>/dev/null; then fail "bb_runner can be signalled"
+else ok "bb_runner can't be signalled"; fi
+if ls /var/bb/sock >/dev/null 2>&1 || touch /var/bb/sock/probe 2>/dev/null; then fail "runner socket directory reachable"; else ok "runner socket directory not reachable"; fi
+# A hardlink to a root-only file would be uploaded as an output by root
+# bb_worker. The build directory is its own file system, so link(2) fails.
+if ln /etc/master.passwd hardlink_probe 2>/dev/null; then fail "root-only file hardlinked"; rm -f hardlink_probe; else ok "root-only file not hardlinkable"; fi
+if echo "0 0 1 1 * true" | crontab - 2>/dev/null; then fail "cron job accepted"; crontab -r; else ok "no cron jobs"; fi
+home=$$(dscl . -read "/Users/$$(id -un)" NFSHomeDirectory | awk '{print $$2}')
+if touch "$$home/.isolation_probe" 2>/dev/null; then fail "home $$home writable"; rm -f "$$home/.isolation_probe"; else ok "home $$home not writable"; fi
+# The virtual build directory accepts chmod on inputs as a no-op, so try to
+# make the input writable, write to it, and check its contents didn't change.
+before=$$(shasum $(execpath hello.cc))
+chmod u+w $(execpath hello.cc) 2>/dev/null || true
+if (echo x >> $(execpath hello.cc)) 2>/dev/null; then fail "input writable"; else ok "input not writable"; fi
+if [ "$$before" = "$$(shasum $(execpath hello.cc))" ]; then ok "input unchanged"; else fail "input changed"; fi
+# Leave a process and a file behind, and check none survived from the last
+# run. The name is assembled so this script's own command line doesn't match.
+marker=isolation-check-$$(echo leftover)
+if pgrep -U "$$(id -u)" -f "$$marker" >/dev/null; then fail "process from an earlier action still running"; else ok "no leftover processes"; fi
+if [ -e "/private/tmp/$$marker" ]; then fail "file from an earlier action still in /tmp"; else ok "no leftover files"; fi
+# The trailing ":" stops sh replacing itself with sleep, so its name stays.
+(cd / && /bin/sh -c 'sleep 3600; :' "$$marker" </dev/null >/dev/null 2>&1 &)
+touch "/private/tmp/$$marker"
+cat $@
+exit $$r
+""",
+    exec_compatible_with = [
+        "@platforms//cpu:arm64",
+        "@platforms//os:macos",
+    ],
+    tags = [
+        "manual",
+        "no-cache",
+    ],
+)
