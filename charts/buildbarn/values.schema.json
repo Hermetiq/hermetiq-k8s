@@ -112,6 +112,11 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "extraConfigComponents": {
+              "description": "Accept the old empty default for helm upgrade --reuse-values; configure components through extraConfig instead.",
+              "type": "array",
+              "maxItems": 0
+            },
             "extraConfig": {
               "type": "object",
               "additionalProperties": false,

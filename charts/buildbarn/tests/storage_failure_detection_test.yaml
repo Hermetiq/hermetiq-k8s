@@ -295,7 +295,29 @@ tests:
           errorPattern: "extraConfig"
         template: templates/configmaps.yaml
 
-  - it: rejects the component list from the earlier hook shape
+  - it: accepts the old empty component list carried forward by reuse-values
+    release:
+      upgrade: true
+    set:
+      storage.sharding.extraConfig: {}
+      storage.sharding.extraConfigComponents: []
+    asserts:
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "withShardingExtra"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "(^|\\n)local common = import 'common.libsonnet';"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+
+  - it: rejects a nonempty component list from the earlier hook shape
     set:
       storage.sharding.extraConfigComponents: [frontend]
     asserts:
