@@ -1,4 +1,4 @@
-local common = import 'common.libsonnet';
+local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "remoteAsset") }};
 
 {
   contentAddressableStorage: common.blobstore.contentAddressableStorage,

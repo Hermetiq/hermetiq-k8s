@@ -2,6 +2,8 @@
 {{- $are := .Values.config.actionCache.actionResultExpiring }}
 {{- $deadlineTimeout := .Values.config.blobstore.deadlineEnforcing.timeout }}
 {{- $cdc := .Values.config.contentAddressableStorage.cdcParameterCache }}
+{{- $storageKeepalive := (default (dict) .Values.storage.grpcClient).keepalive }}
+{{- $shardingExtra := include "buildbarn.shardingExtraEnabled" . }}
 {{- if include "buildbarn.fullDeployment" . }}
 {{- if .Values.security.grpcMtls.enabled }}
 // Dialling half of the in-cluster mTLS hop to storage, shared by every shard
@@ -19,13 +21,28 @@ local shardedStorage = {
     shards: {
 {{- range $i, $_ := until (int .Values.storage.replicas) }}
       "{{ $i }}": {
-        backend: { grpc: { client: { address: '{{ include "buildbarn.storageName" $ }}-{{ $i }}.{{ include "buildbarn.storageName" $ }}.{{ $namespace }}:8981' }{{ if $.Values.security.grpcMtls.enabled }} + storageClientTls{{ end }} } },
+        backend: { grpc: { client: { address: '{{ include "buildbarn.storageName" $ }}-{{ $i }}.{{ include "buildbarn.storageName" $ }}.{{ $namespace }}:8981'{{ with $storageKeepalive }}, keepalive: {{ toJson . }}{{ end }} }{{ if $.Values.security.grpcMtls.enabled }} + storageClientTls{{ end }} } },
         weight: 1,
       },
 {{- end }}
     },
   },
 };
+
+{{- if $shardingExtra }}
+
+// storage.sharding.extraConfig, merged into every sharding block for the
+// components in storage.sharding.extraConfigComponents. Those components read
+// this file's withShardingExtra instead of the file itself, so a component on
+// a stock image never sees fields it does not know.
+local shardingExtra = {{ toJson (default (dict) .Values.storage.sharding).extraConfig }};
+local addShardingExtra(v) =
+  if std.isObject(v) then
+    if std.objectHas(v, 'sharding') then v + { sharding+: shardingExtra }
+    else { [k]: addShardingExtra(v[k]) for k in std.objectFields(v) }
+  else if std.isArray(v) then [addShardingExtra(x) for x in v]
+  else v;
+{{- end }}
 
 // Only return ActionResult messages for which all output files are still present
 // in the Content Addressable Storage (CAS). Bazel requires this decorator, and it
@@ -176,4 +193,7 @@ local completenessCheckedActionCache = {
       enableActiveSpans: {{ .Values.config.diagnostics.enableActiveSpans }},
     },
   },
+{{- if $shardingExtra }}
+  withShardingExtra:: addShardingExtra(self),
+{{- end }}
 }

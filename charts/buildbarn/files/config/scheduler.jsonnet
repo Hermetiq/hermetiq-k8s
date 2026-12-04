@@ -1,4 +1,4 @@
-local common = import 'common.libsonnet';
+local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "scheduler") }};
 {{- if .Values.scheduler.configurationReloadInterval }}
 local routing = import 'scheduler-routing.libsonnet';
 {{- end }}

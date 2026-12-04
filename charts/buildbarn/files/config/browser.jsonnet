@@ -1,4 +1,4 @@
-local common = import 'common.libsonnet';
+local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "browser") }};
 
 {
   // bb-browser is a pre-CDC binary. Dial the frontend for CAS reads so the
