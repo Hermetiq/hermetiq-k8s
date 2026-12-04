@@ -151,6 +151,9 @@ build --remote_default_exec_properties=OSFamily=Darwin
 build --remote_default_exec_properties=Arch=arm64
 ```
 
+For a larger build, see [Codex on macOS workers](../codex.md#macos-workers),
+which also covers worker memory sizing.
+
 ## Troubleshooting
 
 | Symptom | Cause |

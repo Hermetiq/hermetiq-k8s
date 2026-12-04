@@ -117,7 +117,8 @@ toolchain before they are remote-execution friendly.
 
 `codex.md` documents a tested Hermetiq configuration for
 `github.com/openai/codex`, including BEP upload, remote cache, remote execution,
-and the expected `bazel test //...` validation command.
+and the expected `bazel test //...` validation command. It also covers building
+the Codex CLI on the macOS workers example.
 
 - [codex.md](codex.md)
 
