@@ -92,8 +92,11 @@ once before subsequent restarts preserve its contents.
 
 Persistent stores use a 300-second **minimum** interval between routine data syncs.
 A crash can lose recent unsynchronized writes; five minutes is not a maximum
-loss window because slow or failing syncs can delay persistence further. A clean
-shutdown performs two full block-device syncs plus a state write. If that cannot
+loss window because slow or failing syncs can delay persistence further. A crash
+can also hide a few older entries: a write since the last sync can take a
+key-location map slot that lookups for an older entry pass through, and after
+the crash that slot reads as empty. Both show up as cache misses, not errors.
+A clean shutdown performs two full block-device syncs plus a state write. If that cannot
 finish inside the pod grace period, recovery uses the last persisted state.
 The chart sets `storage.terminationGracePeriodSeconds: 120`; setting it to
 `null` restores Kubernetes' 30-second default. Increase it further when the

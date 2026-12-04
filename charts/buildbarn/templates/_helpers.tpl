@@ -156,25 +156,30 @@ Call with (dict "root" $ "workload" .Values.<workload>).
 {{- end -}}
 {{- define "buildbarn.workerConfigName" -}}buildbarn-worker-config{{- end -}}
 
-{{/* storage.sharding.extraConfig is merged into the client sharding blocks of
-     the components in storage.sharding.extraConfigComponents, for images built
-     with sharding fields stock Buildbarn does not have. It applies only when
-     both are set; templates/validate.yaml refuses one without the other.
+{{/* storage.sharding.extraConfig maps a component (frontend, scheduler,
+     worker, browser, remoteAsset, portal) to extra fields merged into that
+     component's client sharding blocks, for images built with sharding fields
+     stock Buildbarn does not have. A component without an entry, or with an
+     empty one, reads the plain common.libsonnet.
      `helm upgrade --reuse-values` can arrive without storage.sharding. */}}
-{{- define "buildbarn.shardingExtraEnabled" -}}
-{{- $sharding := default (dict) .Values.storage.sharding -}}
-{{- if and (include "buildbarn.fullDeployment" .) (default (dict) (index $sharding "extraConfig")) (default (list) (index $sharding "extraConfigComponents")) -}}true{{- end -}}
-{{- end -}}
 {{- define "buildbarn.shardingExtraFor" -}}
-{{- if include "buildbarn.shardingExtraEnabled" .root -}}
-{{- if has .component (default (list) (index (default (dict) .root.Values.storage.sharding) "extraConfigComponents")) -}}true{{- end -}}
+{{- if include "buildbarn.fullDeployment" .root -}}
+{{- $extra := default (dict) (index (default (dict) .root.Values.storage.sharding) "extraConfig") -}}
+{{- if index $extra .component -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- define "buildbarn.shardingExtraEnabled" -}}
+{{- $root := . -}}
+{{- range $component := list "frontend" "scheduler" "worker" "browser" "remoteAsset" "portal" -}}
+{{- if include "buildbarn.shardingExtraFor" (dict "root" $root "component" $component) -}}true{{- end -}}
 {{- end -}}
 {{- end -}}
 {{/* The Jsonnet expression a component config binds to `common`: the shared
-     common.libsonnet, or its withShardingExtra view for a listed component. */}}
+     common.libsonnet, or its withShardingExtra view for a component with an
+     entry in storage.sharding.extraConfig. */}}
 {{- define "buildbarn.commonImport" -}}
 {{- if include "buildbarn.shardingExtraFor" . -}}
-(import 'common.libsonnet').withShardingExtra
+(import 'common.libsonnet').withShardingExtra('{{ .component }}')
 {{- else -}}
 import 'common.libsonnet'
 {{- end -}}
@@ -192,8 +197,8 @@ import 'common.libsonnet'
 {{- else -}}
 {{- $workerShardingExtra := include "buildbarn.shardingExtraFor" (dict "root" . "component" "worker") -}}
 {{- if $workerShardingExtra -}}
-// storage.sharding.extraConfigComponents lists worker, so workers read the
-// sharding blocks with storage.sharding.extraConfig merged in.
+// storage.sharding.extraConfig has a worker entry, so workers read the
+// sharding blocks with those fields merged in.
 (
 {{ end -}}
 {{ tpl (.Files.Get "files/config/common.libsonnet") . }}
@@ -213,12 +218,15 @@ import 'common.libsonnet'
 }
 {{- end -}}
 {{- if $workerShardingExtra }}
-).withShardingExtra
+).withShardingExtra('worker')
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{/* Hash of the named config files as rendered. `view`, when given, is the
+     context to render them with instead of the release's own. */}}
 {{- define "buildbarn.configChecksum" -}}
 {{- $root := .root -}}
+{{- $view := default $root .view -}}
 {{- $overrides := default dict $root.Values.configOverrides -}}
 {{- $parts := list -}}
 {{- range $name := .files -}}
@@ -226,10 +234,27 @@ import 'common.libsonnet'
   {{- if $override -}}
     {{- $parts = append $parts (printf "%s:%s" $name $override) -}}
   {{- else -}}
-    {{- $parts = append $parts (printf "%s:%s" $name (tpl ($root.Files.Get (printf "files/config/%s" $name)) $root)) -}}
+    {{- $parts = append $parts (printf "%s:%s" $name (tpl ($root.Files.Get (printf "files/config/%s" $name)) $view)) -}}
   {{- end -}}
 {{- end -}}
 {{- join "\n---\n" $parts | sha256sum -}}
+{{- end -}}
+{{/* The storage pods' config checksum. storage.jsonnet reads only
+     maximumMessageSizeBytes and global from common.libsonnet, so the settings
+     that change only the clients' side of it, storage.grpcClient.keepalive and
+     storage.sharding.extraConfig, are rendered out before hashing: turning
+     them on must not restart every storage shard. Rendering the file without
+     them, rather than hashing only what storage reads, keeps the checksum of a
+     release that sets neither unchanged, so upgrading the chart does not
+     restart storage either. */}}
+{{- define "buildbarn.storageConfigChecksum" -}}
+{{- $values := deepCopy .Values -}}
+{{- $storage := default (dict) $values.storage -}}
+{{- $_ := set $storage "grpcClient" (omit (default (dict) $storage.grpcClient) "keepalive") -}}
+{{- $_ = set $storage "sharding" (dict) -}}
+{{- $_ = set $values "storage" $storage -}}
+{{- $view := dict "Values" $values "Files" .Files "Release" .Release "Chart" .Chart "Capabilities" .Capabilities "Template" .Template -}}
+{{- include "buildbarn.configChecksum" (dict "root" . "view" $view "files" (list "common.libsonnet" "storage.jsonnet")) -}}
 {{- end -}}
 {{- define "buildbarn.oauth2ProxyConfigName" -}}
 {{- if .Values.browser.oauth2Proxy.existingConfigMap -}}

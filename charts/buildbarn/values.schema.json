@@ -110,12 +110,24 @@
         },
         "sharding": {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
-            "extraConfig": {"type": "object"},
             "extraConfigComponents": {
+              "description": "Accept the old empty default for helm upgrade --reuse-values; configure components through extraConfig instead.",
               "type": "array",
-              "uniqueItems": true,
-              "items": {"type": "string", "enum": ["frontend", "scheduler", "worker", "browser", "remoteAsset", "portal"]}
+              "maxItems": 0
+            },
+            "extraConfig": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "frontend": {"type": "object"},
+                "scheduler": {"type": "object"},
+                "worker": {"type": "object"},
+                "browser": {"type": "object"},
+                "remoteAsset": {"type": "object"},
+                "portal": {"type": "object"}
+              }
             }
           }
         }
