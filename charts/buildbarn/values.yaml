@@ -434,6 +434,44 @@ storage:
       mode: ""
       denyMessage: ""
       custom: ""
+    # How often clients may send keepalive pings to the storage port (:8981),
+    # rendered as keepaliveEnforcementPolicy. Unset, the server allows one ping
+    # every 5 minutes and none without an active RPC, and closes connections
+    # that ping more often. Set it before storage.grpcClient.keepalive, in an
+    # earlier upgrade, so no client pings a server that still rejects it.
+    # Changing it restarts every storage shard. Durations are in seconds.
+    # Recommended:
+    #   keepaliveEnforcementPolicy:
+    #     minTime: 10s
+    #     permitWithoutStream: true
+    keepaliveEnforcementPolicy: null
+  # Every client's connection to the storage shards: the frontend, scheduler,
+  # browser, remote asset, bb-portal and RbeWorkers.
+  grpcClient:
+    # gRPC keepalive on each shard connection, rendered as the client's
+    # keepalive. A storage node that dies without closing its connections
+    # (a lost machine, a network partition) is otherwise noticed only when each
+    # RPC reaches its deadline. With pings, a dead connection is closed after
+    # time + timeout and the client reconnects. With today's single copy per
+    # blob, requests for that shard still fail until it is back; they fail
+    # fast instead of hanging. Needs a storage.grpcServers
+    # .keepaliveEnforcementPolicy that allows the interval; the chart refuses
+    # a combination the server would reject. grpc-go raises a time below 10s
+    # to 10s. Recommended:
+    #   keepalive:
+    #     time: 10s
+    #     timeout: 5s
+    #     permitWithoutStream: true
+    keepalive: null
+  # Extra fields merged into the client sharding configuration, for testing
+  # Buildbarn images built with sharding features stock Buildbarn does not have
+  # (for example replicationFactor). A component whose image does not know a
+  # field fails to start, so list only the components running such an image:
+  # frontend, scheduler, worker, browser, remoteAsset, portal. Both settings
+  # must be set together. Leave empty with stock images.
+  sharding:
+    extraConfig: {}
+    extraConfigComponents: []
   # Mounts secrets.mtlsClientCert into the storage pod. Use together with
   # tracing.enabled + tracing.tls.clientCertificate.enabled for mTLS tracing.
   mtlsClientCert:
@@ -932,6 +970,13 @@ storage:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  # Example: keep Karpenter from voluntarily disrupting storage pods:
+  #   podAnnotations:
+  #     karpenter.sh/do-not-disrupt: "true"
+  podAnnotations: {}
   podAntiAffinity:
     # Storage shards must run on distinct nodes. With replicas=3, at least
     # three eligible nodes are required while this is enabled.
@@ -1068,6 +1113,10 @@ frontend:
       # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
       nodeSelector: null
       tolerations: null
+      # Pod annotations for the sync CronJob and initial Job only, merged over
+      # top-level commonAnnotations and podAnnotations; this value wins on a
+      # shared key.
+      podAnnotations: {}
       image:
         repository: ghcr.io/buildbarn/sync-jwks-to-configmap
         tag: "20261118T120531Z-06739f2"
@@ -1327,6 +1376,10 @@ frontend:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   # Prefer replicas on different nodes without making scheduling fail when the
   # cluster has fewer eligible nodes than replicas.
   podAntiAffinity:
@@ -1522,6 +1575,10 @@ scheduler:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   podDisruptionBudget:
     enabled: false
     maxUnavailable: 1
@@ -1577,6 +1634,10 @@ browser:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   resources:
     requests:
       cpu: 200m
@@ -1668,6 +1729,10 @@ remoteAsset:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   probes:
     enabled: true
     readiness:
@@ -1810,6 +1875,10 @@ portal:
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
+  # Pod annotations for this workload only, merged over top-level
+  # commonAnnotations and podAnnotations; this value wins on a shared key.
+  # Changing them rolls the workload.
+  podAnnotations: {}
   tmpDirSizeLimit: 1Gi
   podDisruptionBudget:
     enabled: false

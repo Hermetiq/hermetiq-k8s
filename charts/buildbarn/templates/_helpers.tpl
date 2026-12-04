@@ -80,12 +80,23 @@ affinity:
 {{- end -}}
 {{- end -}}
 
+{{/*
+Pod template annotations for one workload: commonAnnotations, then
+podAnnotations, then the workload's own podAnnotations. A later source wins
+on a shared key. Renders nothing when all three are empty.
+Call with (dict "root" $ "workload" .Values.<workload>).
+*/}}
 {{- define "buildbarn.podAnnotations" -}}
-{{- with .Values.commonAnnotations }}
-{{- include "buildbarn.tplvalues.render" (dict "value" . "context" $) }}
+{{- $root := required "root is required" .root -}}
+{{- $workload := required "workload is required" .workload -}}
+{{- $annotations := dict -}}
+{{- range $source := list $root.Values.commonAnnotations $root.Values.podAnnotations $workload.podAnnotations }}
+{{- range $key, $value := $source }}
+{{- $_ := set $annotations $key $value }}
 {{- end }}
-{{- with .Values.podAnnotations }}
-{{- include "buildbarn.tplvalues.render" (dict "value" . "context" $) }}
+{{- end }}
+{{- with $annotations }}
+{{- include "buildbarn.tplvalues.render" (dict "value" . "context" $root) }}
 {{- end }}
 {{- end -}}
 
@@ -145,6 +156,30 @@ affinity:
 {{- end -}}
 {{- define "buildbarn.workerConfigName" -}}buildbarn-worker-config{{- end -}}
 
+{{/* storage.sharding.extraConfig is merged into the client sharding blocks of
+     the components in storage.sharding.extraConfigComponents, for images built
+     with sharding fields stock Buildbarn does not have. It applies only when
+     both are set; templates/validate.yaml refuses one without the other.
+     `helm upgrade --reuse-values` can arrive without storage.sharding. */}}
+{{- define "buildbarn.shardingExtraEnabled" -}}
+{{- $sharding := default (dict) .Values.storage.sharding -}}
+{{- if and (include "buildbarn.fullDeployment" .) (default (dict) (index $sharding "extraConfig")) (default (list) (index $sharding "extraConfigComponents")) -}}true{{- end -}}
+{{- end -}}
+{{- define "buildbarn.shardingExtraFor" -}}
+{{- if include "buildbarn.shardingExtraEnabled" .root -}}
+{{- if has .component (default (list) (index (default (dict) .root.Values.storage.sharding) "extraConfigComponents")) -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+{{/* The Jsonnet expression a component config binds to `common`: the shared
+     common.libsonnet, or its withShardingExtra view for a listed component. */}}
+{{- define "buildbarn.commonImport" -}}
+{{- if include "buildbarn.shardingExtraFor" . -}}
+(import 'common.libsonnet').withShardingExtra
+{{- else -}}
+import 'common.libsonnet'
+{{- end -}}
+{{- end -}}
+
 {{/* Shared source for the standard worker ConfigMap and custom worker wrappers.
      Keep worker-only CAS settings here so custom pools inherit the same defaults.
      A complete common.libsonnet override remains authoritative. */}}
@@ -155,6 +190,12 @@ affinity:
 {{- if $commonOverride -}}
 {{ $commonOverride }}
 {{- else -}}
+{{- $workerShardingExtra := include "buildbarn.shardingExtraFor" (dict "root" . "component" "worker") -}}
+{{- if $workerShardingExtra -}}
+// storage.sharding.extraConfigComponents lists worker, so workers read the
+// sharding blocks with storage.sharding.extraConfig merged in.
+(
+{{ end -}}
 {{ tpl (.Files.Get "files/config/common.libsonnet") . }}
 {{- if gt (int64 $chunkCache.cacheSize) 0 }}
 + {
@@ -170,6 +211,9 @@ affinity:
     },
   },
 }
+{{- end -}}
+{{- if $workerShardingExtra }}
+).withShardingExtra
 {{- end -}}
 {{- end -}}
 {{- end -}}

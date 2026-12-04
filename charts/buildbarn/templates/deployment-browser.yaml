@@ -21,8 +21,8 @@ spec:
         app: browser
         kubernetes_service: browser
       annotations:
-        {{- if or .Values.commonAnnotations .Values.podAnnotations }}
-        {{- include "buildbarn.podAnnotations" $ | nindent 8 }}
+        {{- with include "buildbarn.podAnnotations" (dict "root" $ "workload" .Values.browser) }}
+        {{- . | nindent 8 }}
         {{- end }}
         checksum/config: {{ include "buildbarn.configChecksum" (dict "root" . "files" (list "common.libsonnet" "browser.jsonnet")) }}
         {{- if and .Values.browser.oauth2Proxy.enabled (not .Values.browser.oauth2Proxy.existingConfigMap) }}

@@ -146,8 +146,8 @@ spec:
           labels:
             {{- include "buildbarn.podLabels" (dict "root" . "component" "jwks-sync") | nindent 12 }}
           annotations:
-            {{- if or .Values.commonAnnotations .Values.podAnnotations }}
-            {{- include "buildbarn.podAnnotations" $ | nindent 12 }}
+            {{- with include "buildbarn.podAnnotations" (dict "root" $ "workload" .Values.frontend.jwks.sync) }}
+            {{- . | nindent 12 }}
             {{- end }}
             checksum/config: {{ printf "%s|%s|%s|%s" $url $ns $cmName $cmKey | sha256sum }}
         spec:
@@ -212,8 +212,8 @@ spec:
       labels:
         {{- include "buildbarn.podLabels" (dict "root" . "component" "jwks-sync") | nindent 8 }}
       annotations:
-        {{- if or .Values.commonAnnotations .Values.podAnnotations }}
-        {{- include "buildbarn.podAnnotations" $ | nindent 8 }}
+        {{- with include "buildbarn.podAnnotations" (dict "root" $ "workload" .Values.frontend.jwks.sync) }}
+        {{- . | nindent 8 }}
         {{- end }}
         checksum/config: {{ printf "%s|%s|%s|%s" $url $ns $cmName $cmKey | sha256sum }}
     spec:

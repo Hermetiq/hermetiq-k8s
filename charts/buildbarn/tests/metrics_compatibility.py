@@ -282,6 +282,65 @@ def non_storage_alert_tests():
     }
 
 
+def storage_shard_alert_tests():
+    # Shard 1 stops answering at 5m while its pod still exists (up drops to 0),
+    # shard 2's pod is deleted at 5m (its series ends), and shard 0 stays up.
+    # A frontend pod that stops answering must not fire the storage alerts.
+    namespace = "alerts-shards"
+
+    def up(service, name, values, shard=None):
+        labels = {"namespace": namespace, "instance": name, "kubernetes_service": service}
+        if shard is not None:
+            labels.update(kubernetes_shard=str(shard), kubernetes_replica=name)
+        return {"series": selector("up", labels), "values": values}
+
+    input_series = [
+        up("storage", "storage-0", "1x120", shard=0),
+        up("storage", "storage-1", "1x20 0x100", shard=1),
+        up("storage", "storage-2", "1x20 stale", shard=2),
+        up("frontend", "frontend-0", "1x20 0x100"),
+    ]
+    return {
+        "name": "storage-shard-alerts",
+        "interval": "15s",
+        "input_series": input_series,
+        "alert_rule_test": [
+            {
+                "eval_time": "10m",
+                "alertname": "BuildbarnStorageShardDown",
+                "exp_alerts": [
+                    {
+                        "exp_labels": {
+                            "namespace": namespace, "instance": "storage-1", "kubernetes_service": "storage",
+                            "kubernetes_shard": "1", "kubernetes_replica": "storage-1", "severity": "critical",
+                        },
+                        "exp_annotations": {
+                            "summary": f"Buildbarn storage shard 1 in {namespace} is not answering",
+                            "description": f"Storage pod storage-1 in namespace {namespace} has not answered a metrics scrape for 2 minutes. Its shard of the cache is unreachable, so uploads fail across the cluster until it is back. If its node is gone, the StatefulSet does not replace the pod until the Node object is removed or the pod is force-deleted.",
+                        },
+                    },
+                ],
+            },
+            {
+                "eval_time": "10m",
+                "alertname": "BuildbarnStorageShardMissing",
+                "exp_alerts": [
+                    {
+                        "exp_labels": {"namespace": namespace, "severity": "critical"},
+                        "exp_annotations": {
+                            "summary": f"Buildbarn storage in {namespace} has fewer shards than in the last day",
+                            "description": f"Namespace {namespace} has 2 storage scrape targets, fewer than at some point in the last 24 hours. A storage pod is missing or Pending, and its shard of the cache is unreachable, so uploads fail across the cluster until it is back. Ignore this for a day after deliberately reducing storage.replicas.",
+                        },
+                    },
+                ],
+            },
+            # Before any shard fails, neither alert fires.
+            {"eval_time": "4m", "alertname": "BuildbarnStorageShardDown", "exp_alerts": []},
+            {"eval_time": "4m", "alertname": "BuildbarnStorageShardMissing", "exp_alerts": []},
+        ],
+    }
+
+
 def main():
     check_fixture_rates()
     tests = []
@@ -301,6 +360,7 @@ def main():
         tests.append({"name": scenario["name"], "interval": "15s", "input_series": fixture_series(scenario), "promql_expr_test": query_tests})
     tests.append(alert_tests())
     tests.append(non_storage_alert_tests())
+    tests.append(storage_shard_alert_tests())
     with tempfile.TemporaryDirectory(prefix="buildbarn-metrics-") as directory:
         directory = pathlib.Path(directory)
         (directory / "rules.yaml").write_text(yaml.safe_dump({"groups": RULES["spec"]["groups"]}, sort_keys=False))
