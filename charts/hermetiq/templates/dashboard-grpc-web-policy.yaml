@@ -1,4 +1,4 @@
-{{- if and (eq (include "hermetiq-core.routingProvider" .) "gateway") (dig "envoyGateway" "enabled" true .Values.gateway) .Values.gateway.dashboardGrpcWeb.enabled -}}
+{{- if and (eq (include "hermetiq-core.routingProvider" .) "gateway") (eq (include "hermetiq-core.gatewayPolicies" .) "envoyGateway") .Values.gateway.dashboardGrpcWeb.enabled -}}
 {{- $gatewayName := required "gateway.name is required for the dashboard gRPC-web policy" .Values.gateway.name -}}
 {{- $gatewayNamespace := include "hermetiq-core.gatewayNamespace" . -}}
 {{- $dashboardHost := include "hermetiq-core.dashboardHost" . -}}

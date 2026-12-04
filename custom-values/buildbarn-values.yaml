@@ -185,6 +185,9 @@ gateway:
   # Name of an existing Gateway in the release namespace (or set namespace
   # in the full chart values when the Gateway lives elsewhere).
   name: hermetiq-gateway
+  # Policies for your Gateway implementation: envoyGateway, kgateway, or none
+  # for any other. Use the same value in hermetiq-values.yaml.
+  policies: envoyGateway
   cors:
     # Allow the Hermetiq dashboard to call Buildbarn Browser across origins.
     # Include the scheme; add other UI origins only when they need access.

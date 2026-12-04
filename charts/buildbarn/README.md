@@ -48,8 +48,8 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Hosts](#hosts)
 - [Jsonnet configuration](#jsonnet-configuration): config model, per-file
   overrides
-- [Routing and TLS](#routing-and-tls): providers, Envoy Gateway policies,
-  kgateway, other Gateway API implementations, certificates
+- [Routing and TLS](#routing-and-tls): providers, gateway policies for Envoy
+  Gateway, kgateway and other implementations, certificates
 - [Storage](#storage): StorageClasses, persistent defaults, raw block devices,
   ISCC and FSAC, detecting a failed storage node
 - [Image and configuration checks](#image-and-configuration-checks)
@@ -272,7 +272,7 @@ links to the section that explains the block.
 |---|---|---|---|
 | `hosts` | `domainBase`; `otel` to your collector's in-cluster host name | Routes are rendered for hosts under the example domain, which your DNS and TLS do not cover. | [Hosts](#hosts) |
 | `config` | `maximumMessageSizeBytes` | The starter's 800 MiB limit applies. Size Pod memory for requests that large, or lower it. | [Jsonnet configuration](#jsonnet-configuration) |
-| `routing` | `provider`, to match your routing controller; on kgateway or another Gateway API implementation, also `gateway.envoyGateway.enabled: false` | The starter's `gateway` provider renders Envoy Gateway policy kinds, and the install fails on another controller. | [Routing and TLS](#routing-and-tls), [kgateway](#kgateway) |
+| `routing` | `provider`, to match your routing controller; with the `gateway` provider, also `gateway.policies` for your Gateway API implementation | The starter's `gateway` provider renders Envoy Gateway policy kinds, and the install fails on another controller. | [Routing and TLS](#routing-and-tls), [Gateway policies](#gateway-policies) |
 | `storage` | `resources`, the shard count and store sizes, and each store's `storageClassName` | A claim that names a StorageClass the cluster does not have stays `Pending`, and no shard starts. Claim templates cannot be changed in place afterwards. | [Storage](#storage), [Decide before the first install](#decide-before-the-first-install) |
 | `images` | Nothing, unless you mirror images or pin another grpc-cache-proxy release | The starter's pinned sidecar image applies. | [Image and configuration checks](#image-and-configuration-checks), [Update the sidecar independently of the chart](#update-the-sidecar-independently-of-the-chart) |
 | `frontend` | `jwks.issuer`, `jwks.audience`, and `jwks.sync.url` for your identity provider | The frontend cannot validate your tokens, so uploads, Action Cache writes, and Execute are refused. Reads stay open. | [Frontend authentication and writes](#frontend-authentication-and-writes) |
@@ -661,8 +661,10 @@ routing:
 - Envoy Gateway `SecurityPolicy` for Browser CORS when enabled.
 - Envoy Gateway `ClientTrafficPolicy` tuning downstream buffers, HTTP/2 flow control, and connection lifetime when enabled.
 
-  The three Envoy Gateway kinds are rendered only while
-  `gateway.envoyGateway.enabled` is `true`, the default.
+  The three Envoy Gateway kinds are rendered only while `gateway.policies` is
+  `envoyGateway`, the default. With `kgateway`, kgateway `TrafficPolicy` and
+  `BackendConfigPolicy` resources take their place; see
+  [Gateway policies](#gateway-policies).
 
 `gateway-httproute-only` renders:
 
@@ -707,90 +709,96 @@ GRPCRoute. Use `gateway` for Envoy Gateway, kgateway, and other controllers
 that support GRPCRoute. If your cluster uses older Gateway API CRDs, override
 `gateway.httpRouteApiVersion` or `gateway.grpcRouteApiVersion`.
 
-### Envoy Gateway policies
+### Gateway policies
 
-`routing.provider=gateway` renders Envoy Gateway `gateway.envoyproxy.io`
-resources alongside the standard routes: `BackendTrafficPolicy` for the
-long-lived gRPC stream timeouts and the frontend circuit breaker,
-`SecurityPolicy` for Browser CORS, and the optional `ClientTrafficPolicy`.
-`gateway.envoyGateway.enabled` (default `true`) controls all of them. On any
-other Gateway API implementation those kinds do not exist and the install
-fails on unknown kinds, so turn them off:
+**Values:** `gateway.policies`, `gateway.grpcRoutes.<route>.backendTrafficPolicy`,
+`gateway.cors`, `gateway.clientTrafficPolicy`.
 
-```yaml
-gateway:
-  envoyGateway:
-    enabled: false
-```
+With `routing.provider=gateway`, the chart renders policies next to the
+standard routes for the Gateway API implementation that `gateway.policies`
+names:
 
-The chart then renders only `HTTPRoute` and `GRPCRoute` resources, and you
-give the routes their limits with your implementation's own policies: see
-[kgateway](#kgateway) or
-[Other Gateway API implementations](#other-gateway-api-implementations). On
-Envoy Gateway, the per-policy toggles still turn single policies off:
-`gateway.cors.enabled`,
-`gateway.grpcRoutes.<route>.backendTrafficPolicy.enabled`, and
-`gateway.clientTrafficPolicy.enabled`.
+| `gateway.policies` | Use with | Renders |
+|---|---|---|
+| `envoyGateway` (default) | Envoy Gateway | `BackendTrafficPolicy` timeouts and circuit breakers, the Browser CORS `SecurityPolicy`, and the optional `ClientTrafficPolicy` |
+| `kgateway` | kgateway 2.3 or later | The same timeouts, circuit breakers and CORS as `TrafficPolicy` and `BackendConfigPolicy` resources; see [kgateway](#kgateway) |
+| `none` | Any other Gateway API implementation | No policies; see [Other Gateway API implementations](#other-gateway-api-implementations) |
+
+The policy kinds exist only where their implementation is installed, so a
+mismatch fails the install on unknown kinds. The per-policy toggles turn
+single policies off: `gateway.cors.enabled`,
+`gateway.grpcRoutes.<route>.backendTrafficPolicy.enabled`, and, on Envoy
+Gateway only, `gateway.clientTrafficPolicy.enabled`.
 
 ### kgateway
 
-The chart's routes run on kgateway 2.3 or later; earlier releases cannot
-attach a `TrafficPolicy` to a `GRPCRoute`. Install with
-`gateway.envoyGateway.enabled: false`, then apply
-[`custom-values/kgateway-policies.yaml`](https://github.com/Hermetiq/hermetiq-k8s/blob/main/custom-values/kgateway-policies.yaml).
-The file holds the kgateway policies for this chart and the Hermetiq chart.
-Before applying it, replace `helm.hermetiq.dev` with your `hosts.domainBase`
-and change the namespace if you install into one other than `hermetiq`.
+```yaml
+routing:
+  provider: gateway
+gateway:
+  policies: kgateway
+```
 
-| Route or Service | What Envoy Gateway gets from this chart | What the file applies on kgateway |
+kgateway 2.3 or later is needed; earlier releases cannot attach a
+`TrafficPolicy` to a `GRPCRoute`. The chart turns the values it uses on
+Envoy Gateway into kgateway policies:
+
+| Values | Envoy Gateway | kgateway |
 |---|---|---|
-| `frontend-bb-cloud-grpc` route | `BackendTrafficPolicy` with no request timeout | `TrafficPolicy` with `timeouts.request: 0s` |
-| `frontend-grpc` Service | Circuit breaker on the same `BackendTrafficPolicy` | `BackendConfigPolicy` with `circuitBreakers` |
-| `browser-bb` route | `SecurityPolicy` with CORS for the Hermetiq dashboard | `TrafficPolicy` with the same `cors` lists |
-| `bb-portal-bes-grpc` and `remote-asset-bb-cloud-grpc` routes | `BackendTrafficPolicy` when `portal.enabled` or `remoteAsset.enabled` | Commented out in the file; uncomment the ones you enable |
+| `gateway.grpcRoutes.<route>.backendTrafficPolicy.requestTimeout` | `BackendTrafficPolicy` on the route | `TrafficPolicy` on the route, `timeouts.request` |
+| `gateway.grpcRoutes.<route>.backendTrafficPolicy.circuitBreaker` | The same `BackendTrafficPolicy` | `BackendConfigPolicy` on the route's Service (`frontend-grpc`, `bb-portal` or `remote-asset-grpc`), `circuitBreakers` |
+| `gateway.cors` | `SecurityPolicy` on `browser-bb` | `TrafficPolicy` on `browser-bb`, `cors` |
 
-What each policy is for on kgateway:
+Each kgateway policy takes its name from `backendTrafficPolicy.name` or
+`gateway.cors.browserPolicyName`. `maxParallelRequests` and
+`maxParallelRetries` become kgateway's `maxRequests` and `maxRetries`, and
+`maxRequestsPerConnection` becomes
+`commonHttpProtocolOptions.maxRequestsPerConnection`. `gateway.cors.maxAge`
+becomes whole seconds. `maxStreamDuration` and `connectionIdleTimeout` have no
+kgateway counterpart, so Envoy's defaults apply: no stream limit and a
+one-hour idle timeout.
+
+What each policy is for:
 
 - **Route timeout.** kgateway's Envoy ends a request 15 seconds after the
   client finishes sending, unless a `TrafficPolicy` sets `timeouts.request`.
   Bazel finishes sending an `Execute` request or a `ByteStream` read request
   at once, so without the policy any action or download that takes longer
-  than 15 seconds fails. `0s` removes the limit. The scheduler's execution timeouts bound actions, and
-  Bazel's `--remote_timeout` bounds cache calls.
+  than 15 seconds fails. The frontend's `0s` removes the limit. The
+  scheduler's execution timeouts bound actions, and Bazel's
+  `--remote_timeout` bounds cache calls.
 - **Circuit breaker.** Each Envoy proxy allows 1,024 requests at once to a
-  backend by default, counted across all frontend Pods. A build with more `Execute`
-  streams and transfers open than that gets `UNAVAILABLE` with `overflow`
-  for the rest. The file raises the limits to the values this chart sets on
-  Envoy Gateway: 2,048 connections, 8,192 pending, 8,192 requests and 1,024
-  retries. A `BackendConfigPolicy` targets the Service, not the route.
+  backend by default, counted across all frontend Pods. A build with more
+  `Execute` streams and transfers open than that gets `UNAVAILABLE` with
+  `overflow` for the rest. The frontend default raises the limits to 2,048
+  connections, 8,192 pending, 8,192 requests and 1,024 retries.
 - **CORS.** The Hermetiq dashboard calls Buildbarn Browser from the user's
   browser, so `browser-bb` must answer CORS requests from the dashboard host.
-  The lists match `gateway.cors` in this chart; change both together.
 
 Two things need no policy. kgateway uses HTTP/2 to a backend when the Service
 port declares it, and the chart's gRPC Services set
 `appProtocol: kubernetes.io/h2c`. kgateway adds no gRPC-web filter, so
 Browser and the Hermetiq dashboard need no exception for it.
 
-The file has no equivalent of `gateway.clientTrafficPolicy`. kgateway keeps
-Envoy's default buffers and HTTP/2 windows unless a `ListenerPolicy` sets
-them; consider one only for the clients described in
+`gateway.clientTrafficPolicy` is Envoy Gateway only. kgateway keeps Envoy's
+default buffers and HTTP/2 windows unless a `ListenerPolicy` sets them;
+consider one only for the clients described in
 [Tuning the downstream leg for high-RTT Bazel clients](#tuning-the-downstream-leg-for-high-rtt-bazel-clients).
 
-After applying the file, check that kgateway accepted each policy: the
-`Accepted` and `Attached` conditions under `status.ancestors` should be
-`True`.
+After the install, check that kgateway accepted each policy: the `Accepted`
+and `Attached` conditions under `status.ancestors` should be `True`.
 
 ```bash
 kubectl -n hermetiq get trafficpolicies,backendconfigpolicies
-kubectl -n hermetiq describe trafficpolicy frontend-bb-cloud-grpc-traffic
+kubectl -n hermetiq describe trafficpolicy frontend-bb-cloud-grpc-timeouts
 ```
 
 ### Other Gateway API implementations
 
 On a Gateway API implementation other than Envoy Gateway or kgateway, set
-`gateway.envoyGateway.enabled: false` and give the routes these limits with
-that implementation's own policies:
+`gateway.policies: none`. The chart then renders only `HTTPRoute` and
+`GRPCRoute` resources. Give the routes these limits with that
+implementation's own policies:
 
 - **No route timeout on `frontend-bb-cloud-grpc`.** Envoy-based
   implementations apply a 15-second route timeout to a route that sets none,
@@ -814,7 +822,8 @@ see
 ### Tuning the downstream leg for high-RTT Bazel clients
 
 `gateway.clientTrafficPolicy` renders an Envoy Gateway `ClientTrafficPolicy`
-(`routing.provider=gateway` only) covering the client → Envoy leg. It is
+(`routing.provider=gateway` with `gateway.policies=envoyGateway` only)
+covering the client → Envoy leg. It is
 disabled by default; enable it when Bazel clients are far from the cluster.
 When enabled, it advertises `h2` for gRPC and `http/1.1` for browser traffic
 through `spec.tls.alpnProtocols` on TLS listeners.
@@ -3833,7 +3842,7 @@ failures this README describes, by symptom.
 |---|---|---|
 | `helm template` or the install stops with a validation message | A required value is missing, or two settings conflict. The message names the value. | [Configure your values file](#configure-your-values-file) |
 | Install fails with `no matches for kind "VMPodScrape"` or `"VMRule"` | The VictoriaMetrics operator CRDs are not installed | [Tracing, metrics, and diagnostics](#tracing-metrics-and-diagnostics) |
-| Install fails on unknown kinds such as `BackendTrafficPolicy` or `SecurityPolicy` | `routing.provider: gateway` on a controller that is not Envoy Gateway | Set `gateway.envoyGateway.enabled: false`; see [Envoy Gateway policies](#envoy-gateway-policies) |
+| Install fails on unknown kinds such as `BackendTrafficPolicy`, `SecurityPolicy` or `TrafficPolicy` | `gateway.policies` names an implementation that is not installed | Set `gateway.policies` to match your Gateway; see [Gateway policies](#gateway-policies) |
 | Remote actions or cache downloads that take longer than 15 seconds fail | The Gateway is not Envoy Gateway, and its default route timeout applies to `frontend-bb-cloud-grpc` | [kgateway](#kgateway), [Other Gateway API implementations](#other-gateway-api-implementations) |
 | Under load, calls fail with `UNAVAILABLE` and `overflow` in the message | The Gateway's per-backend circuit breaker for `frontend-grpc` is full | [kgateway](#kgateway); on Envoy Gateway, keep `gateway.grpcRoutes.frontend.backendTrafficPolicy.circuitBreaker` enabled |
 | `storage-0` stays `Pending` and no other shard starts | A claim names a StorageClass the cluster does not have | [StorageClasses](#storageclasses) |

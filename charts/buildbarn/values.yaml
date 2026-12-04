@@ -1989,15 +1989,17 @@ gateway:
   enabled: true
   name: ""
   namespace: ""
-  # Envoy Gateway (gateway.envoyproxy.io) resources rendered next to the
-  # routes with routing.provider=gateway: the BackendTrafficPolicy timeouts
-  # and circuit breakers, the browser CORS SecurityPolicy and the
-  # ClientTrafficPolicy. Set enabled=false on kgateway or any other Gateway
-  # API implementation. The chart then renders only standard Gateway API
-  # routes, whatever the per-route toggles below say, and you apply the
-  # equivalent policies yourself; see "kgateway" in the README.
-  envoyGateway:
-    enabled: true
+  # The Gateway API implementation whose policies the chart renders beside the
+  # standard routes, with routing.provider=gateway:
+  # - envoyGateway: Envoy Gateway (gateway.envoyproxy.io) BackendTrafficPolicy
+  #   timeouts and circuit breakers, the browser CORS SecurityPolicy and the
+  #   ClientTrafficPolicy.
+  # - kgateway: kgateway 2.3 or later (gateway.kgateway.dev). The same
+  #   backendTrafficPolicy and cors values render a TrafficPolicy per route
+  #   (request timeout, CORS) and a BackendConfigPolicy per circuit breaker.
+  # - none: standard routes only. Apply your Gateway's own policies; without
+  #   them, Envoy-based Gateways end every request after 15 seconds.
+  policies: envoyGateway
   httpRouteApiVersion: gateway.networking.k8s.io/v1
   grpcRouteApiVersion: gateway.networking.k8s.io/v1
   # Advanced override for route parentRefs. When empty, parentRefs are built

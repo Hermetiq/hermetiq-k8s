@@ -302,6 +302,14 @@
     "gateway": {
       "type": "object",
       "properties": {
+        "policies": {
+          "type": "string",
+          "enum": [
+            "envoyGateway",
+            "kgateway",
+            "none"
+          ]
+        },
         "dashboardGrpcWeb": {
           "type": "object",
           "additionalProperties": false,

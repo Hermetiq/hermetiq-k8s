@@ -81,14 +81,14 @@ EXTERNAL ENDPOINTS — none (chart-managed routing is disabled).
 {{- else -}}
 EXTERNAL ENDPOINTS — none (no {{ $provider }} routes are enabled).
 {{- end }}
-{{- if and $gatewayRoutes (eq $provider "gateway") (not (dig "envoyGateway" "enabled" true .Values.gateway)) }}
+{{- if and $gatewayRoutes (eq $provider "gateway") (eq (include "buildbarn.gatewayPolicies" .) "none") }}
 
-GATEWAY POLICIES — gateway.envoyGateway.enabled=false, so this release renders
-routes only. Until your Gateway's own policies give frontend gRPC no route
-timeout and a larger circuit breaker, Envoy-based Gateways end remote actions
-and cache downloads that take longer than 15 seconds. For kgateway, apply
-custom-values/kgateway-policies.yaml from the hermetiq-k8s repository; see
-"kgateway" in the chart README.
+GATEWAY POLICIES — gateway.policies=none, so this release renders routes only.
+Until your Gateway's own policies give frontend gRPC no route timeout and a
+larger circuit breaker, Envoy-based Gateways end remote actions and cache
+downloads that take longer than 15 seconds. On kgateway, set
+gateway.policies=kgateway instead; see "Other Gateway API implementations" in
+the chart README.
 {{- end }}
 
 {{- if and .Values.configOverrides (hasKey .Values.configOverrides "common.libsonnet") }}

@@ -100,9 +100,9 @@ The publisher acknowledges an event only after NATS JetStream has stored it.
 When JetStream is slow to store events, for example while a NATS server
 restarts or its disk is busy, that takes longer, so a short
 `--bes_timeout` such as 60 seconds turns a few minutes of backpressure into
-failed builds. Use 300 to 600 seconds. The Hermetiq chart's Envoy Gateway
-policy removes the route timeout from the BES route, and so does the kgateway
-policy file, so the limit is Bazel's; see
+failed builds. Use 300 to 600 seconds. The Hermetiq chart's Envoy Gateway and
+kgateway policies remove the route timeout from the BES route, so the limit
+is Bazel's; see
 [Route timeouts](../charts/hermetiq/README.md#route-timeouts) and
 [Build event backpressure](../charts/hermetiq/README.md#build-event-backpressure).
 
@@ -112,9 +112,8 @@ A Gateway or load balancer between Bazel and Buildbarn adds its own limits:
 route timeouts, stream timeouts and connection limits. Envoy-based Gateways
 apply a 15-second route timeout unless a policy says otherwise. The timer
 starts when the client finishes sending, which for `Execute` and `ByteStream`
-reads is right away, so it ends long actions and large downloads. The Envoy
-Gateway policies both charts render remove those limits. For kgateway, apply
-the [kgateway policy file](../custom-values/kgateway-policies.yaml); see
-[kgateway](../charts/buildbarn/README.md#kgateway). For other
-implementations, see
+reads is right away, so it ends long actions and large downloads. The
+policies both charts render for Envoy Gateway and kgateway remove those
+limits; see [Gateway policies](../charts/buildbarn/README.md#gateway-policies).
+For other implementations, see
 [Other Gateway API implementations](../charts/buildbarn/README.md#other-gateway-api-implementations).

@@ -219,7 +219,7 @@ spec:
           port: 5150
 {{- end }}
 {{- $hcEnabled := .Values.gateway.healthChecks.enabled -}}
-{{- $envoyGatewayPolicies := and (not $httpRouteOnly) (dig "envoyGateway" "enabled" true .Values.gateway) -}}
+{{- $envoyGatewayPolicies := and (not $httpRouteOnly) (eq (include "hermetiq-core.gatewayPolicies" .) "envoyGateway") -}}
 {{- $bepTimeout := include "hermetiq-core.routeTimeout" (dict "root" . "route" "bepGrpc") | trim -}}
 {{- $apiTimeout := include "hermetiq-core.routeTimeout" (dict "root" . "route" "apiGrpc") | trim -}}
 {{- $bbcalTimeout := include "hermetiq-core.routeTimeout" (dict "root" . "route" "bbcalGrpc") | trim -}}
