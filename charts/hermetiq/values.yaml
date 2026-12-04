@@ -268,6 +268,49 @@ postgres:
     host: ""
     port: ""
 
+# Optional BigQuery analytics store. Off by default: without it every page
+# reads PostgreSQL. Provision the store with the OpenTofu module in
+# iac/gcp-analytics, then copy its outputs here. See iac/gcp-analytics/README.md.
+olap:
+  bigquery:
+    # Serve target and test analytics from BigQuery. Turn it on only after the
+    # module's views and refresh jobs exist. The API's identity
+    # (gcpWorkloadIdentity.serviceAccount) needs READER on the analytics
+    # dataset and roles/bigquery.jobUser; the module grants both to its
+    # reader_service_account output.
+    enabled: false
+    # The module's bep_nats_env output: QUERY_OLAP_BQ_PROJECT, _DATASET, _LOCATION.
+    project: ""
+    dataset: ""
+    location: ""
+    # Only when the module output sets them: QUERY_OLAP_BQ_LANDING_DATASET
+    # (defaults to dataset with _analytics replaced by _landing) and
+    # QUERY_OLAP_BQ_LANDING_TABLE_PREFIX (defaults to public_).
+    landingDataset: ""
+    landingTablePrefix: ""
+  cdc:
+    # The module's publication_prefix. When set, the schema Job's
+    # `dbadmin migrate` creates and checks the <prefix>_core and <prefix>_cache
+    # publications and the column grants for role. Replication slots are not
+    # created here; see the module README. Empty leaves CDC untouched.
+    publicationPrefix: ""
+    # PostgreSQL role that Datastream connects as (the module's source_user).
+    role: datastream_user
+    # Create the <prefix>_core and <prefix>_cache logical replication slots in
+    # the schema Job, right after migrate, connecting as role (creating a slot
+    # needs REPLICATION). Existing slots are checked, never dropped. A slot
+    # retains WAL until its stream reads it, so enable this in the same change
+    # that starts the streams. Needs application images with
+    # `dbadmin ensure-cdc-slots`.
+    replicationSlots:
+      enabled: false
+      # false when the module's cache_stream_enabled is false.
+      cacheSlot: true
+      password:
+        # Secret holding role's password.
+        existingSecret: ""
+        existingSecretKey: password
+
 redis:
   host: ""
   password:

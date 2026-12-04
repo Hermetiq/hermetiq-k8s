@@ -1,0 +1,1 @@
+SELECT `id`, `project_id`, `invocation_start_time`, `invocation_actions_data`, `mnemonic`, `executed`, `created`, `first_started_ms`, `last_ended_ms`, `invocation_actions_data` AS `invocation_id` FROM `${project}.${landing_dataset}.${source_schema}_action_data`

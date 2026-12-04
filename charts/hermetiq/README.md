@@ -37,6 +37,7 @@ How this README is organized:
 - [Licensing and trials](#licensing-and-trials)
 - [Hosts](#hosts)
 - [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, optional declared project settings, partitions
+- [BigQuery analytics (optional)](#bigquery-analytics-optional): serve target and test analytics from BigQuery
 - [Routing](#routing): providers, TLS, Envoy Gateway policies, timeouts
 - [Redis-compatible cache](#redis-compatible-cache)
 - [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration)
@@ -1091,6 +1092,60 @@ about `premake` intervals ahead of now, and that reach shrinks for as long as
 maintenance keeps failing.
 [Inspect database partitions](#inspect-database-partitions) has the queries
 and the commands to run maintenance by hand.
+
+## BigQuery analytics (optional)
+
+Off by default: every page reads PostgreSQL. On GCP, the Targets and Test
+Analytics pages can read a BigQuery store instead, which keeps long time
+windows fast on large installs. Datastream copies the CDC tables from
+PostgreSQL into BigQuery, and Hermetiq reads views and prepared tables there.
+
+The store is provisioned outside the chart, by the OpenTofu module in
+[`iac/gcp-analytics/`](../../iac/gcp-analytics/). Its README has the
+prerequisites and the apply order. The chart takes part in two steps:
+
+1. **Database setup.** Set `olap.cdc.publicationPrefix` to the module's
+   `publication_prefix` and upgrade. The schema Job's `dbadmin migrate` then
+   creates the `<prefix>_core` and `<prefix>_cache` publications and the
+   column grants for `olap.cdc.role` (default `datastream_user`). With
+   `olap.cdc.replicationSlots.enabled`, the same Job then creates the two
+   replication slots, connecting as that role with the password from
+   `olap.cdc.replicationSlots.password.existingSecret`. A slot retains WAL
+   until its stream reads it, so enable the slots just before the module's
+   `streams_enabled` apply. The role itself, with `REPLICATION`, is created by
+   your DBA; see the module README.
+2. **Turning it on.** After the module's views and refresh jobs exist, copy
+   its `bep_nats_env` output into `olap.bigquery` and upgrade:
+
+   ```yaml
+   olap:
+     bigquery:
+       enabled: true
+       project: acme-analytics       # QUERY_OLAP_BQ_PROJECT
+       dataset: hermetiq_analytics   # QUERY_OLAP_BQ_DATASET
+       location: europe-west1        # QUERY_OLAP_BQ_LOCATION
+       # Only if the output has them:
+       # landingDataset: ...         # QUERY_OLAP_BQ_LANDING_DATASET
+       # landingTablePrefix: ...     # QUERY_OLAP_BQ_LANDING_TABLE_PREFIX
+     cdc:
+       publicationPrefix: hermetiq_analytics
+       replicationSlots:
+         enabled: true
+         password:
+           existingSecret: postgres-datastream   # datastream_user's password
+   ```
+
+The API reads BigQuery as its Google identity
+(`gcpWorkloadIdentity.serviceAccount`). That account needs
+`roles/bigquery.jobUser` and READER on the analytics dataset. The module grants
+both to its `reader_service_account` output; on an install that already has an
+account, pass it to the module as `existing_service_accounts.reader`.
+
+A setting in `api.env` wins over the same one from `olap.bigquery`, so an
+install configured through `api.env` keeps working. Readers report analytics
+as unavailable until the first refresh publishes, about 15 minutes after the
+views exist. Turning `olap.bigquery.enabled` off goes back to PostgreSQL
+without touching the store.
 
 ## Routing
 

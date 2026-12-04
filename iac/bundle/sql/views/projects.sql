@@ -1,0 +1,1 @@
+SELECT `id`, `name`, `created_at` FROM `${project}.${landing_dataset}.${source_schema}_projects`

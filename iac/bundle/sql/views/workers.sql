@@ -1,0 +1,1 @@
+SELECT `id`, `node_name`, `os`, `arch`, `instance_type`, `region`, `zone`, `capacity_type`, `hourly_cost` FROM `${project}.${landing_dataset}.${source_schema}_workers`

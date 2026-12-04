@@ -148,6 +148,7 @@ Define and manage Buildbarn worker pools as Kubernetes resources.
 | [`custom-values/rbeworkers/`](custom-values/rbeworkers/) | Sample `RbeWorker` pools to apply after Buildbarn |
 | [`examples/`](examples/) | Bazel integrations, runner images, and validation projects |
 | [`tools/siso-bep/`](tools/siso-bep/) | Reports Siso (Chromium) builds to Hermetiq as Build Event Protocol events |
+| [`iac/gcp-analytics/`](iac/gcp-analytics/) | Optional OpenTofu module for the BigQuery analytics store, with its contract in [`iac/bundle/`](iac/bundle/). Generated with each release; don't edit here |
 | [`docs/`](docs/) | Focused architecture and operational runbooks |
 
 The component READMEs are the canonical references for chart-specific values
