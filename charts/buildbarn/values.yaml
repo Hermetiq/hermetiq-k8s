@@ -1989,6 +1989,15 @@ gateway:
   enabled: true
   name: ""
   namespace: ""
+  # Envoy Gateway (gateway.envoyproxy.io) resources rendered next to the
+  # routes with routing.provider=gateway: the BackendTrafficPolicy timeouts
+  # and circuit breakers, the browser CORS SecurityPolicy and the
+  # ClientTrafficPolicy. Set enabled=false on kgateway or any other Gateway
+  # API implementation. The chart then renders only standard Gateway API
+  # routes, whatever the per-route toggles below say, and you apply the
+  # equivalent policies yourself; see "kgateway" in the README.
+  envoyGateway:
+    enabled: true
   httpRouteApiVersion: gateway.networking.k8s.io/v1
   grpcRouteApiVersion: gateway.networking.k8s.io/v1
   # Advanced override for route parentRefs. When empty, parentRefs are built
@@ -2216,6 +2225,29 @@ gateway:
 vmPodScrapes:
   enabled: true
   interval: 30s
+  # Relabel rules applied to each component's scraped series before they are
+  # stored, rendered as podMetricsEndpoints[].metricRelabelConfigs on that
+  # component's VMPodScrape. Use them to drop whole series. Do not drop or
+  # rewrite the pod label: the recording rules take a rate of each pod's
+  # counters before summing, and merging counters from different pods breaks
+  # those rates. See "Worker metric volume" in the README.
+  metricRelabelConfigs:
+    browser: []
+    frontend: []
+    scheduler: []
+    storage: []
+    # Every worker pod exports its own copy of each series, and autoscaling
+    # starts and stops worker pods all day, so worker series make up most of
+    # the metrics store's index. The FUSE file system family is about a fifth
+    # of a worker pod's series, and no shipped dashboard, alert or Hermetiq
+    # query reads it. Set worker: [] to keep it, for example while tuning
+    # FUSE.
+    worker:
+      - action: drop
+        sourceLabels: [__name__]
+        regex: buildbarn_fuse_raw_file_system_.+
+    remoteAsset: []
+    portal: []
 
 vmRules:
   # Renders VictoriaMetrics VMRule resources from files/vmrules/.

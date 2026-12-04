@@ -146,6 +146,12 @@ vmagent:
 vmalert:
   spec:
     extraArgs:
+      # Alerts are evaluated but sent nowhere, and alertmanager is disabled
+      # above. Point vmalert at a notifier before relying on any alert,
+      # including the stack's DiskRunsOutOfSpaceIn3Days and
+      # NodeBecomesReadonlyIn3Days: a full vmstorage disk stops ingestion,
+      # and worker autoscaling reads its queue metrics from this store. See
+      # docs/sizing-guide.md#metrics-store.
       notifier.blackhole: "true"
     resources:
       limits:
@@ -178,6 +184,14 @@ vmcluster:
     vmstorage:
       extraArgs:
         search.maxConcurrentRequests: "16"
+        # Optional cap on the unique series written in any 24 hours. Past
+        # it, vmstorage drops samples of every series it has not already
+        # counted in that window, including the queue counters of a
+        # restarted scheduler, so set it well above the daily series count
+        # (totalSeries from /api/v1/status/tsdb) and alert on
+        # vm_daily_series_limit_rows_dropped_total. See
+        # docs/sizing-guide.md#metrics-store.
+        # storage.maxDailySeries: "5000000"
       resources:
         limits:
           cpu: 5000m
@@ -190,6 +204,8 @@ vmcluster:
           spec:
             resources:
               requests:
+                # Size from new series per day; worker pods dominate it. See
+                # docs/sizing-guide.md#metrics-store.
                 storage: 30Gi
 vmsingle:
   enabled: false

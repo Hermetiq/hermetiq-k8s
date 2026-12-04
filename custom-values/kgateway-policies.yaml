@@ -1,0 +1,365 @@
+# kgateway policies for the Hermetiq and Buildbarn charts.
+#
+# On Envoy Gateway, both charts render their own policies. On kgateway, install
+# both charts with this value so they render standard Gateway API routes only:
+#
+#   gateway:
+#     envoyGateway:
+#       enabled: false
+#
+# Then apply this file to give the routes the same limits:
+#
+#   kubectl apply -f custom-values/kgateway-policies.yaml
+#
+# Without these policies, kgateway's Envoy ends every route at 15 seconds. That
+# cuts build event uploads at the end of a build, long Execute calls, large
+# cache downloads and slow dashboard queries.
+#
+# Before you apply it:
+# - It needs kgateway 2.3 or later, which accepts a TrafficPolicy on a GRPCRoute.
+# - Replace helm.hermetiq.dev with your hosts.domainBase.
+# - Both charts install into the hermetiq namespace, as in their install
+#   guides. The names are the charts' default route and Service names.
+# - With assistant.enabled=true in the Hermetiq chart, raise the request timeout
+#   on api-cloud-grpc and dashboard to at least assistant.streamTimeoutSeconds
+#   (660 by default).
+# - With routes the starter leaves off (Hermetiq gateway.routes.bbcalGrpcEnabled,
+#   Buildbarn portal.enabled or remoteAsset.enabled), uncomment their policies
+#   at the end of this file.
+#
+# Each route has one TrafficPolicy that carries both its timeout and its CORS
+# rules. The CORS lists match the charts' gateway.cors defaults; if you changed
+# gateway.cors in the chart values, change them here too.
+
+# --- Hermetiq ------------------------------------------------------------------
+
+# Build events from Bazel. The stream lasts the whole build, and at the end
+# Bazel waits for the publisher to acknowledge the last events. No route
+# timeout; Bazel's --bes_timeout bounds the wait.
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: TrafficPolicy
+metadata:
+  name: bep-cloud-grpc-traffic
+  namespace: hermetiq
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: GRPCRoute
+      name: bep-cloud-grpc
+  timeouts:
+    request: 0s
+  cors:
+    allowOrigins:
+      - https://dashboard.helm.hermetiq.dev
+    allowMethods: [GET, POST, OPTIONS, HEAD]
+    allowHeaders:
+      - authorization
+      - cache-control
+      - x-hermetiq-jwt
+      - x-grpc-web
+      - User-Agent
+      - x-accept-content-transfer-encoding
+      - x-accept-response-streaming
+      - x-user-agent
+      - grpc-timeout
+      - Grpc-Message
+      - Grpc-Status
+      - content-type
+      - format
+      - headers
+      - method
+      - x-hermetiq-bytestream-file
+      - x-hermetiq-bytestream-type
+    exposeHeaders:
+      - Content-Length
+      - Content-Range
+      - Content-Type
+      - Access-Control-Allow-Headers
+      - grpc-status
+      - grpc-message
+    allowCredentials: true
+    maxAge: 600
+---
+# Analytics queries over gRPC from the dashboard, MCP and the CLI.
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: TrafficPolicy
+metadata:
+  name: api-cloud-grpc-traffic
+  namespace: hermetiq
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: GRPCRoute
+      name: api-cloud-grpc
+  timeouts:
+    request: 300s
+  cors:
+    allowOrigins:
+      - https://dashboard.helm.hermetiq.dev
+    allowMethods: [GET, POST, OPTIONS, HEAD]
+    allowHeaders:
+      - authorization
+      - cache-control
+      - x-hermetiq-jwt
+      - x-grpc-web
+      - User-Agent
+      - x-accept-content-transfer-encoding
+      - x-accept-response-streaming
+      - x-user-agent
+      - grpc-timeout
+      - Grpc-Message
+      - Grpc-Status
+      - content-type
+      - format
+      - headers
+      - method
+      - x-hermetiq-bytestream-file
+      - x-hermetiq-bytestream-type
+    exposeHeaders:
+      - Content-Length
+      - Content-Range
+      - Content-Type
+      - Access-Control-Allow-Headers
+      - grpc-status
+      - grpc-message
+    allowCredentials: true
+    maxAge: 600
+---
+# REST and gRPC-web calls on the external API host.
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: TrafficPolicy
+metadata:
+  name: api-web-traffic
+  namespace: hermetiq
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: api-web
+  timeouts:
+    request: 300s
+  cors:
+    allowOrigins:
+      - https://dashboard.helm.hermetiq.dev
+    allowMethods: [GET, POST, OPTIONS, HEAD]
+    allowHeaders:
+      - authorization
+      - cache-control
+      - x-hermetiq-jwt
+      - x-grpc-web
+      - User-Agent
+      - x-accept-content-transfer-encoding
+      - x-accept-response-streaming
+      - x-user-agent
+      - grpc-timeout
+      - Grpc-Message
+      - Grpc-Status
+      - content-type
+      - format
+      - headers
+      - method
+      - x-hermetiq-bytestream-file
+      - x-hermetiq-bytestream-type
+    exposeHeaders:
+      - Content-Length
+      - Content-Range
+      - Content-Type
+      - Access-Control-Allow-Headers
+      - grpc-status
+      - grpc-message
+    allowCredentials: true
+    maxAge: 600
+---
+# The dashboard's own API calls. Same origin, so no CORS.
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: TrafficPolicy
+metadata:
+  name: dashboard-traffic
+  namespace: hermetiq
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: dashboard
+  timeouts:
+    request: 300s
+---
+# MCP clients. A tool call can run a long analytics query. Any HTTPS origin may
+# call it, without cookies.
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: TrafficPolicy
+metadata:
+  name: mcp-traffic
+  namespace: hermetiq
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: mcp
+  timeouts:
+    request: 300s
+  cors:
+    allowOrigins:
+      - https://*
+    allowMethods: [GET, POST, OPTIONS, HEAD]
+    allowHeaders:
+      - mcp-protocol-version
+      - authorization
+      - cache-control
+      - x-hermetiq-jwt
+      - x-grpc-web
+      - User-Agent
+      - x-accept-content-transfer-encoding
+      - x-accept-response-streaming
+      - x-user-agent
+      - grpc-timeout
+      - Grpc-Message
+      - Grpc-Status
+      - content-type
+      - format
+      - headers
+      - method
+      - x-hermetiq-bytestream-file
+      - x-hermetiq-bytestream-type
+    exposeHeaders:
+      - Content-Length
+      - Content-Range
+      - Content-Type
+      - Access-Control-Allow-Headers
+      - grpc-status
+      - grpc-message
+      - mcp-protocol-version
+    allowCredentials: false
+    maxAge: 600
+---
+# --- Buildbarn -----------------------------------------------------------------
+
+# Cache and remote execution calls from Bazel. Execute waits for the whole
+# action, and a ByteStream read lasts the whole download. No route timeout;
+# the scheduler's execution timeouts and Bazel's --remote_timeout bound them.
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: TrafficPolicy
+metadata:
+  name: frontend-bb-cloud-grpc-traffic
+  namespace: hermetiq
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: GRPCRoute
+      name: frontend-bb-cloud-grpc
+  timeouts:
+    request: 0s
+---
+# Envoy's default circuit breakers allow 1,024 requests at once to a backend.
+# A large build has more open calls than that, and Envoy answers the rest with
+# 503 overflow, which Bazel reports as UNAVAILABLE. These are the limits the
+# Buildbarn chart sets on Envoy Gateway.
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: BackendConfigPolicy
+metadata:
+  name: frontend-grpc-circuit-breakers
+  namespace: hermetiq
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: frontend-grpc
+  circuitBreakers:
+    maxConnections: 2048
+    maxPendingRequests: 8192
+    maxRequests: 8192
+    maxRetries: 1024
+---
+# Buildbarn Browser, which the Hermetiq dashboard calls from the browser.
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: TrafficPolicy
+metadata:
+  name: browser-bb-traffic
+  namespace: hermetiq
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: browser-bb
+  cors:
+    allowOrigins:
+      - https://dashboard.helm.hermetiq.dev
+    allowMethods: [GET, POST, OPTIONS, HEAD]
+    allowHeaders:
+      - authorization
+      - cache-control
+      - x-hermetiq-jwt
+      - x-grpc-web
+      - User-Agent
+      - x-accept-content-transfer-encoding
+      - x-accept-response-streaming
+      - x-user-agent
+      - grpc-timeout
+      - Grpc-Message
+      - Grpc-Status
+      - content-type
+      - format
+      - headers
+      - method
+      - x-hermetiq-bytestream-file
+      - x-hermetiq-bytestream-type
+    exposeHeaders:
+      - Content-Length
+      - Content-Range
+      - Content-Type
+      - Access-Control-Allow-Headers
+      - grpc-status
+      - grpc-message
+    allowCredentials: true
+    maxAge: 600
+
+# --- Optional routes -----------------------------------------------------------
+#
+# Hermetiq gateway.routes.bbcalGrpcEnabled=true: the cache endpoint carries the
+# same traffic as the Buildbarn frontend.
+#
+# ---
+# apiVersion: gateway.kgateway.dev/v1alpha1
+# kind: TrafficPolicy
+# metadata:
+#   name: bbcal-grpc-traffic
+#   namespace: hermetiq
+# spec:
+#   targetRefs:
+#     - group: gateway.networking.k8s.io
+#       kind: GRPCRoute
+#       name: bbcal-grpc
+#   timeouts:
+#     request: 0s
+#
+# Buildbarn portal.enabled=true: build events to bb-portal.
+#
+# ---
+# apiVersion: gateway.kgateway.dev/v1alpha1
+# kind: TrafficPolicy
+# metadata:
+#   name: bb-portal-bes-grpc-traffic
+#   namespace: hermetiq
+# spec:
+#   targetRefs:
+#     - group: gateway.networking.k8s.io
+#       kind: GRPCRoute
+#       name: bb-portal-bes-grpc
+#   timeouts:
+#     request: 0s
+#
+# Buildbarn remoteAsset.enabled=true: Remote Asset API fetches.
+#
+# ---
+# apiVersion: gateway.kgateway.dev/v1alpha1
+# kind: TrafficPolicy
+# metadata:
+#   name: remote-asset-bb-cloud-grpc-traffic
+#   namespace: hermetiq
+# spec:
+#   targetRefs:
+#     - group: gateway.networking.k8s.io
+#       kind: GRPCRoute
+#       name: remote-asset-bb-cloud-grpc
+#   timeouts:
+#     request: 300s

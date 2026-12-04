@@ -150,6 +150,9 @@ spec:
           expr: sum(irate(grpc_server_msg_received_total[1m])) by (grpc_method, grpc_service, namespace, kubernetes_service)
         - record: grpc_method_grpc_service_kubernetes_service_le:grpc_server_handling_seconds_bucket:irate1m
           expr: sum(irate(grpc_server_handling_seconds_bucket[1m])) by (grpc_method, grpc_service, namespace, kubernetes_service, le)
+        # The four FUSE rules below record nothing by default: the worker
+        # VMPodScrape drops buildbarn_fuse_raw_file_system_* unless
+        # vmPodScrapes.metricRelabelConfigs.worker is changed to keep it.
         - record: status_code:buildbarn_fuse_raw_file_system_callbacks_and_operations:irate1m
           expr: |
             sum(

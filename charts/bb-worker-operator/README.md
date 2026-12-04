@@ -386,13 +386,39 @@ to pick it up.
 
 ### Draining actions on termination
 
-Kubernetes sends SIGTERM to `bb_worker` and `bb_runner` at the same time. The
-generated runner config sets `stopGracefully: true`, so `bb_runner` lets the
-in-flight action finish instead of aborting it. A custom
+When a worker Pod is deleted, by a scale-down, a rollout or a node drain,
+Kubernetes sends SIGTERM to `bb_worker` and `bb_runner` at the same time.
+`bb_worker` then stops asking the scheduler for work, keeps reporting on the
+actions it is running, and exits once they finish; an idle worker exits within
+seconds. The generated runner config sets `stopGracefully: true`, so
+`bb_runner` lets the in-flight action finish instead of aborting it. A custom
 `worker-common.libsonnet` supplied through `commonItems` should set it in its
-`runnerConfig` too. Kubernetes still kills both containers when
-`spec.pod.terminationGracePeriodSeconds` (60 seconds by default) runs out, so
-raise it for pools whose actions run longer.
+`runnerConfig` too. The FUSE cleanup sidecar waits until both containers have
+stopped.
+
+`spec.pod.terminationGracePeriodSeconds`, 60 seconds by default, is what ends
+a running action: when it runs out, Kubernetes kills both containers. About a
+minute later the scheduler completes the action with `UNAVAILABLE: Worker ...
+disappeared while task was executing`, and Bazel retries it. To let actions
+finish:
+
+- Set `terminationGracePeriodSeconds` above the longest action you want to
+  protect. When Bazel sends no timeout, the scheduler's
+  `defaultExecutionTimeout` applies, 1800 seconds in the Buildbarn chart; for
+  tests Bazel sends the test's timeout, up to 3600 seconds for `eternal`. A
+  long grace period keeps only Pods that are still running something. The
+  [sample pools](../../custom-values/rbeworkers/README.md) use 1860 seconds.
+- On Karpenter nodes, make the worker NodePools' `terminationGracePeriod` at
+  least as long, or node drains cut the grace period short.
+- To keep Karpenter consolidation off busy workers altogether, add
+  `karpenter.sh/do-not-disrupt: "true"` to `spec.pod.annotations`. KEDA still
+  scales the pool down.
+- A preStop hook isn't needed. A hook that sleeps only delays the SIGTERM that
+  starts the drain, and `bb_worker` tells the scheduler itself that it is
+  leaving.
+
+One exception: a terminating worker that cannot reach the scheduler for about
+a minute exits even with an action running.
 
 ### Docker-capable workers
 

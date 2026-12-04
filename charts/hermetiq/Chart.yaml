@@ -15,6 +15,8 @@ annotations:
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
     - kind: added
+      description: "gateway.envoyGateway.enabled, default true: set it to false on kgateway or another Gateway API implementation, and the chart renders only the standard routes, with no Envoy Gateway kinds even when assistant.enabled is true. custom-values/kgateway-policies.yaml gives the routes the same timeouts and CORS on kgateway"
+    - kind: added
       description: "Microsoft Entra ID option: JWT profiles accept credentialUse mcp and classification entra (delegatedScope, applicationRole), plus api.mcpScopesSupported, api.mcpAuthorizationServerMetadataUrl, api.credentialHelper.entra and dashboard.oauth2Proxy.codeChallengeMethod. The new profile fields need application images with Entra support; see docs/entra-id.md"
     - kind: changed
       description: "Update Hermetiq application images to v1.0.3"

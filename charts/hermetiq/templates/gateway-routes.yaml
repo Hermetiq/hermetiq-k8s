@@ -219,6 +219,7 @@ spec:
           port: 5150
 {{- end }}
 {{- $hcEnabled := .Values.gateway.healthChecks.enabled -}}
+{{- $envoyGatewayPolicies := and (not $httpRouteOnly) (dig "envoyGateway" "enabled" true .Values.gateway) -}}
 {{- $bepTimeout := include "hermetiq-core.routeTimeout" (dict "root" . "route" "bepGrpc") | trim -}}
 {{- $apiTimeout := include "hermetiq-core.routeTimeout" (dict "root" . "route" "apiGrpc") | trim -}}
 {{- $bbcalTimeout := include "hermetiq-core.routeTimeout" (dict "root" . "route" "bbcalGrpc") | trim -}}
@@ -231,7 +232,7 @@ spec:
      same level — it applies the oldest by creation timestamp and marks the rest
      Overridden. The `-health-check` suffix predates the timeouts and is kept so
      upgrades update these policies in place instead of recreating them. */}}
-{{- if and (not $httpRouteOnly) (or $hcEnabled $bepTimeout) }}
+{{- if and $envoyGatewayPolicies (or $hcEnabled $bepTimeout) }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -255,7 +256,7 @@ spec:
   {{- . | nindent 2 }}
   {{- end }}
 {{- end }}
-{{- if and (not $httpRouteOnly) (or $hcEnabled $apiTimeout) }}
+{{- if and $envoyGatewayPolicies (or $hcEnabled $apiTimeout) }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -279,7 +280,7 @@ spec:
   {{- . | nindent 2 }}
   {{- end }}
 {{- end }}
-{{- if and (not $httpRouteOnly) .Values.gateway.routes.bbcalGrpcEnabled (or $hcEnabled $bbcalTimeout) }}
+{{- if and $envoyGatewayPolicies .Values.gateway.routes.bbcalGrpcEnabled (or $hcEnabled $bbcalTimeout) }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -303,7 +304,7 @@ spec:
   {{- . | nindent 2 }}
   {{- end }}
 {{- end }}
-{{- if and (not $httpRouteOnly) (or $hcEnabled $apiWebTimeout) }}
+{{- if and $envoyGatewayPolicies (or $hcEnabled $apiWebTimeout) }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -329,7 +330,7 @@ spec:
         method: GET
   {{- end }}
 {{- end }}
-{{- if and (not $httpRouteOnly) $dashboardTimeout }}
+{{- if and $envoyGatewayPolicies $dashboardTimeout }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -345,7 +346,7 @@ spec:
       name: {{ .Values.gateway.routes.dashboardName }}
   {{- $dashboardTimeout | nindent 2 }}
 {{- end }}
-{{- if and (not $httpRouteOnly) (not .Values.api.mcpAuthDisabled) (or $hcEnabled $mcpTimeout) }}
+{{- if and $envoyGatewayPolicies (not .Values.api.mcpAuthDisabled) (or $hcEnabled $mcpTimeout) }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -371,7 +372,7 @@ spec:
         method: GET
   {{- end }}
 {{- end }}
-{{- if and (not $httpRouteOnly) .Values.gateway.cors.enabled }}
+{{- if and $envoyGatewayPolicies .Values.gateway.cors.enabled }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy

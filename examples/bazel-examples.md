@@ -24,7 +24,7 @@ Replace the following placeholders with your Hermetiq account data.
 ```
 --bes_instance_name=$INSTANCE_NAME \
 --bes_backend=grpcs://bep.<your-domain> \
---bes_timeout=120s \
+--bes_timeout=600s \
 --bes_results_url=https://dashboard.<your-domain>/build/ \
 --bes_upload_mode=wait_for_upload_complete \
 --credential_helper="bep.<your-domain>=$CREDENTIAL_HELPER" \
@@ -40,8 +40,14 @@ Replace the following placeholders with your Hermetiq account data.
 --remote_cache=grpcs://bb.<your-domain> \
 --remote_executor=grpcs://bb.<your-domain> \
 --remote_timeout=600s \
+--remote_retries=12 \
+--remote_retry_max_delay=60s \
 --remote_default_exec_properties=container-image=docker://ghcr.io/catthehacker/ubuntu:act-22.04
 ```
+
+The retry, timeout and build event upload flags are explained in
+[Bazel client settings](../docs/bazel-client-settings.md). On Bazel 8 and
+earlier, also add `--grpc_keepalive_time=60s`.
 
 To use the operator-managed size-class workers instead of the exact Ubuntu
 image pool, replace the final platform property with:

@@ -1,0 +1,66 @@
+suite: gateway.envoyGateway.enabled switch
+values:
+  - ../ci-values/ci.yaml
+set:
+  routing.provider: gateway
+  gateway.name: test-gateway
+  gateway.routes.bbcalGrpcEnabled: true
+  gateway.clientTrafficPolicy.enabled: true
+  gateway.dashboardGrpcWeb.enabled: true
+tests:
+  # kgateway and other implementations have no gateway.envoyproxy.io kinds, so
+  # one Envoy Gateway resource fails the whole install.
+  - it: renders only standard routes when off, even with the assistant on
+    template: templates/gateway-routes.yaml
+    set:
+      gateway.envoyGateway.enabled: false
+      assistant.enabled: true
+      assistant.anthropic.apiKey.existingSecret: llm-key
+    asserts:
+      - hasDocuments:
+          count: 7
+      - isAPIVersion:
+          of: gateway.networking.k8s.io/v1
+      - containsDocument:
+          apiVersion: gateway.networking.k8s.io/v1
+          kind: GRPCRoute
+          name: bep-cloud-grpc
+          any: true
+
+  - it: renders no client traffic policy when off
+    template: templates/clienttrafficpolicy.yaml
+    set:
+      gateway.envoyGateway.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders no dashboard patch policy when off
+    template: templates/dashboard-grpc-web-policy.yaml
+    set:
+      gateway.envoyGateway.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: keeps the Envoy Gateway policies by default
+    template: templates/gateway-routes.yaml
+    asserts:
+      - containsDocument:
+          apiVersion: gateway.envoyproxy.io/v1alpha1
+          kind: BackendTrafficPolicy
+          name: bep-cloud-grpc-health-check
+          any: true
+      - containsDocument:
+          apiVersion: gateway.envoyproxy.io/v1alpha1
+          kind: SecurityPolicy
+          name: gateway-cors-policy
+          any: true
+
+  - it: keeps the client traffic and dashboard patch policies by default
+    templates:
+      - templates/clienttrafficpolicy.yaml
+      - templates/dashboard-grpc-web-policy.yaml
+    asserts:
+      - hasDocuments:
+          count: 1

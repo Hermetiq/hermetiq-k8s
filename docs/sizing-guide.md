@@ -185,6 +185,12 @@ render instead of losing blobs.
   reach the shards, so give workers fast local disk; see
   [Worker Local Cache and Volume Sizing](buildbarn-storage-model.md#worker-local-cache-and-volume-sizing)
   and [KEDA Autoscaling](../charts/bb-worker-operator/README.md#keda-autoscaling).
+  Set slots per worker from the CPU your actions use, not from the node's
+  core count; see
+  [CPU per action](../custom-values/rbeworkers/README.md#cpu-per-action). Give
+  each pool a termination grace period longer than its longest action, so
+  that scale-down lets running actions finish; see
+  [Draining on scale-down](../custom-values/rbeworkers/README.md#draining-on-scale-down).
 - **Scheduler.** It runs as one replica, so give it room to grow with
   concurrency: about 2–4 CPU and 4–8 GiB of memory for several thousand
   concurrent actions.
@@ -220,6 +226,48 @@ render instead of losing blobs.
 - **Action Cache Hit Tracker.** It writes one record per cache hit. At thousands
   of hits a second it becomes the largest table, so size PostgreSQL for it before
   turning it on.
+
+## Metrics store
+
+Worker autoscaling reads the scheduler's queue counters from the metrics
+store. If the store stops accepting data, autoscaling loses its signal, so
+size and watch it as part of the build path.
+
+- **Series come from worker Pods.** Every worker Pod exports its own copy of
+  each Buildbarn series: 4,000 to 6,000 per Pod on our test cluster's pools.
+  Autoscaling starts and stops worker Pods all day, and each new Pod adds a new
+  set. Series per day are roughly worker Pods started per day times series per
+  Pod, plus the rest of the cluster, which changes little.
+- **The index grows with them.** Each new series adds index entries that stay
+  for the whole retention period. On our test cluster the index is three
+  quarters of vmstorage's disk, so size the disk from series per day, not from
+  the sample rate.
+- **Drop what nothing reads.** The Buildbarn chart drops the FUSE family,
+  about 1,000 series per worker Pod, from worker scrapes by default.
+  [Worker metric volume](../charts/buildbarn/README.md#worker-metric-volume)
+  lists further drops and what each one costs.
+- **Measure.** A week after go-live, read series per day from VictoriaMetrics'
+  `/api/v1/status/tsdb` (`totalSeries`, also shown in vmui's Cardinality
+  explorer) and the rate of `vm_new_timeseries_created_total`. Compare
+  vmstorage disk use with `retentionPeriod`, and leave twice the space you
+  measure.
+- **Make a full disk visible.** vmstorage stops accepting data when its free
+  space runs out (`vm_storage_is_read_only`). The VictoriaMetrics stack's
+  `DiskRunsOutOfSpaceIn3Days` and `NodeBecomesReadonlyIn3Days` alerts warn
+  first, but the starter
+  [`victoriametrics-values.yaml`](../custom-values/victoriametrics-values.yaml)
+  disables Alertmanager and sends vmalert's alerts nowhere. Connect a notifier.
+- **Optionally cap series.** vmstorage's `-storage.maxDailySeries`, or
+  vmagent's `-remoteWrite.maxDailySeries`, drops samples of series beyond the
+  limit instead of filling the disk. The dropped series can include the queue
+  counters of a scheduler that restarted, so set the limit well above your
+  measured series per day and alert on
+  `vm_daily_series_limit_rows_dropped_total`.
+- **Plan for missing data.** Give each `RbeWorker` an `autoscaling.fallback`
+  that can carry normal load, and a working-hours floor with
+  `autoscaling.cron`, so a pool keeps a useful size while the queue metrics
+  are missing; see
+  [KEDA Autoscaling](../charts/bb-worker-operator/README.md#keda-autoscaling).
 
 ## Worked examples
 
@@ -271,6 +319,17 @@ Two weeks after go-live, check:
 - **PostgreSQL** connections, IOPS, and how far ahead each table's partitions
   reach; see
   [Inspect database partitions](../charts/hermetiq/README.md#inspect-database-partitions).
+- **Worker CPU** per action against each pool's CPU per slot, and CPU
+  throttling of the runner container; see
+  [CPU per action](../custom-values/rbeworkers/README.md#cpu-per-action).
+- **Frontend read cache** hit rate, if you enabled the cache; see
+  [Verifying it](../charts/buildbarn/README.md#verifying-it).
+- **Metrics series per day** and vmstorage disk use against what you planned;
+  see [Metrics store](#metrics-store).
+- **Bazel exit codes and remote errors.** Exit code 38 means the build event
+  upload outlived `--bes_timeout`; `UNAVAILABLE` failures during a restart
+  mean too few retries. See
+  [Bazel client settings](bazel-client-settings.md).
 
 If retention is short, add shards rather than resizing existing ones; see
 [Changes That Flush the Cache](buildbarn-storage-operations.md#changes-that-flush-the-cache).

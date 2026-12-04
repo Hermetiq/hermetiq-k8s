@@ -49,7 +49,9 @@ spec:
     nodeSelector:
       kubernetes.io/arch: amd64
       kubernetes.io/os: linux
-    terminationGracePeriodSeconds: 60
+    # Lets running actions finish when a Pod is removed; covers the
+    # scheduler's 1800-second default execution timeout.
+    terminationGracePeriodSeconds: 1860
   autoscaling:
     enabled: true
     minReplicas: 1

@@ -54,7 +54,8 @@ Removing the old StatefulSet retains its PVCs; clean them up manually after vali
 {{- $remoteAssetExposed := and .Values.remoteAsset.enabled (or (and $gatewayRoutes .Values.gateway.grpcRoutes.remoteAsset.enabled) (and $ingressRoutes .Values.ingress.remoteAssetGrpc.enabled) (and $contourRoutes .Values.httpProxy.enabled .Values.ingress.remoteAssetGrpc.enabled)) -}}
 {{- $portalExposed := and .Values.portal.enabled (or (and $gatewayRoutes .Values.gateway.httpRoutes.portal.enabled) (and $ingressRoutes .Values.ingress.portal.enabled) (and $contourRoutes .Values.ingress.portal.enabled)) -}}
 {{- $besExposed := and .Values.portal.enabled (or (and $gatewayRoutes .Values.gateway.grpcRoutes.bes.enabled) (and $ingressRoutes .Values.ingress.besGrpc.enabled) (and $contourRoutes .Values.ingress.besGrpc.enabled)) -}}
-{{- $anyEndpoint := or $browserExposed $rbeWebExposed $frontendGrpcExposed $remoteAssetExposed $portalExposed $besExposed -}}
+{{- $anyEndpoint := or $browserExposed $rbeWebExposed $frontendGrpcExposed $remoteAssetExposed $portalExposed $besExposed }}
+
 {{ if $anyEndpoint -}}
 EXTERNAL ENDPOINTS — via {{ $provider }}
 {{- if $browserExposed }}
@@ -79,6 +80,15 @@ EXTERNAL ENDPOINTS — via {{ $provider }}
 EXTERNAL ENDPOINTS — none (chart-managed routing is disabled).
 {{- else -}}
 EXTERNAL ENDPOINTS — none (no {{ $provider }} routes are enabled).
+{{- end }}
+{{- if and $gatewayRoutes (eq $provider "gateway") (not (dig "envoyGateway" "enabled" true .Values.gateway)) }}
+
+GATEWAY POLICIES — gateway.envoyGateway.enabled=false, so this release renders
+routes only. Until your Gateway's own policies give frontend gRPC no route
+timeout and a larger circuit breaker, Envoy-based Gateways end remote actions
+and cache downloads that take longer than 15 seconds. For kgateway, apply
+custom-values/kgateway-policies.yaml from the hermetiq-k8s repository; see
+"kgateway" in the chart README.
 {{- end }}
 
 {{- if and .Values.configOverrides (hasKey .Values.configOverrides "common.libsonnet") }}
