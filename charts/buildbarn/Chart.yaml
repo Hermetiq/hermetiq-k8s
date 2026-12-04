@@ -12,6 +12,16 @@ annotations:
   artifacthub.io/displayName: Buildbarn Helm Chart
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
+    - kind: added
+      description: "storage, frontend, scheduler, browser, remoteAsset, portal and frontend.jwks.sync accept podAnnotations for their own Pods, merged over commonAnnotations and podAnnotations, so storage.podAnnotations can set karpenter.sh/do-not-disrupt on storage shards only"
+    - kind: fixed
+      description: "Setting both commonAnnotations and podAnnotations no longer renders invalid Pod annotations"
+    - kind: added
+      description: "storage.grpcClient.keepalive and storage.grpcServers.keepaliveEnforcementPolicy, both off by default, let storage clients notice a storage node that stops answering within seconds; the chart refuses a client ping interval the storage server would reject"
+    - kind: added
+      description: "BuildbarnStorageShardDown and BuildbarnStorageShardMissing alerts fire when a storage pod stops answering or is missing"
+    - kind: added
+      description: "storage.sharding.extraConfig merges extra fields into the storage sharding configuration of the components listed in storage.sharding.extraConfigComponents, for storage images that support them"
     - kind: fixed
       description: "Frontend rollouts retain active RPCs with graceful gRPC shutdown, ordered proxy/backend draining and configurable shutdown budgets; install this fix while clients are idle because old pods retain their previous shutdown behavior"
     - kind: changed

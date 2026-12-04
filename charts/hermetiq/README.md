@@ -36,7 +36,7 @@ How this README is organized:
 
 - [Licensing and trials](#licensing-and-trials)
 - [Hosts](#hosts)
-- [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, declared project settings, partitions
+- [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, optional declared project settings, partitions
 - [Routing](#routing): providers, TLS, Envoy Gateway policies, timeouts
 - [Redis-compatible cache](#redis-compatible-cache)
 - [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration)
@@ -413,8 +413,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.0.2
-helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.0.2
+helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.0.3
+helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.0.3
 ```
 
 ## Install
@@ -479,7 +479,7 @@ values where they differ from the starter.
 
    ```bash
    helm template hmq oci://ghcr.io/hermetiq/hermetiq \
-     --version 1.0.2 \
+     --version 1.0.3 \
      --namespace hermetiq \
      --values hermetiq-values.yaml > /dev/null
    ```
@@ -491,7 +491,7 @@ Install the pinned OCI release:
 ```bash
 helm upgrade --install --namespace hermetiq hmq \
   oci://ghcr.io/hermetiq/hermetiq \
-  --version 1.0.2 \
+  --version 1.0.3 \
   --values hermetiq-values.yaml
 ```
 
@@ -804,23 +804,30 @@ project creation, clear both `bootstrap.projectName` and
 | `bootstrap.projectNamespace` | release namespace | Namespace Buildbarn runs in. Set it when Buildbarn is installed elsewhere. The bundled Grafana dashboards use it for their initial Buildbarn metrics filter. |
 | `bootstrap.namespaceBrowserUrl`, `bootstrap.namespaceDashboardUrl` | derived from `hosts.domainBase` | Buildbarn Browser and Grafana links stored with the namespace; see [Hosts](#hosts) |
 
-These values only create the project. To keep its settings, such as the cache
-client and the build-log bucket, in git and reapply them on every upgrade, see
-[Declared project settings](#declared-project-settings).
+These values only create the project. Configure its settings in the UI after
+installation. If you prefer to automate that configuration, such as the cache
+client and build-log bucket, see the optional
+[Declared project settings](#declared-project-settings) feature below.
 
 ### Declared project settings
 
-Project Settings can live in a JSON file under version control instead of being
-set by hand in the UI. You keep the file in a ConfigMap, and the bootstrap Job
-applies it on every install and upgrade, after the migrations. Projects and
-managed namespaces in the file become read-only in Project Settings, and the
-page names the file. If the database is rebuilt, the next `helm upgrade`
-restores them.
+**Optional and disabled by default.** This feature is not required for an
+initial install. Most users can leave `bootstrap.projectSettings` at its
+defaults and configure Project Settings manually in the UI after installing;
+no settings JSON file, ConfigMap or credential Secret is needed for this feature.
 
-Requirements:
-- Images that include this feature for the bootstrap Job, the API, publisher
-  and subscribers, and the dashboard. <!-- TODO(release): name the minimum
-  Hermetiq version once the cloud-native change ships. -->
+Opt in when you want to automate Project Settings instead of entering them by
+hand. You keep a JSON file in a ConfigMap, and the bootstrap Job applies it on
+every install and upgrade, after the migrations. Projects and managed
+namespaces in the file become read-only in Project Settings, and the page
+names the file. If the database is rebuilt, the next `helm upgrade` restores
+them.
+
+Requirements only when enabling this option:
+
+- The chart's default application images for the bootstrap Job, the API,
+  publisher and subscribers, and the dashboard. If you pin images, use the same
+  release for all of them.
 - `bootstrap.hook.enabled: true`, the default. Only the pre-upgrade hook applies
   the file before the Pods start; rendering fails otherwise.
 - The ConfigMap, and the Secret if any, exist before the upgrade starts, like
@@ -829,13 +836,36 @@ Requirements:
 
 | Value | Default | Purpose |
 |---|---|---|
-| `projectSettings.configMap.name` | `""` | ConfigMap holding the file. Empty leaves the feature off. |
-| `projectSettings.configMap.key` | `project-settings.json` | Key of the file in the ConfigMap |
-| `projectSettings.configMap.sha256` | `""` | Required with `name`: the file's sha256 (`sha256sum project-settings.json`). The Job refuses any other content, so update the ConfigMap and this value together. |
-| `projectSettings.existingSecret` | `""` | Secret holding the credentials the file references. Mounted only into the bootstrap Job. |
-| `projectSettings.dryRun` | `false` | Log what the file would change and apply nothing: no settings and no locks |
+| `bootstrap.projectSettings.configMap.name` | `""` | ConfigMap holding the file. Empty leaves the feature off. |
+| `bootstrap.projectSettings.configMap.key` | `project-settings.json` | Key of the file in the ConfigMap |
+| `bootstrap.projectSettings.configMap.sha256` | `""` | Required with `name`: the file's sha256 (`sha256sum project-settings.json`). The Job refuses any other content, so update the ConfigMap and this value together. |
+| `bootstrap.projectSettings.existingSecret` | `""` | Secret holding the credentials the file references. Mounted only into the bootstrap Job. |
+| `bootstrap.projectSettings.dryRun` | `false` | Log what the file would change and apply nothing: no settings and no locks |
 
 #### The settings file
+
+If you choose to enable this option for a **new install**, copy and customize
+[`custom-values/project-settings.json`](../../custom-values/project-settings.json).
+It declares project `0` and the `hermetiq` namespace, matching the installation
+guide's namespace and the chart's default project. Replace the `example.com`
+URLs and adjust both namespace references if Buildbarn runs elsewhere; also
+set `bootstrap.projectNamespace` to that namespace. Its namespace CAS client
+uses the Buildbarn chart's default internal frontend Service at
+`frontend-internal.hermetiq.svc.cluster.local:8980`, with plaintext in-cluster
+gRPC and ByteStream support. Adjust the address if the Service name or
+namespace differs. The starter contains no credentials or artifact storage;
+add those settings if your installation needs them. Create the ConfigMap
+from your customized file and use its sha256
+in `bootstrap.projectSettings.configMap.sha256`.
+
+If you choose to enable it for an **existing install**, follow
+[Adopting on an existing install](#adopting-on-an-existing-install) to export
+the saved settings first. Applying the starter would reset omitted fields.
+
+The following example adds a CAS client with TLS and Secret references, plus
+an artifact bucket. It uses a separate `buildbarn` namespace, so it also needs
+`bootstrap.projectNamespace: buildbarn`. Replace the example addresses,
+certificate, bucket and Secret key with your installation's values:
 
 ```json
 {
@@ -877,24 +907,74 @@ Requirements:
   such as a build ID mode in lower case, is rejected with the expected form.
 - **Credentials are never in the file.** A client's `clientKeyPair.privateKey`,
   `oauth2ClientCredentials.clientSecret`, and headers that carry credentials
-  take `{"secretKey": "<key>"}`, a key of `projectSettings.existingSecret`.
+  take `{"secretKey": "<key>"}`, a key of `bootstrap.projectSettings.existingSecret`.
   Store header values and client secrets without a trailing newline, for
   example with `kubectl create secret --from-literal`.
 
-Project fields: `name`, `namespace`, `description`, `browserUrl`,
-`dashboardUrl`, `storeSuccessfulActionsFromBepEnabled` (default `false`),
-`completedActionLogEnabled` (`true`), `cacheEventsEnabled` (`true`),
-`outputFilesEnabled` (`false`), `mcpEnabled` (`true`), `artifactStorage`
-(`provider`, `bucket`, `prefix`, `azureStorageAccount`, `traceProfilesEnabled`,
-`compressedLogsEnabled`, `targetGraphEnabled`, `s3`), `casClient`,
-`bytestreamClient`, `buildIdMode`, `buildUrlBuildIdRegex`, `metadata`,
-`promotedMetadataKeys`, `leaderboardBotExclusions`,
-`cacheDetailIncludePatterns`, `cacheDetailExcludePatterns` and
-`forwardBepEndpoints`. Managed namespace fields: `description`, `metadata`,
-`browserUrl`, `dashboardUrl`, `casClient` and `bytestreamClient`. Client
-fields: `address`, `instanceName`, `insecure`, `serverCertificateAuthorities`,
-`clientKeyPair`, `maxMsgSizeBytes`, `metadata`, `supportsBytestream`,
-`bytestreamUriHostAliases` and `oauth2ClientCredentials`.
+**Project fields** (`projects.<project-id>`):
+
+| Field | Purpose |
+|---|---|
+| `name` | Project name |
+| `namespace` | Managed Buildbarn namespace, also declared under `managedNamespaces` |
+| `description` | Project description |
+| `browserUrl` | Buildbarn Browser URL |
+| `dashboardUrl` | Grafana dashboard URL |
+| `storeSuccessfulActionsFromBepEnabled` | Store successful actions from BEP; default `false` |
+| `completedActionLogEnabled` | Enable completed-action logs; default `true` |
+| `cacheEventsEnabled` | Enable cache events; default `true` |
+| `outputFilesEnabled` | Enable output files; default `false` |
+| `mcpEnabled` | Enable MCP access; default `true` |
+| `artifactStorage` | Artifact storage configuration; see the fields below |
+| `casClient` | CAS client configuration; see Client fields below |
+| `bytestreamClient` | ByteStream client configuration; see Client fields below |
+| `buildIdMode` | Build ID mode |
+| `buildUrlBuildIdRegex` | Regular expression for extracting the build ID from a build URL |
+| `metadata` | Project metadata key-value pairs |
+| `promotedMetadataKeys` | Metadata keys to promote |
+| `leaderboardBotExclusions` | Bot identities to exclude from leaderboards |
+| `cacheDetailIncludePatterns` | Patterns to include in cache detail |
+| `cacheDetailExcludePatterns` | Patterns to exclude from cache detail |
+| `forwardBepEndpoints` | BEP forwarding endpoints |
+
+**Artifact storage fields** (`projects.<project-id>.artifactStorage`):
+
+| Field | Purpose |
+|---|---|
+| `provider` | Object storage provider |
+| `bucket` | Storage bucket or Azure container |
+| `prefix` | Object key prefix |
+| `azureStorageAccount` | Azure storage account |
+| `traceProfilesEnabled` | Enable trace profile storage |
+| `compressedLogsEnabled` | Enable compressed log storage |
+| `targetGraphEnabled` | Enable target graph storage |
+| `s3` | S3-specific storage options |
+
+**Managed namespace fields** (`managedNamespaces.<namespace>`):
+
+| Field | Purpose |
+|---|---|
+| `description` | Managed namespace description |
+| `metadata` | Namespace metadata key-value pairs |
+| `browserUrl` | Buildbarn Browser URL |
+| `dashboardUrl` | Grafana dashboard URL |
+| `casClient` | CAS client configuration; see Client fields below |
+| `bytestreamClient` | ByteStream client configuration; see Client fields below |
+
+**Client fields** (within any `casClient` or `bytestreamClient`):
+
+| Field | Purpose |
+|---|---|
+| `address` | gRPC server address |
+| `instanceName` | Buildbarn instance name, stored as written |
+| `insecure` | Connect without TLS |
+| `serverCertificateAuthorities` | Trusted server CA certificates in PEM format |
+| `clientKeyPair` | Client TLS certificate and private key; the private key must reference a Secret key |
+| `maxMsgSizeBytes` | Maximum gRPC message size in bytes |
+| `metadata` | gRPC metadata headers; credential values must reference Secret keys |
+| `supportsBytestream` | Whether the client supports ByteStream |
+| `bytestreamUriHostAliases` | Host aliases recognized in ByteStream URIs |
+| `oauth2ClientCredentials` | OAuth 2 client-credentials configuration; the client secret must reference a Secret key |
 
 The file never changes the default project, the Access tab's group bindings
 (use `authorization.groupBindings`; see [Project access policy](#project-access-policy)), dashboard
@@ -924,10 +1004,12 @@ rm project-settings-secret.yaml
 the file's sha256. The Secret manifest holds live credentials, so delete it once
 applied.
 
-Then set `projectSettings.configMap.name`, `projectSettings.configMap.sha256`,
-`projectSettings.existingSecret` and `projectSettings.dryRun: true`, and run
-`helm upgrade`. The bootstrap Job's log must report `0 change(s)`. Set
-`dryRun: false` and upgrade again to apply and lock.
+Then set `bootstrap.projectSettings.configMap.name`,
+`bootstrap.projectSettings.configMap.sha256`,
+`bootstrap.projectSettings.existingSecret` and
+`bootstrap.projectSettings.dryRun: true`, and run `helm upgrade`. The bootstrap
+Job's log must report `0 change(s)`. Set
+`bootstrap.projectSettings.dryRun: false` and upgrade again to apply and lock.
 
 To check a file before you commit it, run
 `dbadmin apply-project-settings --file project-settings.json --check` (add
@@ -936,15 +1018,15 @@ To check a file before you commit it, run
 #### Operating
 
 - **Change a setting:** edit the file, update the ConfigMap and
-  `projectSettings.configMap.sha256`, and run `helm upgrade`. Running Pods pick
-  up the change within about 15 seconds; nothing restarts.
+  `bootstrap.projectSettings.configMap.sha256`, and run `helm upgrade`. Running
+  Pods pick up the change within about 15 seconds; nothing restarts.
 - **Rotate a credential:** update the Secret and run `helm upgrade`.
 - **Roll back:** settings roll forward only. `helm rollback` runs no
   pre-upgrade hook, so the database keeps the last applied file. To revert a
   setting, upgrade with the previous file.
 - **Unlock:** remove the project or namespace from the file, or apply `{}`, and
   upgrade. It keeps its last values and becomes editable. Removing
-  `projectSettings.configMap.name` alone does not unlock anything.
+  `bootstrap.projectSettings.configMap.name` alone does not unlock anything.
 - **Rebuild:** after the database is recreated, run `helm upgrade`. The Job
   recreates the schema and the bootstrap project, then reapplies the file.
 - **Failure:** an invalid file, a sha256 mismatch or a missing Secret key fails
@@ -1397,9 +1479,10 @@ Each of the first four has a dead-letter stream (`BEP_DLQ_STREAM`,
 Only the build-tool stream is replicated, because the whole ingest path
 depends on it; that is why [NATS needs three servers](#nats-jetstream). At
 startup, Hermetiq updates managed streams' `maxAge` and any configured
-positive `maxBytes` limit in place. Other settings, including subjects,
-storage, replicas and retention policy, keep their live values in v1.0.2;
-changing the JSON alone does not update them. The
+positive `maxBytes` limit in place. It also repairs the action dead-letter
+stream's subjects to accept current and legacy publishers. Other subjects, storage,
+replicas and retention policy keep their live values; changing the JSON alone
+does not update them. The
 [BB CAL dead-letter repair](#repair-the-bb-cal-dead-letter-stream) below
 covers streams created with the older subject pattern. To change the
 configuration file, copy the packaged file, edit it, and point
@@ -1447,10 +1530,7 @@ subscriber:
   dropUnknownInvocations: true
 ```
 
-This sets `BBCAL_DROP_UNKNOWN_INVOCATIONS=true` on every subscriber. It
-requires a service image that implements this flag; the chart's v1.0.2
-application image does not support it. Use a supporting application release
-before enabling the option.
+This sets `BBCAL_DROP_UNKNOWN_INVOCATIONS=true` on every subscriber.
 
 When enabled, the subscriber acknowledges and drops an action as soon as
 the invocation lookup confirms it is missing, including on the first
@@ -1709,7 +1789,7 @@ their chart defaults in the starter.
 ## Authentication and SSO
 
 **Values:** `oidc`, `api.jwt`, `publisher.jwks`, `publisher.trustedCalCidrs`,
-`authorization`, `api.scim`, `dashboard.oauth2Proxy`,
+`authorization`, `api.scim`, `bootstrap.administratorRoster`, `dashboard.oauth2Proxy`,
 `grafana.oauth2Proxy`. The starter sets the issuer and the OAuth client Secret;
 configure project grants and administrator groups for your installation.
 
@@ -1720,6 +1800,7 @@ These controls answer different questions:
 | `dashboard.oauth2Proxy.emailDomains` and `allowedGroups` | Who may sign in through the shared UI proxies. Passing this gate grants no Hermetiq or Grafana role. |
 | `api.jwt.groupsClaim`, `publisher.jwks.groupsClaim` | Which verified JWT claim contains group names. These fields name a claim; they do not grant a role. |
 | `authorization.administratorGroups` or the default verified admin group | Who administers the Hermetiq installation. See [Admin access](#admin-access). |
+| `bootstrap.administratorRoster` | Optionally maintains the members of one dedicated SCIM administrator group from Helm values. See [Administrator roster](#optional-helm-managed-administrator-roster). |
 | `authorization.defaultAccess`, project memberships, `groupBindings`, and `serviceAccounts` | Which projects a principal may access and whether they have Viewer, Builder, or project Admin permissions. |
 | Grafana's own organization roles | What a signed-in user may do in Grafana. Hermetiq project and installation roles do not assign Grafana roles. |
 
@@ -1968,7 +2049,7 @@ identity and cannot receive individual user revocation semantics.
 
 The API, publisher, schema bootstrap job, dashboard, and `grpc-auth-proxy`
 enforce the policy together, so their images must come from the same
-application release. The chart's default images are the `v1.0.2` release.
+application release. The chart's default images are the `v1.0.3` release.
 
 | Workload | Tag setting | Digest setting |
 |---|---|---|
@@ -2101,8 +2182,10 @@ authorization:
 
 Create `hermetiq-scim` separately in the release namespace with a `token` key
 containing a random provisioning credential (32–4096 non-whitespace bytes).
-The chart mounts the Secret read-only into the API container; the token is never
-placed in values, policy JSON, environment variables, or publisher/subscriber pods.
+The chart mounts the Secret read-only into the API container and, when enabled,
+the [administrator roster Job](#optional-helm-managed-administrator-roster).
+The token is never placed in values, policy JSON, environment variables, or
+publisher/subscriber pods.
 Point the IdP at `https://<API host>/api/v1/scim/v2`, using that bearer token.
 The SCIM `userName` must equal the issuer's stable JWT subject (or configured stable
 ID claim), never an email alias; `userIdPrefix` must match the JWT trust profile.
@@ -2203,6 +2286,105 @@ single-issuer configuration).
 `app.adminEmails` has no effect on installation administration; grant it
 through a trusted group as above. Direct project Admin memberships grant
 administration of those projects, not installation-wide administration.
+
+### Optional Helm-managed administrator roster
+
+`bootstrap.administratorRoster` is disabled by default. Enable it when you want
+to keep a small, explicit list of installation administrators in Helm values,
+without adding group claims to their login tokens. It uses the existing SCIM
+API to manage one dedicated group; ordinary JWT verification and the
+issuer-qualified administrator policy still decide access.
+
+Use stable JWT subjects, quoted as strings even when they contain only digits.
+Do not use email addresses or prepend the internal user ID prefix. Set the
+SCIM issuer and `userIdPrefix` to the same values used by that issuer's verified
+JWT identity mapping. The group must appear in `api.scim.groups` and in an
+explicit `authorization.administratorGroups` entry with `source: scim`:
+
+```yaml
+bootstrap:
+  administratorRoster:
+    enabled: true
+    groupId: hermetiq-helm-admin
+    subjects:
+      - "109876543210987654321"
+      - "101234567890123456789"
+    timeoutSeconds: 240
+
+api:
+  scim:
+    enabled: true
+    issuer: https://idp.example.com/
+    userIdPrefix: "" # Match the verified JWT identity mapping.
+    existingSecret: hermetiq-scim
+    existingSecretKey: token
+    groups:
+      - id: hermetiq-helm-admin
+        displayName: Helm administrators
+
+authorization:
+  administratorGroups:
+    - issuer: https://idp.example.com/
+      group: hermetiq-helm-admin
+      source: scim
+```
+
+Merge these blocks into your full values file, preserving existing SCIM groups
+and any other explicit administrator groups. An explicit administrator group
+list replaces the chart's default JWT administrator-group trust; include that
+JWT grant too if you intend to retain it. Pre-create the provisioning Secret as
+described in [Optional SCIM provisioning](#optional-scim-provisioning). The
+roster Job mounts that same Secret; its token does not belong in Helm values.
+
+| Value under `bootstrap.administratorRoster` | Default | Purpose |
+|---|---|---|
+| `enabled` | `false` | Reconcile the dedicated administrator group during Helm install, upgrade and rollback |
+| `groupId` | `hermetiq-helm-admin` | Dedicated, allowlisted SCIM group trusted by the administrator policy |
+| `subjects` | `[]` | Exact desired member list, using quoted stable JWT subjects; an empty list removes all members from this group |
+| `timeoutSeconds` | `240` | Total deadline for waiting for the API rollout and reconciling the roster |
+| `image.repository`, `image.tag` | `python`, `3.13-slim-bookworm` | Python runtime for the hook; use the chart-pinned digest or mirror it to your registry |
+| `image.digest` | chart-pinned sha256 | Immutable runtime image; a nonempty digest takes precedence over the tag |
+| `image.pullPolicy` | `IfNotPresent` | Image pull policy |
+| `resources` | 50m CPU / 64Mi memory requested; 250m CPU / 128Mi limited | Hook container resources |
+| `nodeSelector`, `tolerations` | `null` | Optional scheduling overrides; otherwise inherit the chart's scheduling settings |
+
+The chart runs `<release>-admin-roster` as a `post-install`, `post-upgrade`
+and `post-rollback` hook. It waits for the complete API Deployment rollout,
+including the expected SCIM and authorization configuration, ensures the
+desired users exist through SCIM, then replaces the dedicated group's
+membership with the exact roster. Its Kubernetes permissions allow only
+`get` on that named Deployment, with no Secret-read permission. The token is
+provided by the mounted Secret.
+
+SCIM requests go to `http://grpc-api.<namespace>.svc/api/v1/scim/v2`.
+There is no external endpoint override.
+With `networkPolicy.enabled`, the chart permits the same release's roster Pod
+to reach API port 8008. Custom egress policies must also permit DNS, the
+Kubernetes API and that internal API Service. Set Helm's timeout to cover
+rollout and roster work; `timeoutSeconds` bounds both within the hook, and
+does not extend Helm's timeout. The Job's hard deadline adds 30 seconds to
+that limit.
+
+The Job leaves existing user records unchanged. An inactive desired user fails
+the run instead of being reactivated. A subject absent from SCIM is created;
+under the existing SCIM API, this can reprovision a previously deleted user
+with the same issuer and subject. Removing someone from the roster only
+removes this group's membership: it does not delete or suspend the user, or
+revoke access granted by another administrator group.
+
+Use the dedicated group only for this roster. An external directory sync or
+another writer would compete with Helm's exact membership replacement. There
+is no scheduled sync: changes take effect when the Helm hook runs. To retire
+the feature, apply `subjects: []` while it is still enabled, then disable it
+on a later upgrade. Disabling it alone leaves stored memberships intact.
+
+A rollback reconciles the target revision's roster only when that revision
+has the feature enabled. Rolling back to an older or disabled revision does
+not undo already stored group membership. The completed hook Job remains
+available until the next hook run. For release `hmq` in namespace `hermetiq`,
+inspect its result with `kubectl -n hermetiq logs job/hmq-admin-roster`.
+For a Google Workspace deployment,
+see [Assessing a Google Workspace administrator roster](../../docs/google-workspace-admin-roster.md).
 
 ### Dashboard sign-in
 
@@ -2480,13 +2662,10 @@ api:
     maxSendMessageBytes: 33554432
 ```
 
-This requires an API image that implements `GRPC_MAX_SEND_MESSAGE_BYTES`.
-Older API images with a hardcoded 10 MiB limit ignore this setting. Deploy
-the API image containing this setting and the bounded Build History list
-responses together with the updated chart and dashboard image. The dashboard
-labels truncated lists as previews and retains the original pattern count.
-Changing only chart values on older API images does not remove their hardcoded
-10 MiB send limit.
+The chart's v1.0.3 API and dashboard images support this setting and bounded
+Build History list responses. The dashboard labels truncated lists as previews
+and retains the original pattern count. Older API images with a hardcoded
+10 MiB limit ignore this setting; upgrade the API and dashboard together.
 
 An API error such as `RESOURCE_EXHAUSTED: trying to send message larger than
 max (... vs. 20971520)` comes from this application limit, including when
@@ -3541,6 +3720,10 @@ The v1.0.2 application fixes fresh stream creation: it publishes to
 subjects, so an older stream still needs repair. A manual subject edit
 also survives subscriber restarts on v1.0.2; startup does not
 delete and recreate the stream.
+
+Hermetiq v1.0.3 repairs these subjects automatically at startup, preserving
+retained messages and unrelated subjects. Use the manual procedure below for
+older application images or to repair the stream before upgrading.
 
 Use explicit subjects to accept both versions during an upgrade:
 `bb.bbcal_dlq.>` plus `bb_0.bbcal_dlq.>` through

@@ -27,7 +27,7 @@ How this README is organized:
 - The remaining parts are reference for optional features, production
   hardening, and operations.
 
-![Hermetiq Buildbarn deployment architecture](https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/main/hermetiq-buildbarn-diagram.png)
+![Buildbarn remote execution: the path of one action from Bazel to a worker and back](https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/main/hermetiq-buildbarn-diagram.png)
 
 For Buildbarn upstream background, see https://github.com/buildbarn.
 
@@ -51,7 +51,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Routing and TLS](#routing-and-tls): providers, Envoy Gateway policies,
   certificates
 - [Storage](#storage): StorageClasses, persistent defaults, raw block devices,
-  ISCC and FSAC
+  ISCC and FSAC, detecting a failed storage node
 - [Image and configuration checks](#image-and-configuration-checks)
 - [Frontend authentication and writes](#frontend-authentication-and-writes):
   JWT validation, write authorizers, JWKS sync
@@ -1340,6 +1340,88 @@ for the Local SSD metadata layout, and
 [What Survives a Restart](../../docs/buildbarn-storage-operations.md#what-survives-a-restart)
 for the volume-lifetime limits.
 
+### Detecting a failed storage node
+
+**Values:** `storage.grpcClient.keepalive`,
+`storage.grpcServers.keepaliveEnforcementPolicy`. Both are off by default.
+
+When a storage process crashes, its connections reset and clients fail fast
+with `Unavailable`. When the node under it dies or stops answering, nothing
+resets the connections: requests to that shard hang until their deadline, and
+Bazel sees slow, then failed, actions. Client keepalive pings each storage
+connection, so a silent node is noticed within `time` plus `timeout` (about 15
+seconds with the values below), and requests to it fail instead of hanging.
+
+The client settings go on every storage client the chart configures: frontend,
+scheduler, browser, Remote Asset, bb-portal and the workers' copy in
+`buildbarn-worker-config`. The storage server accepts a ping at most every
+5 minutes by default, and only on connections with a request in flight; a
+client that pings more often has its connections closed with
+`too_many_pings`. Relax the server policy to match:
+
+```yaml
+storage:
+  grpcServers:
+    keepaliveEnforcementPolicy:
+      minTime: 10s
+      permitWithoutStream: true
+  grpcClient:
+    keepalive:
+      time: 10s
+      timeout: 5s
+      permitWithoutStream: true
+```
+
+Durations are in seconds (`10s`, `2.5s`). gRPC raises a client `time` below
+`10s` to `10s`. `permitWithoutStream` on the client also pings idle
+connections, so a node that died between builds is noticed before the next
+request reaches it.
+
+Roll this out in two upgrades: first `keepaliveEnforcementPolicy`, then, once
+every storage pod runs it, `keepalive`. A client that pings a storage pod still
+on the default policy loses its connection, and gRPC then doubles that
+client's ping interval until it restarts. The chart refuses a release whose
+client `time` is shorter than the server's `minTime` (5 minutes when unset), or
+whose client sets `permitWithoutStream: true` against a server that does not.
+That check needs both sides in one release: with `storage.enabled: false` or a
+`storage-only` release, set the policy in the release that runs storage and
+keep the two in step yourself. Either change rolls the storage pods, because
+their configuration checksum covers both files.
+
+This does not keep builds running while a shard is down. Each blob lives on one
+shard, so uploads, and lookups that touch that shard, fail until it is back;
+keepalive only makes them fail in seconds rather than at the deadline. With
+`vmRules.enabled`, `BuildbarnStorageShardDown` fires when a storage pod stops
+answering metrics scrapes for 2 minutes, and `BuildbarnStorageShardMissing`
+when a storage pod is gone or Pending (fewer storage scrape targets than at
+any point in the last day; it also fires for a day after you reduce
+`storage.replicas`). A StatefulSet does not replace a pod on a lost node until
+the Node object is deleted or the pod is force-deleted.
+
+### Sharding settings for custom storage images
+
+**Values:** `storage.sharding.extraConfig`,
+`storage.sharding.extraConfigComponents`. Empty by default.
+
+Buildbarn builds that add fields to the storage `sharding` configuration need
+those fields in the generated client configuration. `extraConfig` is merged
+into every `sharding` block in `common.libsonnet`, for the components listed in
+`extraConfigComponents` only (`frontend`, `scheduler`, `worker`, `browser`,
+`remoteAsset`, `portal`):
+
+```yaml
+storage:
+  sharding:
+    extraConfig:
+      replicationFactor: 2
+    extraConfigComponents: [frontend, scheduler, worker]
+```
+
+List only components whose images understand the fields. Stock Buildbarn
+images reject configuration fields they do not know and fail to start. Set both
+values or neither; they cannot be combined with
+`configOverrides["common.libsonnet"]`.
+
 ## Image and configuration checks
 
 **Values:** `images`, `upgradeChecks`. The starter pins `images.grpcCacheProxy`.
@@ -2013,8 +2095,9 @@ If you keep the rules but scrape with your own configuration, copy the
 `VMPodScrape` resources do. The key-location-map and retention recording rules
 select `kubernetes_service="storage"`. Without that label they produce
 nothing: the dashboard panels built on them are blank, and
-`BuildbarnKeyLocationMapPutsDropped`, `BuildbarnKeyLocationMapGetsExhausted`
-and `BuildbarnCacheRetentionLow` stay silent.
+`BuildbarnKeyLocationMapPutsDropped`, `BuildbarnKeyLocationMapGetsExhausted`,
+`BuildbarnCacheRetentionLow`, `BuildbarnStorageShardDown` and
+`BuildbarnStorageShardMissing` stay silent.
 
 The storage dashboards show chunk storage (`cs`) and chunk mappings (`cms`)
 separately. The CMS has its own retention and index views, which show mapping
@@ -2052,6 +2135,30 @@ frontend:
 
 Workers use scheduling fields on their `RbeWorker` custom resources. Set node
 selectors and tolerations there for the appropriate cloud provider and node pool.
+
+### Pod annotations
+
+**Values:** `commonAnnotations`, `podAnnotations`, and `podAnnotations` on
+`storage`, `frontend`, `scheduler`, `browser`, `remoteAsset`, `portal` and
+`frontend.jwks.sync`.
+
+Top-level `commonAnnotations` and `podAnnotations` go on every chart-managed
+Pod. A workload's own `podAnnotations` go on that workload's Pods only and win
+over the top-level values on a shared key. For example, to keep Karpenter from
+voluntarily disrupting storage shards without pinning the rest of Buildbarn:
+
+```yaml
+storage:
+  podAnnotations:
+    karpenter.sh/do-not-disrupt: "true"
+```
+
+`karpenter.sh/do-not-disrupt` blocks consolidation, and blocks drift only when
+the NodePool sets no `terminationGracePeriod`. It does not block node
+expiration (`expireAfter`), spot or preemption interruption, node repair, or a
+manual node deletion; use NodePool disruption budgets and `expireAfter` for
+those. Changing a workload's annotations rolls that workload, and rolling
+storage restarts every shard in turn.
 
 ## Frontend read cache
 

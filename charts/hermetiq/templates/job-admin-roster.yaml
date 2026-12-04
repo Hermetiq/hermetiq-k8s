@@ -1,0 +1,64 @@
+{{- if .Values.bootstrap.administratorRoster.enabled }}
+{{- $roster := .Values.bootstrap.administratorRoster }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "hermetiq-core.administratorRosterName" . }}
+  namespace: {{ include "hermetiq-core.namespace" . }}
+  labels:
+    {{- include "hermetiq-core.labels" . | nindent 4 }}
+    {{- include "hermetiq-core.componentLabel" (dict "component" "admin-roster") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade,post-rollback
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ add (int $roster.timeoutSeconds) 30 }}
+  template:
+    metadata:
+      labels:
+        {{- include "hermetiq-core.podLabels" (dict "root" . "component" "admin-roster") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "hermetiq-core.administratorRosterName" . }}
+      automountServiceAccountToken: true
+      restartPolicy: Never
+      securityContext:
+        {{- include "hermetiq-core.podSecurityContext" . | nindent 8 }}
+      {{- with include "hermetiq-core.imagePullSecrets" . }}
+{{ . | nindent 6 }}
+      {{- end }}
+      {{- include "hermetiq-core.podScheduling" (dict "root" . "workload" $roster) | nindent 6 }}
+      containers:
+        - name: reconcile
+          image: {{ include "hermetiq-core.image" (dict "root" . "name" "bootstrap.administratorRoster.image" "repository" $roster.image.repository "tag" $roster.image.tag "digest" $roster.image.digest) }}
+          imagePullPolicy: {{ $roster.image.pullPolicy }}
+          command: [python3, -B, /config/admin-roster/reconcile.py]
+          args: [--config, /config/admin-roster/roster.json, --token-file, /config/scim/token]
+          env:
+            - name: PYTHONUNBUFFERED
+              value: "1"
+          securityContext:
+            {{- include "hermetiq-core.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml $roster.resources | nindent 12 }}
+          volumeMounts:
+            - name: roster
+              mountPath: /config/admin-roster
+              readOnly: true
+            - name: scim-credential
+              mountPath: /config/scim
+              readOnly: true
+      volumes:
+        - name: roster
+          configMap:
+            name: {{ include "hermetiq-core.administratorRosterName" . }}
+            defaultMode: 0444
+        - name: scim-credential
+          secret:
+            secretName: {{ .Values.api.scim.existingSecret | quote }}
+            defaultMode: 0444
+            items:
+              - key: {{ .Values.api.scim.existingSecretKey | quote }}
+                path: token
+{{- end }}

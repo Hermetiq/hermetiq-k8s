@@ -29,27 +29,27 @@ images:
   bepNats:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bep-nats
     pullPolicy: IfNotPresent
-    apiTag: "v1.0.2"
+    apiTag: "v1.0.3"
     apiDigest: ""
-    pubTag: "v1.0.2"
+    pubTag: "v1.0.3"
     pubDigest: ""
-    subTag: "v1.0.2"
+    subTag: "v1.0.3"
     subDigest: ""
-    bootstrapTag: "v1.0.2"
+    bootstrapTag: "v1.0.3"
     bootstrapDigest: ""
   authProxy:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/grpc-auth-proxy
-    tag: "v1.0.2"
+    tag: "v1.0.3"
     digest: ""
     pullPolicy: IfNotPresent
   dashboard:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/hermetiq-web-ui
-    tag: "v1.0.2"
+    tag: "v1.0.3"
     digest: ""
     pullPolicy: IfNotPresent
   promptRuntime:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/prompt-runtime
-    tag: "v1.0.2"
+    tag: "v1.0.3"
     digest: ""
     pullPolicy: IfNotPresent
   oauth2Proxy:
@@ -72,6 +72,57 @@ bootstrap:
   # User-facing overview dashboard URL. Empty defaults to
   # https://<hosts.grafana or grafana.domainBase>/d/hermetiq-demo.
   namespaceDashboardUrl: ""
+
+  # Optional automation, disabled by default and not needed for initial install.
+  # Leave configMap.name empty to configure Project Settings manually in the UI.
+  # To automate that configuration, keep project and managed-namespace settings
+  # in a JSON file, in a ConfigMap you create. The bootstrap Job applies
+  # the file on every install and upgrade, and Project Settings becomes read-only
+  # for the projects and namespaces it declares. Needs bootstrap.hook.enabled=true.
+  # See "Declared project settings" in the chart README for the file format and
+  # the adoption steps.
+  projectSettings:
+    configMap:
+      # ConfigMap holding the settings file. Create it, and any referenced Secret,
+      # before upgrading. Empty leaves the feature off.
+      name: ""
+      key: project-settings.json
+      # sha256 of the file (sha256sum project-settings.json). Required with
+      # name: the Job refuses any other content, so update both together.
+      sha256: ""
+    # Optional Secret holding the credentials the file references as
+    # {"secretKey": "<key>"}. Mounted only into the bootstrap Job.
+    existingSecret: ""
+    # Log the changes the file would make and apply nothing (no settings, no locks).
+    dryRun: false
+
+  # Optional static installation-admin roster, reconciled through the existing
+  # SCIM API after install/upgrade/rollback. Configure api.scim and an explicit
+  # authorization.administratorGroups binding for groupId before enabling.
+  # This group must have a single writer. An empty subjects list removes every
+  # member of this group; disabling the Job alone does not revoke memberships.
+  administratorRoster:
+    enabled: false
+    groupId: hermetiq-helm-admin
+    # Stable JWT subjects (Google sub), not emails. Quote numeric subjects.
+    subjects: []
+    # Total API rollout + reconciliation deadline; Helm's timeout must allow it.
+    timeoutSeconds: 240
+    image:
+      repository: python
+      tag: 3.13-slim-bookworm
+      digest: "sha256:a5a7017efc5969e00ae2b91c8eb0631049a569652aa4ffc4501769049ae45c72"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 128Mi
+    nodeSelector: null
+    tolerations: null
+
   retentionDays: 30
   premake: 30
   partitionInterval: 6 hour
@@ -101,27 +152,6 @@ bootstrap:
     # Keep successful migration Jobs visible for logs/audit. Helm deletes the
     # previous hook Job before creating the next one on install/upgrade.
     deletePolicy: before-hook-creation
-
-# Declared Project Settings (opt-in). Keep project and managed-namespace
-# settings in a JSON file, in a ConfigMap you create. The bootstrap Job applies
-# the file on every install and upgrade, and Project Settings becomes read-only
-# for the projects and namespaces it declares. Needs bootstrap.hook.enabled=true.
-# See "Declared project settings" in the chart README for the file format and
-# the adoption steps.
-projectSettings:
-  configMap:
-    # ConfigMap holding the settings file. Create it, and the Secret below,
-    # before upgrading. Empty leaves the feature off.
-    name: ""
-    key: project-settings.json
-    # sha256 of the file (sha256sum project-settings.json). Required with
-    # name: the Job refuses any other content, so update both together.
-    sha256: ""
-  # Optional Secret holding the credentials the file references as
-  # {"secretKey": "<key>"}. Mounted only into the bootstrap Job.
-  existingSecret: ""
-  # Log the changes the file would make and apply nothing (no settings, no locks).
-  dryRun: false
 
 app:
   # Identity provider for the api and publisher cores: "jwks" (on-prem, an

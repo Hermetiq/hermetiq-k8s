@@ -159,11 +159,14 @@ and operations:
 
 ## Architecture
 
-![Hermetiq Kubernetes deployment](hermetiq-gke-deployment.png)
+Each diagram numbers the main path and explains every step underneath it.
+The SVG sources are in [`docs/diagrams/`](docs/diagrams/).
 
-![Hermetiq NATS and database ingest](hermetiq-nats-db-ingest.png)
+![Hermetiq platform: how build events get in and how people and AI assistants read them](hermetiq-gke-deployment.png)
 
-![Hermetiq Buildbarn deployment architecture](hermetiq-buildbarn-diagram.png)
+![BEP ingest: JetStream partitions, subscribers and time-partitioned PostgreSQL tables](hermetiq-nats-db-ingest.png)
+
+![Buildbarn remote execution: the path of one action from Bazel to a worker and back](hermetiq-buildbarn-diagram.png)
 
 | Component | Responsibility |
 |---|---|
@@ -223,9 +226,9 @@ The following versions are released and tested together:
 
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
-| Hermetiq |       `1.0.2` |             `1.0.2` |
+| Hermetiq |       `1.0.3` |             `1.0.3` |
 | Buildbarn |       `1.0.2` |  `20261118T120531Z` |
-| BB Worker Operator |       `1.0.0` |            `v1.0.0` |
+| BB Worker Operator |       `1.0.1` |            `v1.0.1` |
 
 Run the three charts at these versions together. Hermetiq reads the
 configuration the Buildbarn chart renders, and the BB Worker Operator
@@ -477,9 +480,19 @@ Sign in as an administrator and review **Project Settings** for each project:
 - cloud object storage for progress logs and its lifecycle policy
 - CAS and bytestream endpoints, instance names, aliases, TLS, and metadata
 
-Project settings are stored by Hermetiq, not in Helm values. Review them after
-adding a Buildbarn namespace or changing public endpoints. Several settings
-depend on cluster configuration:
+Project settings are stored in Hermetiq's database. For most installs, configure
+them in the UI after installation. No `project-settings.json` file or settings
+ConfigMap is required for the initial install.
+
+If you want to automate this configuration instead of entering it manually in
+the UI, you can opt in to `bootstrap.projectSettings`. It applies a JSON file
+from a ConfigMap on each install and upgrade, and makes the declared settings
+read-only in the UI. This option is disabled by default; see
+[Declared project settings](charts/hermetiq/README.md#declared-project-settings)
+and the [optional starter JSON](custom-values/project-settings.json).
+
+Review settings after adding a Buildbarn namespace or changing public
+endpoints. Several settings depend on cluster configuration:
 
 - **Completed Action Log** only receives data when the publisher admits
   Buildbarn workers through `publisher.trustedCalCidrs`; see

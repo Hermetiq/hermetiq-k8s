@@ -1,0 +1,26 @@
+{
+  "managedNamespaces": {
+    "hermetiq": {
+      "description": "Buildbarn namespace",
+      "browserUrl": "https://browser.example.com",
+      "dashboardUrl": "https://grafana.example.com/d/hermetiq-demo",
+      "casClient": {
+        "address": "frontend-internal.hermetiq.svc.cluster.local:8980",
+        "insecure": true,
+        "supportsBytestream": true
+      }
+    }
+  },
+  "projects": {
+    "0": {
+      "name": "build-analytics",
+      "namespace": "hermetiq",
+      "description": "Build analytics",
+      "storeSuccessfulActionsFromBepEnabled": false,
+      "completedActionLogEnabled": true,
+      "cacheEventsEnabled": true,
+      "outputFilesEnabled": false,
+      "mcpEnabled": true
+    }
+  }
+}

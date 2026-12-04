@@ -30,8 +30,8 @@ spec:
         instance: ubuntu22-04
         kubernetes_service: scheduler-ubuntu22-04
       annotations:
-        {{- if or .Values.commonAnnotations .Values.podAnnotations }}
-        {{- include "buildbarn.podAnnotations" $ | nindent 8 }}
+        {{- with include "buildbarn.podAnnotations" (dict "root" $ "workload" .Values.scheduler) }}
+        {{- . | nindent 8 }}
         {{- end }}
         checksum/config: {{ include "buildbarn.configChecksum" (dict "root" . "files" (list "common.libsonnet" "scheduler.jsonnet")) }}
     spec:
