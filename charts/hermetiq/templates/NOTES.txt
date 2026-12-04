@@ -31,12 +31,20 @@ networkPolicy.enabled=true).
 
 {{ end -}}
 
-{{ if and (eq $provider "gateway") .Values.gateway.dashboardGrpcWeb.enabled -}}
+{{ if and (eq $provider "gateway") (eq (include "hermetiq-core.gatewayPolicies" .) "envoyGateway") .Values.gateway.dashboardGrpcWeb.enabled -}}
 DASHBOARD gRPC-WEB — dashboard queries depend on the EnvoyPatchPolicy in this
 release. Envoy Gateway ignores it unless extensionApis.enableEnvoyPatchPolicy is
 true in the controller configuration; sign-in then works while every dashboard
 query returns HTTP 505. Check that the policy reports Programmed=True:
   kubectl -n {{ include "hermetiq-core.gatewayNamespace" . }} get envoypatchpolicy
+
+{{ end -}}
+{{ if and (eq $provider "gateway") (eq (include "hermetiq-core.gatewayPolicies" .) "none") -}}
+GATEWAY POLICIES — gateway.policies=none, so this release renders routes only,
+with no route timeouts and no CORS. Until your Gateway's own policies set
+them, Envoy-based Gateways end build event uploads and API calls that take
+longer than 15 seconds. On kgateway, set gateway.policies=kgateway instead;
+see "Other Gateway API implementations" in the chart README.
 
 {{ end -}}
 {{ if eq $provider "contour" -}}

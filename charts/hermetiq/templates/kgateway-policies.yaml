@@ -1,0 +1,85 @@
+{{- /*
+kgateway (gateway.kgateway.dev) policies for the chart's routes, rendered with
+routing.provider=gateway and gateway.policies=kgateway. One TrafficPolicy per
+route carries the request timeout that gateway.timeouts (and, with the
+assistant on, assistant.streamTimeoutSeconds) gives the route on Envoy
+Gateway, and the route's CORS rules from gateway.cors. kgateway has no
+counterpart for the Envoy Gateway health checks, stream durations or
+connection idle timeouts; Envoy's defaults apply there.
+*/ -}}
+{{- if and (eq (include "hermetiq-core.routingProvider" .) "gateway") (eq (include "hermetiq-core.gatewayPolicies" .) "kgateway") }}
+{{- $cors := .Values.gateway.cors -}}
+{{- $maxAge := 0 -}}
+{{- if $cors.enabled -}}
+{{- if kindIs "string" $cors.maxAge -}}
+{{- $maxAge = div (include "hermetiq-core.durationMillis" $cors.maxAge | atoi) 1000 -}}
+{{- else -}}
+{{- $maxAge = int $cors.maxAge -}}
+{{- end -}}
+{{- if lt $maxAge 1 -}}
+{{- fail (printf "gateway.cors.maxAge (%v) must be at least 1s with gateway.policies=kgateway" $cors.maxAge) -}}
+{{- end -}}
+{{- end -}}
+{{- $dashboardOrigins := $cors.allowOrigins | default (list (include "hermetiq-core.dashboardUrl" .)) -}}
+{{- $routes := list (dict "name" .Values.gateway.routes.bepGrpcName "kind" "GRPCRoute" "timeout" "bepGrpc" "cors" "dashboard") -}}
+{{- $routes = append $routes (dict "name" .Values.gateway.routes.apiGrpcName "kind" "GRPCRoute" "timeout" "apiGrpc" "cors" "dashboard") -}}
+{{- if .Values.gateway.routes.bbcalGrpcEnabled -}}
+{{- $routes = append $routes (dict "name" .Values.gateway.routes.bbcalGrpcName "kind" "GRPCRoute" "timeout" "bbcalGrpc" "cors" "") -}}
+{{- end -}}
+{{- $routes = append $routes (dict "name" .Values.gateway.routes.apiWebName "kind" "HTTPRoute" "timeout" "apiWeb" "cors" "dashboard") -}}
+{{- $routes = append $routes (dict "name" .Values.gateway.routes.dashboardName "kind" "HTTPRoute" "timeout" "dashboard" "cors" "") -}}
+{{- if not .Values.api.mcpAuthDisabled -}}
+{{- $routes = append $routes (dict "name" .Values.gateway.routes.mcpName "kind" "HTTPRoute" "timeout" "mcp" "cors" "mcp") -}}
+{{- end -}}
+{{- range $route := $routes }}
+{{- $timeoutSpec := include "hermetiq-core.routeTimeout" (dict "root" $ "route" $route.timeout) | fromYaml -}}
+{{- $request := dig "timeout" "http" "requestTimeout" "" $timeoutSpec -}}
+{{- $withCors := and $cors.enabled $route.cors -}}
+{{- if or $request $withCors }}
+---
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: TrafficPolicy
+metadata:
+  name: {{ printf "%s-traffic" $route.name | trunc 63 | trimSuffix "-" }}
+  namespace: {{ include "hermetiq-core.namespace" $ }}
+  labels:
+    {{- include "hermetiq-core.labels" $ | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: {{ $route.kind }}
+      name: {{ $route.name }}
+  {{- with $request }}
+  timeouts:
+    request: {{ . | quote }}
+  {{- end }}
+  {{- if $withCors }}
+  cors:
+    {{- if eq $route.cors "mcp" }}
+    allowOrigins:
+      {{- toYaml $cors.mcpAllowOrigins | nindent 6 }}
+    allowMethods:
+      {{- toYaml $cors.allowMethods | nindent 6 }}
+    allowHeaders:
+      - mcp-protocol-version
+      {{- toYaml $cors.allowHeaders | nindent 6 }}
+    exposeHeaders:
+      {{- toYaml $cors.exposeHeaders | nindent 6 }}
+      - mcp-protocol-version
+    allowCredentials: false
+    {{- else }}
+    allowOrigins:
+      {{- toYaml $dashboardOrigins | nindent 6 }}
+    allowMethods:
+      {{- toYaml $cors.allowMethods | nindent 6 }}
+    allowHeaders:
+      {{- toYaml $cors.allowHeaders | nindent 6 }}
+    exposeHeaders:
+      {{- toYaml $cors.exposeHeaders | nindent 6 }}
+    allowCredentials: {{ $cors.allowCredentials }}
+    {{- end }}
+    maxAge: {{ $maxAge }}
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

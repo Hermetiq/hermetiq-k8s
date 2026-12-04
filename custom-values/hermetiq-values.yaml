@@ -81,8 +81,12 @@ routing:
 gateway:
   # Existing Gateway that should receive the chart's HTTPRoute/GRPCRoute.
   name: hermetiq-gateway
-  # Gateway-scoped HTTP/2 flow-control and stream tuning for both Hermetiq and
-  # Buildbarn routes. Enable here (preferred) and keep disabled in buildbarn-values.yaml.
+  # Policies for your Gateway implementation: envoyGateway, kgateway, or none
+  # for any other. Use the same value in buildbarn-values.yaml.
+  policies: envoyGateway
+  # Envoy Gateway only: Gateway-scoped HTTP/2 flow-control and stream tuning for
+  # both Hermetiq and Buildbarn routes. Enable here (preferred) and keep
+  # disabled in buildbarn-values.yaml.
   clientTrafficPolicy:
     enabled: true
 

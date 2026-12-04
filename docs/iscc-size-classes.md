@@ -225,6 +225,38 @@ bazel test //... --nocache_test_results --runs_per_test=20
 
 As history accumulates, successful smaller-class probes cause traffic to shift down.
 
+## What the analyzer learns
+
+The analyzer keeps, for each action and size class, the outcomes of its last
+`scheduler.sizeClassAnalysis.historySize` executions (32 by default): how long
+each run took, or that it failed or timed out. An action is identified by its
+command and platform, as above.
+
+- **It does not see load.** It knows nothing about queue length or how busy a
+  pool is, so it never moves an action to a smaller class because the largest
+  class is busy. Size each class for the actions it gets; see
+  [CPU per action](../custom-values/rbeworkers/README.md#cpu-per-action).
+- **A failure on a smaller class is retried.** The action runs again on the
+  largest class with its full timeout, and Bazel sees only that result.
+- **A failure on the largest class pins the action there.** The failure,
+  whether a test failure or a timeout, goes back to Bazel. The analyzer
+  records only when it happened, not a timing. For
+  `scheduler.sizeClassAnalysis.failureCacheDuration` after that, 86400 seconds
+  by default, every run of the action goes straight to the largest class with
+  its full timeout, and each new failure starts the period again.
+  - A test that keeps timing out on the largest class therefore stays there.
+    The fix is more CPU per slot on that class, not analyzer settings.
+  - A change that breaks many tests sends all of them to the largest class
+    for a day, possibly while that class is already busy. A shorter
+    `failureCacheDuration`, such as a few hours, limits this. The cost is that
+    an action that fails often comes back to a smaller class sooner, fails
+    there, and is retried on the largest.
+- **History decides where an action goes after that.** When an action's runs
+  on a smaller class are mostly failures or too slow, the analyzer sends it
+  to the largest class first. After a success there, it may run the action
+  again on the smaller class in the background to learn. Bazel does not wait
+  for that run, but it adds load to the smaller class.
+
 ## Verify
 
 The scheduler is metrics-first, so expect more signal from Prometheus than from logs. Port-forward the scheduler metrics endpoint on `:9980` and check:

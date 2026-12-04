@@ -488,6 +488,16 @@ gateway:
   enabled: true
   name: ""
   namespace: ""
+  # The Gateway API implementation whose policies the chart renders beside the
+  # standard routes, with routing.provider=gateway:
+  # - envoyGateway: Envoy Gateway (gateway.envoyproxy.io) BackendTrafficPolicy
+  #   timeouts and health checks, the CORS SecurityPolicy, the
+  #   ClientTrafficPolicy and the dashboard EnvoyPatchPolicy.
+  # - kgateway: kgateway 2.3 or later (gateway.kgateway.dev). One TrafficPolicy
+  #   per route carries the route timeouts below and the CORS rules.
+  # - none: standard routes only. Apply your Gateway's own policies; without
+  #   them, Envoy-based Gateways end every request after 15 seconds.
+  policies: envoyGateway
   # Preserve gRPC-web through the dashboard's oauth2-proxy and nginx BFF.
   # Envoy's listener-wide translator would otherwise send native gRPC over
   # the BFF's HTTP/1.1 upstream and produce HTTP 505 before authentication.

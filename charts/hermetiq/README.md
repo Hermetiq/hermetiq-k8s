@@ -37,9 +37,11 @@ How this README is organized:
 - [Licensing and trials](#licensing-and-trials)
 - [Hosts](#hosts)
 - [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, optional declared project settings, partitions
-- [Routing](#routing): providers, TLS, Envoy Gateway policies, timeouts
+- [Routing](#routing): providers, TLS, gateway policies for Envoy Gateway,
+  kgateway and other implementations, timeouts
 - [Redis-compatible cache](#redis-compatible-cache)
-- [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration)
+- [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration):
+  partitions, stream configuration, build event backpressure
 - [Observability](#observability): OpenTelemetry, VictoriaMetrics, dashboards
 - [Workload identity](#workload-identity)
 - [Application settings](#application-settings)
@@ -337,7 +339,7 @@ links to the section that explains the block.
 | `hosts` | `domainBase` | Rendering fails. Your DNS, TLS, and OIDC callbacks must cover the hosts derived from it. | [Hosts](#hosts) |
 | `bootstrap` | `retentionDays`, `partitionInterval` | The starter's 30 days and 6-hour partitions are seeded at first install and cannot be changed through values later. The chart creates a default project either way. | [Partition policy](#partition-policy), [Default project](#default-project) |
 | `postgres` | `host`, `database`, `user`, `password.existingSecret` | Rendering fails, or the bootstrap hook fails when the Secret is missing. | [PostgreSQL and schema management](#postgresql-and-schema-management) |
-| `routing`, `gateway` | `routing.provider`; `gateway.name` and, if needed, `gateway.namespace` | Rendering fails without `gateway.name`. On a controller other than Envoy Gateway, the starter's Envoy policy kinds fail to install. | [Routing](#routing) |
+| `routing`, `gateway` | `routing.provider`; `gateway.name` and, if needed, `gateway.namespace` | Rendering fails without `gateway.name`. On a controller other than Envoy Gateway, the starter's Envoy policy kinds fail to install; set `gateway.policies` to `kgateway` or `none` there. | [Routing](#routing), [Gateway policies](#gateway-policies) |
 | `redis` | `host`, `password.existingSecret` | Rendering fails. | [Redis-compatible cache](#redis-compatible-cache) |
 | `nats` | `url` | Rendering fails. Against a single-server NATS, no builds are ingested. | [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration) |
 | `otel` | `endpoint`, with scheme and port | Rendering fails. | [OpenTelemetry](#opentelemetry) |
@@ -456,8 +458,9 @@ values where they differ from the starter.
    matters for `routing.provider: gateway` and should list
    `backendtrafficpolicies`, `securitypolicies`, `clienttrafficpolicies`, and
    `envoypatchpolicies`;
-   if it prints nothing, your controller is not Envoy Gateway, so disable the
-   [Envoy Gateway policies](#envoy-gateway-policies):
+   if it prints nothing, your controller is not Envoy Gateway, so set
+   `gateway.policies` to `kgateway` or `none`; see
+   [Gateway policies](#gateway-policies):
 
    ```bash
    kubectl api-resources --api-group=operator.victoriametrics.com
@@ -542,6 +545,7 @@ kubectl -n hermetiq get svc,endpoints grpc-api web-ui bep-nats-pub
 # routing.provider: gateway
 kubectl -n hermetiq get grpcroute,httproute
 kubectl -n hermetiq get backendtrafficpolicy   # Envoy Gateway only
+kubectl -n hermetiq get trafficpolicy          # kgateway only
 # routing.provider: gateway-httproute-only
 kubectl -n hermetiq get httproute,healthcheckpolicy,gcpbackendpolicy
 # routing.provider: contour
@@ -1103,7 +1107,7 @@ selects `routing.provider: gateway` and names the Gateway.
 
 | `routing.provider` | Use with | Renders |
 |---|---|---|
-| `gateway` | Envoy Gateway, or another Gateway API controller that supports `GRPCRoute` | `GRPCRoute` for BEP and the gRPC API; `HTTPRoute` for the web API, dashboard, MCP, and Grafana; the [Envoy Gateway policies](#envoy-gateway-policies) |
+| `gateway` | Envoy Gateway, [kgateway](#kgateway), or another Gateway API controller that supports `GRPCRoute` | `GRPCRoute` for BEP and the gRPC API; `HTTPRoute` for the web API, dashboard, MCP, and Grafana; the policies that [`gateway.policies`](#gateway-policies) selects |
 | `gateway-httproute-only` | GKE Gateway, which supports `HTTPRoute` but not `GRPCRoute` | `HTTPRoute` for every host; a GKE `HealthCheckPolicy` and `GCPBackendPolicy` |
 | `contour` | Contour | `HTTPProxy` for every host |
 | `ingress` | ingress-nginx | `Ingress` for every host, with the class from `ingress.className` (default `nginx`) |
@@ -1162,6 +1166,25 @@ Options 2 and 3 need cert-manager in the cluster, and `tls.secretName` cannot
 be combined with `tls.certificate.enabled`. Without cert-manager, provide the
 TLS Secrets that the routes reference yourself.
 
+### Gateway policies
+
+**Values:** `gateway.policies`.
+
+With `routing.provider: gateway`, the chart renders policies next to the
+standard routes for the Gateway API implementation that `gateway.policies`
+names:
+
+| `gateway.policies` | Use with | Renders |
+|---|---|---|
+| `envoyGateway` (default) | Envoy Gateway | The [Envoy Gateway policies](#envoy-gateway-policies) |
+| `kgateway` | kgateway 2.3 or later | A `TrafficPolicy` per route with the same timeouts and CORS; see [kgateway](#kgateway) |
+| `none` | Any other Gateway API implementation | No policies; see [Other Gateway API implementations](#other-gateway-api-implementations) |
+
+The policy kinds exist only where their implementation is installed, so a
+mismatch fails the install on unknown kinds. With `kgateway` or `none`, the
+chart renders no Envoy Gateway kind, including the timeout policies that
+`assistant.enabled` adds.
+
 ### Envoy Gateway policies
 
 With `routing.provider: gateway`, the chart renders Envoy Gateway
@@ -1189,28 +1212,99 @@ that target the same route at the same level: it applies the oldest and marks
 the rest `Overridden=True`. Keep that in mind before adding policies of your
 own.
 
-On a `GRPCRoute`-capable controller that is not Envoy Gateway, these kinds do
-not exist and the install fails on unknown kinds. Disable them:
+These kinds render only while `gateway.policies` is `envoyGateway`, the
+default; see [Gateway policies](#gateway-policies). The toggles in the table
+turn single policies off. They do not remove the API gRPC and dashboard
+timeout policies while the assistant is on, because those carry the
+assistant's streaming timeout.
+
+### kgateway
 
 ```yaml
+routing:
+  provider: gateway
 gateway:
-  cors:
-    enabled: false
-  timeouts:
-    enabled: false
-  healthChecks:
-    enabled: false
-  clientTrafficPolicy:
-    enabled: false
-  dashboardGrpcWeb:
-    enabled: false
+  policies: kgateway
 ```
 
-Two caveats apply. With `assistant.enabled: true` the chart still renders the
-API gRPC and dashboard routes' `BackendTrafficPolicy` resources, because they
-carry the assistant's streaming timeout. And without the timeout policies, whatever default route
-timeout your controller applies governs long-lived gRPC streams; check that it
-does not truncate BES uploads.
+kgateway 2.3 or later is needed; earlier releases cannot attach a
+`TrafficPolicy` to a `GRPCRoute`. The chart renders one `TrafficPolicy` per
+route, named `<route>-traffic`, from the values it uses on Envoy Gateway:
+
+| Route | `timeouts.request` by default | CORS |
+|---|---|---|
+| `bep-cloud-grpc` | `0s` | The dashboard host, with credentials |
+| `api-cloud-grpc` | `300s` | The dashboard host, with credentials |
+| `api-web` | `300s` | The dashboard host, with credentials |
+| `dashboard` | `300s` | None; the dashboard calls its own host |
+| `mcp` | `300s` | Any `https://` origin, without credentials |
+| `bbcal-grpc`, when `gateway.routes.bbcalGrpcEnabled` is true | `0s` | None |
+
+The request timeouts come from `gateway.timeouts.<route>.requestTimeout`, and
+with `assistant.enabled: true` the API gRPC and dashboard routes get at least
+`assistant.streamTimeoutSeconds`, as on Envoy Gateway; see
+[Route timeouts](#route-timeouts). The CORS rules come from `gateway.cors`,
+with `maxAge` in whole seconds. Without these policies, kgateway's Envoy ends
+each request 15 seconds after the client finishes sending. On the BES route
+that cuts the end of each upload, where Bazel waits for the publisher to
+acknowledge the last events, and on the API routes it cuts long queries.
+
+Some Envoy Gateway settings have no kgateway counterpart in the chart, and
+none is needed:
+
+- **Health checks** (`gateway.healthChecks`). Envoy sends traffic only to
+  Pods whose readiness probes pass.
+- **`maxStreamDuration` and `connectionIdleTimeout`.** Envoy's defaults
+  apply: no stream limit and a one-hour idle timeout.
+- **Dashboard gRPC-web exception** (`gateway.dashboardGrpcWeb`). kgateway
+  adds no gRPC-web filter, so the dashboard's gRPC-web calls reach it
+  unchanged; see
+  [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding).
+- **HTTP/2 to the backends.** kgateway uses HTTP/2 to a backend when the
+  Service port declares it, and the chart's gRPC Services set
+  `appProtocol: kubernetes.io/h2c`.
+- **Client connection tuning** (`gateway.clientTrafficPolicy`). kgateway
+  keeps Envoy's default buffers and HTTP/2 windows unless a `ListenerPolicy`
+  sets them. Consider one only if large uploads fail; see
+  [Client connection tuning](#client-connection-tuning-for-high-rtt-clients).
+
+After the install, check that kgateway accepted each policy: the `Accepted`
+and `Attached` conditions under `status.ancestors` should be `True`.
+
+```bash
+kubectl -n hermetiq get trafficpolicies
+kubectl -n hermetiq describe trafficpolicy bep-cloud-grpc-traffic
+```
+
+With the BES route's timeout removed, Bazel's `--bes_timeout` bounds the
+upload; see
+[Bazel client settings](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bazel-client-settings.md).
+Set `gateway.policies: kgateway` in the Buildbarn chart too; it also renders
+the frontend circuit breaker. See its
+[kgateway](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/README.md#kgateway)
+section.
+
+### Other Gateway API implementations
+
+On a Gateway API implementation other than Envoy Gateway or kgateway, set
+`gateway.policies: none`. The chart then renders only `GRPCRoute` and
+`HTTPRoute` resources. Give the routes the same limits with that
+implementation's own policies:
+
+- **Route timeouts.** Envoy-based implementations apply a 15-second timeout
+  to a route that sets none. Remove the timeout on `bep-cloud-grpc`, and give
+  `api-cloud-grpc`, `api-web`, `dashboard` and `mcp` 300 seconds, or at least
+  `assistant.streamTimeoutSeconds` with the assistant on.
+  [Route timeouts](#route-timeouts) explains each value.
+- **CORS** on `bep-cloud-grpc`, `api-cloud-grpc` and `api-web` for the
+  dashboard host, and on `mcp` for any HTTPS origin without credentials, with
+  the methods and headers in `gateway.cors`.
+- **gRPC-web.** If the implementation translates gRPC-web to gRPC, it must
+  not do so on the dashboard host; see
+  [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding).
+- **Client buffers and HTTP/2 windows.** The optional `ClientTrafficPolicy`
+  exists because Envoy Gateway's defaults are small. Other implementations
+  have their own defaults; check them if large requests fail.
 
 ### Dashboard gRPC-web forwarding
 
@@ -1231,8 +1325,9 @@ preserved. The policy is not rendered for Contour, ingress-nginx, or GKE's
 > `routing.provider: contour` are expected to return HTTP 505 while sign-in
 > works. The API, MCP and BEP hosts are not affected. The install notes repeat
 > this warning. Verify a dashboard query after installing, or use
-> `routing.provider: gateway` with Envoy Gateway, or `ingress`. ingress-nginx
-> and GKE's load balancer do not translate gRPC-web and need no exception.
+> `routing.provider: gateway` with Envoy Gateway or kgateway, or `ingress`.
+> kgateway, ingress-nginx and GKE's load balancer do not translate gRPC-web
+> and need no exception.
 
 Enable patch policies in the Envoy Gateway controller before installing Hermetiq.
 For the controller's Helm chart, merge this into its existing values:
@@ -1273,15 +1368,15 @@ disabling the chart policy alone does not correct the transport.
 
 Confirm the applicable `EnvoyPatchPolicy` reports `Programmed=True` after the
 upgrade, and verify a dashboard gRPC call as well as sign-in. A policy that
-names a missing listener cannot protect that route. For another Gateway
-implementation, disable `gateway.dashboardGrpcWeb.enabled` with the other
-Envoy-specific policies above.
+names a missing listener cannot protect that route. On another Gateway
+implementation, `gateway.policies: kgateway` or `none` leaves the policy out.
 
 ### Route timeouts
 
 `gateway.timeouts` sets Envoy Gateway timeouts on the chart's gRPC, web API,
-dashboard, and MCP routes. It applies to `routing.provider: gateway` only and is on by
-default. Without it, Envoy applies its 15-second default route timeout. The
+dashboard, and MCP routes. It applies to `routing.provider: gateway` only
+and is on by default. With `gateway.policies: kgateway`, the request timeouts
+go into kgateway `TrafficPolicy` resources instead; see [kgateway](#kgateway). Without it, Envoy applies its 15-second default route timeout. The
 other providers bound the gRPC routes and the dashboard route with one
 setting each, 300 seconds by default: Contour through
 `contour.httpProxy.responseTimeout`, nginx Ingress through
@@ -1352,7 +1447,7 @@ disabled, and their request and stream limits are raised to at least
 
 `gateway.clientTrafficPolicy.enabled: true` renders an Envoy Gateway
 `ClientTrafficPolicy` for the client-to-Envoy leg. It applies to
-`routing.provider: gateway` only. The chart default is off and the starter
+`routing.provider: gateway` with `gateway.policies: envoyGateway` only. The chart default is off and the starter
 values turn it on; enable it when Bazel clients are far from the cluster.
 
 Envoy Gateway's own defaults are conservative for build traffic. The chart's
@@ -1546,6 +1641,32 @@ invocation: dropping on the first miss loses that action's analytics even
 if the invocation arrives later. Changing the value rolls the subscriber
 Deployments. Configure this through the value above, rather than duplicating
 the variable in `subscriber.env`.
+
+### Build event backpressure
+
+Bazel streams build events to the publisher, `bep-nats-pub`, which stores
+each one in its partition's `BEP_BUILD_TOOL_<i>` stream and acknowledges it to
+Bazel once JetStream has stored it. The publisher caps how many stores can
+wait on JetStream at once and retries a failed store a few times. When
+JetStream stays slow, for example while a NATS server restarts or its disk is
+busy, the publisher logs and returns one of these errors, and Bazel retries:
+
+- `UNAVAILABLE: failed to publish to JetStream subject '...': nats: timeout waiting for ack`
+- `RESOURCE_EXHAUSTED: JetStream async publish capacity unavailable for subject '...'`
+
+At the end of the build, Bazel waits for the publisher to acknowledge every
+event, for at most `--bes_timeout`. If that runs out, Bazel exits with code 38
+although the build succeeded. To ride out a few minutes of backpressure:
+
+- Set `--bes_timeout` to 300–600 seconds on the clients; see
+  [Bazel client settings](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bazel-client-settings.md#build-event-upload).
+- Leave the BES route without a Gateway timeout, so that `--bes_timeout` is
+  the only limit; see [Route timeouts](#route-timeouts) and
+  [Other Gateway API implementations](#other-gateway-api-implementations).
+- Size NATS rather than the publisher. More publisher replicas don't help,
+  because the wait is on JetStream. Run three NATS servers with the CPU,
+  memory and low-latency disk in
+  [Large-scale deployments](#large-scale-deployments-and-high-throughput-ingest).
 
 ## Observability
 
@@ -2604,6 +2725,11 @@ Other settings to know:
   publisher (defaults: 3 to 10 replicas, 80% CPU and memory targets). The
   publisher is the only workload with one.
 - Keep `subscriber.replicas: 1`; see [Stream partitions](#stream-partitions).
+- Every partition has its own subscriber, and their memory use rises together
+  when many large builds finish at once. Set `subscriber.resources.requests.memory`
+  near the peak you observe, not far below the limit, so that the Kubernetes
+  scheduler reserves it; subscribers that all burst far above their requests
+  can run a node out of memory.
 - `api.downloadDirSizeLimit` (default `10Gi`) bounds the `emptyDir` where the
   API assembles a target's output files into an archive for download.
   Concurrent downloads share it, and exceeding it evicts the API Pod, so keep
@@ -3106,7 +3232,16 @@ a `policyBucket` block to `cache` in your
 ```
 
 As with the streams, an existing bucket keeps its settings, and more than one
-replica needs a clustered NATS. The sidecar's own configuration, including
+replica needs a clustered NATS.
+
+Without the sidecar, nothing publishes cache events, but each partition's
+`CACHE_EVENTS_<i>` stream still reserves 128 MiB of JetStream memory, because
+the streams follow `cache.enabled` in the stream configuration, not
+`app.cacheEventsEnabled`. If you don't run the sidecar, set
+`"enabled": false` on `cache` in your
+[stream configuration](#stream-configuration) and leave
+`app.cacheEventsEnabled` off. This does not delete streams that already
+exist. The sidecar's own configuration, including
 per-invocation opt-in, is in the
 [Buildbarn chart reference](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/README.md#hermetiq-grpc-cache-proxy-sidecar).
 
@@ -3876,7 +4011,7 @@ README describes, by symptom.
 |---|---|---|
 | `helm template` or the install stops with a validation message | A required value is missing, or two settings conflict. The message names the value. | [Configure your values file](#configure-your-values-file) |
 | Install fails with `no matches for kind "VMPodScrape"` | The VictoriaMetrics operator CRDs are not installed | [Dashboards and scrape objects](#dashboards-and-scrape-objects) |
-| Install fails on unknown kinds such as `BackendTrafficPolicy` or `SecurityPolicy` | `routing.provider: gateway` on a controller that is not Envoy Gateway | [Envoy Gateway policies](#envoy-gateway-policies) |
+| Install fails on unknown kinds such as `BackendTrafficPolicy`, `SecurityPolicy` or `TrafficPolicy` | `gateway.policies` names an implementation that is not installed | Set `gateway.policies` to match your Gateway; see [Gateway policies](#gateway-policies) |
 | The schema bootstrap hook fails | The `postgres-db` Secret did not exist before the install, or the database prerequisites are not met | [PostgreSQL](#postgresql), [Bootstrap job](#bootstrap-job) |
 | Hermetiq Pods stay `Pending` | The default node selector requires amd64 Linux nodes | [Node scheduling](#node-scheduling) |
 | NATS Pods stay `Pending` | The JetStream PVCs are unbound because the StorageClass does not exist | [NATS JetStream](#nats-jetstream) |
@@ -3886,6 +4021,8 @@ README describes, by symptom.
 | `grpc-api` and `bep-nats-pub` report 0/N ready on the `license` check, and restarted Pods crash-loop | The license lapsed, or the Pods cannot reach the license services | [Status and expiry](#status-and-expiry) |
 | `helm upgrade --wait` never returns | Pods are unready, often for the license reason above | [Status and expiry](#status-and-expiry) |
 | A BES upload fails at the end of an otherwise successful build | A route timeout shorter than the publisher's drain | [Route timeouts](#route-timeouts) |
+| Bazel exits with code 38 after a successful build, and the publisher logs `timeout waiting for ack` or `JetStream async publish capacity unavailable` | JetStream is slow to store events, and `--bes_timeout` is shorter than the backlog | [Build event backpressure](#build-event-backpressure) |
+| Long BES uploads or API queries are cut after 15 seconds on a Gateway that is not Envoy Gateway | The implementation's default route timeout applies | [kgateway](#kgateway), [Other Gateway API implementations](#other-gateway-api-implementations) |
 | `413 request_payload_too_large` through Envoy Gateway | Buffer limit or HTTP/2 windows too small for the upload | [Client connection tuning](#client-connection-tuning-for-high-rtt-clients) |
 | Build History fails with `RESOURCE_EXHAUSTED: trying to send message larger than max` | The API response exceeds the application send limit | [API gRPC response size](#api-grpc-response-size) |
 | MCP clients are refused, for example with Auth0's `Service not found` | The IdP's resource identifier does not match `https://mcp.<domainBase>/mcp` exactly | [MCP authentication](#mcp-authentication) |

@@ -398,6 +398,30 @@ Every field defaults to 1024 in the Envoy Gateway CRD and applies PER CLUSTER,
 not per endpoint — adding frontend replicas does not raise these budgets. A field
 left null (or 0) is omitted so Envoy's own default applies.
 */}}
+{{/* The Gateway API implementation whose policies render beside the routes:
+     envoyGateway, kgateway or none. */}}
+{{- define "buildbarn.gatewayPolicies" -}}
+{{- default "envoyGateway" .Values.gateway.policies -}}
+{{- end -}}
+
+{{/* Whole seconds in a duration such as 10m, 1h30m or 600s; a number is
+     taken as seconds. Args: dict "name" <value name> "value" <duration>. */}}
+{{- define "buildbarn.durationSeconds" -}}
+{{- if not (kindIs "string" .value) -}}
+{{- int .value -}}
+{{- else if not (regexMatch "^([0-9]+(h|m|s))+$" .value) -}}
+{{- fail (printf "%s (%s) must be a duration such as 600s, 10m or 1h" .name .value) -}}
+{{- else -}}
+{{- $unit := dict "h" 3600 "m" 60 "s" 1 -}}
+{{- $total := 0 -}}
+{{- range $part := regexFindAll "[0-9]+(h|m|s)" .value -1 -}}
+{{- $number := regexFind "^[0-9]+" $part -}}
+{{- $total = add $total (mul (atoi $number) (index $unit (trimPrefix $number $part))) -}}
+{{- end -}}
+{{- $total -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "buildbarn.circuitBreaker" -}}
 {{- $cb := .circuitBreaker -}}
 {{- if and $cb $cb.enabled }}

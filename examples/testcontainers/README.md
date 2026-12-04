@@ -129,9 +129,11 @@ like a broken cluster rather than a missing flag:
 - **`--remote_timeout=600`** — the default is **60 seconds**, which is not
   enough to upload a large toolchain blob to the Content Addressable Storage
   over a wide-area link. See "the build hangs with idle workers" below.
-- **`--grpc_keepalive_time=30s`** — Bazel sends no gRPC keepalive pings by
-  default, so if a proxy drops a stream Bazel waits on a dead connection
-  instead of retrying.
+- **`--grpc_keepalive_time=30s`** — Bazel 8 and earlier send no gRPC
+  keepalive pings by default, so if a proxy drops a stream Bazel waits on a
+  dead connection instead of retrying. Bazel 9 pings after 60 seconds by
+  default; 30 seconds notices a dead connection sooner. See
+  [Bazel client settings](../../docs/bazel-client-settings.md#timeouts-and-keepalives).
 
 > **If you put these in a `build:rbe` block, you must actually pass
 > `--config=rbe`.** Bazel reads and parses a `build:rbe` block whether or not

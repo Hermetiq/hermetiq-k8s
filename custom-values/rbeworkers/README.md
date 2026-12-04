@@ -294,6 +294,12 @@ kubectl -n hermetiq get pods -l app=worker -o wide
 kubectl -n hermetiq describe pod <pending-worker-pod>
 ```
 
+Don't add an init container that waits for every storage shard before
+`bb_worker` starts. `bb_worker` connects to storage only when an action needs a
+blob, and only the actions that touch a missing shard fail. A wait for every
+shard makes each new worker depend on all of them, so one missing shard also
+stops scale-up.
+
 FUSE-backed pools get `spec.storage.fuse.cleanupOnTermination: true` by default.
 The worker operator renders a Kubernetes-native sidecar that terminates after
 the worker and runner and lazily unmounts `/worker/build`, preventing dead FUSE
@@ -330,6 +336,82 @@ Size it for the smallest worker container; see
 - If the worker container keeps reading more from disk than it writes
   (`container_fs_reads_bytes_total` and `container_fs_writes_bytes_total` with
   `container="worker"`), its cache does not fit in its limit.
+
+## CPU per action
+
+Each worker runs up to `spec.config.generated.concurrency` actions at once,
+one per slot, and Buildbarn does no CPU or memory accounting per action. Every
+action on a worker shares the runner container's CPU and memory limits. The
+slot count therefore has to come from what the actions use.
+
+Workers export per-pool histograms of each action's running time, CPU time
+and peak memory, labelled with the `RbeWorker` name in `kubernetes_service`:
+
+- `buildbarn_builder_build_executor_duration_seconds`, with
+  `stage="Running"` for the action itself
+- `buildbarn_builder_build_executor_posix_user_time` and
+  `buildbarn_builder_build_executor_posix_system_time`
+- `buildbarn_builder_build_executor_posix_maximum_resident_set_size`, in
+  bytes
+
+The average number of cores an action uses is its CPU time divided by its
+running time:
+
+```text
+sum by (kubernetes_service) (
+    increase(buildbarn_builder_build_executor_posix_user_time_sum{namespace="hermetiq"}[1d])
+  + increase(buildbarn_builder_build_executor_posix_system_time_sum{namespace="hermetiq"}[1d]))
+/
+sum by (kubernetes_service) (
+  increase(buildbarn_builder_build_executor_duration_seconds_sum{namespace="hermetiq", stage="Running"}[1d]))
+```
+
+Slots are then about the runner's CPU limit divided by cores per action. For
+example, if actions on a 32-CPU runner use 4 cores each, the runner carries
+about 8 of them at full speed, not 16. Size memory the same way from the peak
+resident set size, and leave the runner's limit room for several actions at
+their peak together.
+
+- **Tell each JVM its share.** A JVM sizes itself from the container it runs
+  in. Every test JVM on a worker sees the runner's whole CPU limit and sizes
+  its garbage collector, compiler and common thread pools for it, and by
+  default takes a quarter of the runner's memory limit as its maximum heap. On
+  cgroup v2 nodes, Kubernetes 1.28 and later kill every process in a container
+  that runs out of memory, so one JVM's spike fails every action on the
+  worker. Set `-XX:ActiveProcessorCount` and `-Xmx`, or
+  `-XX:MaxRAMPercentage`, to one slot's share, for example through
+  `jvm_flags` on the test rules. These flags are part of the action, so
+  changing them costs one cache miss per test.
+- **Give heavy tests their own pool.** If one group of tests needs much more
+  than the rest, run it on a pool with fewer slots and route those targets to
+  it with an extra platform property in `exec_properties`.
+- **Check the worker container too.** `bb_worker` serves the FUSE file system
+  to every action on the Pod and downloads inputs and uploads outputs, so a
+  throttled worker container slows every action. Check its share of throttled
+  periods at busy times; if it is well above zero, raise the worker's CPU
+  limit and take the CPU from the runner:
+
+  ```text
+  sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{namespace="hermetiq", container="worker"}[5m]))
+  /
+  sum by (pod) (rate(container_cpu_cfs_periods_total{namespace="hermetiq", container="worker"}[5m]))
+  ```
+
+The size-class analyzer does not adjust for load; see
+[What the analyzer learns](../../docs/iscc-size-classes.md#what-the-analyzer-learns).
+
+## Draining on scale-down
+
+Every pool sets `spec.pod.terminationGracePeriodSeconds: 1860`. When KEDA
+scales a pool down, a rollout replaces its Pods, or a node drains, each
+removed worker stops taking work and finishes the actions it is running;
+Kubernetes kills it only when the grace period runs out. 1860 seconds covers
+the scheduler's 1800-second default execution timeout. Raise it if your
+actions run longer, for example tests with an `eternal` timeout, and check
+that Karpenter NodePools for workers allow as much. Idle workers exit within
+seconds, so the long grace period only keeps Pods that are still running
+something. Changing it rolls the pool. See
+[Draining actions on termination](../../charts/bb-worker-operator/README.md#draining-actions-on-termination).
 
 ## FUSE kernel tuning
 
