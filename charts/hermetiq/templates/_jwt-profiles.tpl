@@ -71,6 +71,9 @@
 {{- if ne (default "" .userIdClaim) "oid" -}}
 {{- fail "JWT profile with classification entra requires userIdClaim oid" -}}
 {{- end -}}
+{{- if not (regexMatch "^https://[^/]+/[^/]+/v2\\.0/?$" (default "" .issuer)) -}}
+{{- fail "JWT profile with classification entra needs an issuer of the form https://login.microsoftonline.com/<tenant-id>/v2.0" -}}
+{{- end -}}
 {{- else -}}
 {{- if not (has .principalKind (list "human" "service")) -}}
 {{- fail "JWT profile principalKind must be human or service" -}}

@@ -7,7 +7,11 @@ local common = import 'common.libsonnet';
     {{- /* Reads are closed when tokens are mandatory or a read authorizer is
     anything but allow. bb-browser, bb-portal and Remote Asset read storage
     directly, past the frontend's authentication and authorizers. */}}
-    {{- $closedByJWT := and .Values.frontend.jwks.enabled (eq (toString .Values.frontend.jwks.allowAnonymous) "false") }}
+    {{- $anonymousOff := eq (toString .Values.frontend.jwks.allowAnonymous) "false" }}
+    {{- if and $anonymousOff (not .Values.frontend.jwks.enabled) }}
+    {{- fail "frontend.jwks.allowAnonymous=false needs frontend.jwks.enabled=true; without it the frontend accepts every request" }}
+    {{- end }}
+    {{- $closedByJWT := and .Values.frontend.jwks.enabled $anonymousOff }}
     {{- $closedReads := $closedByJWT }}
     {{- range (list (default dict .Values.frontend.contentAddressableStorage.getAuthorizer) (default dict .Values.frontend.contentAddressableStorage.findMissingAuthorizer) (default dict (default dict .Values.frontend.actionCache).getAuthorizer)) }}
     {{- if has (default "allow" .mode) (list "deny" "custom") }}{{- $closedReads = true }}{{- end }}
@@ -23,6 +27,11 @@ local common = import 'common.libsonnet';
     {{- end }}
     {{- if or (default dict .Values.portal).enabled (default dict .Values.remoteAsset).enabled }}
     {{- fail "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) can't be combined with portal.enabled or remoteAsset.enabled: they read storage directly without authentication" }}
+    {{- end }}
+    {{- end }}
+    {{- if $closedByJWT }}
+    {{- if not ((.Values.browser.backendAuth | default dict).oauth2 | default dict).enabled }}
+    {{- fail "frontend.jwks.allowAnonymous=false needs browser.backendAuth.oauth2.enabled: bb-browser reads CAS through the frontend and would otherwise be refused every read" }}
     {{- end }}
     {{- end }}
     {{- if .Values.frontend.jwks.enabled }}

@@ -1030,7 +1030,8 @@ frontend:
     # Accept requests without a valid token as anonymous. true keeps the
     # default `any: [jwt, allow]` policy; false makes a valid JWT mandatory.
     # Anonymous callers carry no authentication metadata, so authorizers that
-    # read it refuse them either way.
+    # read it refuse them either way. false requires enabled: true and
+    # browser.backendAuth.oauth2.
     allowAnonymous: true
     # Optional override for the JMESPath expression that turns a verified
     # token into authentication metadata for the authorizers. Empty keeps

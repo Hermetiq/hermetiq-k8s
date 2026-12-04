@@ -1482,8 +1482,10 @@ frontend then requires the JWT arm alone. Before doing it, check every caller.
 existing Secret; the browser then dials the frontend's public TLS address,
 because gRPC sends tokens only over TLS), and make sure CI presents a token
 for reads too. bb-browser also reads the Action Cache from storage directly,
-so the chart requires `browser.oauth2Proxy.enabled` in this mode, and a claims
-check (`claimsValidationExpression` or `issuer`). bb-portal reads the storage
+so the chart requires `browser.oauth2Proxy.enabled` and
+`browser.backendAuth.oauth2.enabled` in this mode, and a claims check
+(`claimsValidationExpression`, or both `issuer` and `audience`).
+`allowAnonymous: false` also requires `frontend.jwks.enabled: true`. bb-portal reads the storage
 shards directly and is not affected.
 
 `frontend.jwks.metadataExtractionExpression` replaces the fixed

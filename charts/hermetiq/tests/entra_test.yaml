@@ -88,6 +88,22 @@ tests:
       - failedTemplate:
           errorMessage: JWT profile with classification entra requires userIdClaim oid
 
+  - it: rejects an Entra profile whose issuer is not an Entra v2.0 issuer
+    template: templates/validate.yaml
+    set:
+      publisher.jwks.profiles:
+        - name: entra-build
+          issuer: https://idp.example.com/
+          audiences: [bep]
+          jwksUrl: https://idp.example.com/keys
+          userIdClaim: oid
+          credentialUse: build
+          classification: entra
+          delegatedScope: bep.publish
+    asserts:
+      - failedTemplate:
+          errorMessage: JWT profile with classification entra needs an issuer of the form https://login.microsoftonline.com/<tenant-id>/v2.0
+
   - it: rejects a scope without classification
     template: templates/validate.yaml
     set:
@@ -158,6 +174,15 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: api.credentialHelper.entra.bepScope is required
+
+  - it: refuses a partial Entra credential helper instead of leaving it off
+    template: templates/deployment-api.yaml
+    set:
+      api.credentialHelper.entra.bepScope: api://b0000000-0000-4000-8000-00000000000b/bep.publish
+      api.credentialHelper.entra.buildbarnScope: api://bb000000-0000-4000-8000-0000000000bb/buildbarn.access
+    asserts:
+      - failedTemplate:
+          errorMessage: api.credentialHelper.entra.tenantId is required
 
   - it: renders when api.credentialHelper is null
     template: templates/deployment-api.yaml

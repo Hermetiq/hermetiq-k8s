@@ -1242,10 +1242,11 @@ api:
   # challenges. Leave empty to advertise openid, email and profile. For
   # Microsoft Entra ID, the MCP API's full scope, <MCP URL>/mcp.access.
   mcpScopesSupported: []
-  # Microsoft Entra ID for the generated Bazel credential helper. When tenantId
-  # and clientId are set, the dashboard's Quickstart hands out a helper that
-  # signs developers in with Entra instead of issuing client secrets. None of
-  # these values are secret. See docs/entra-id.md.
+  # Microsoft Entra ID for the generated Bazel credential helper. Setting any
+  # of these turns it on, and then tenantId, clientId and bepScope are
+  # required; the dashboard's Quickstart hands out a helper that signs
+  # developers in with Entra instead of issuing client secrets. None of these
+  # values are secret. See docs/entra-id.md.
   credentialHelper:
     entra:
       tenantId: ""

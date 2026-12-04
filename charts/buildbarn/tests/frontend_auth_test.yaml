@@ -29,6 +29,11 @@ tests:
       frontend.jwks.issuer: https://login.example.com/tenant/v2.0
       frontend.jwks.audience: bb-app
       browser.oauth2Proxy.enabled: true
+      browser.backendAuth.oauth2.enabled: true
+      browser.backendAuth.oauth2.address: bb.example.com:443
+      browser.backendAuth.oauth2.tokenEndpointUrl: https://login.example.com/token
+      browser.backendAuth.oauth2.clientId: browser-client
+      browser.backendAuth.oauth2.existingSecret: browser-oauth2
       frontend.jwks.metadataExtractionExpression: '{"private": {"read": contains(payload.roles || `[]`, ''Cache.Read'')}}'
     documentSelector:
       path: metadata.name
@@ -163,3 +168,23 @@ tests:
       - matchRegex:
           path: data["browser.jsonnet"]
           pattern: 'tls: \{ serverName: "2001:db8::1" \}'
+
+  - it: refuses allowAnonymous false while JWT authentication is off
+    template: templates/configmaps.yaml
+    set:
+      frontend.jwks.allowAnonymous: false
+    asserts:
+      - failedTemplate:
+          errorMessage: "frontend.jwks.allowAnonymous=false needs frontend.jwks.enabled=true; without it the frontend accepts every request"
+
+  - it: refuses closed mode while bb-browser has no token for its CAS reads
+    template: templates/configmaps.yaml
+    set:
+      frontend.jwks.enabled: true
+      frontend.jwks.allowAnonymous: false
+      frontend.jwks.issuer: https://login.example.com/tenant/v2.0
+      frontend.jwks.audience: bb-app
+      browser.oauth2Proxy.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "frontend.jwks.allowAnonymous=false needs browser.backendAuth.oauth2.enabled: bb-browser reads CAS through the frontend and would otherwise be refused every read"

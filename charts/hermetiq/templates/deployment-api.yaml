@@ -241,13 +241,15 @@ spec:
               value: {{ join "," . | quote }}
             {{- end }}
             {{- with (.Values.api.credentialHelper | default dict).entra }}
-            {{- if or .tenantId .clientId }}
+            {{- /* Any field opts in, as on the server, so a partial block fails
+            here instead of silently leaving the helper off. */}}
+            {{- if or .tenantId .clientId .bepScope .buildbarnScope }}
             # Microsoft Entra ID for the generated Bazel credential helper. The
             # helper maps this install's BES and cache endpoints to these scopes.
             - name: CREDENTIAL_HELPER_ENTRA_TENANT_ID
-              value: {{ required "api.credentialHelper.entra.tenantId is required with clientId" .tenantId | quote }}
+              value: {{ required "api.credentialHelper.entra.tenantId is required" .tenantId | quote }}
             - name: CREDENTIAL_HELPER_ENTRA_CLIENT_ID
-              value: {{ required "api.credentialHelper.entra.clientId is required with tenantId" .clientId | quote }}
+              value: {{ required "api.credentialHelper.entra.clientId is required" .clientId | quote }}
             - name: CREDENTIAL_HELPER_ENTRA_BEP_SCOPE
               value: {{ required "api.credentialHelper.entra.bepScope is required" .bepScope | quote }}
             {{- with .buildbarnScope }}
