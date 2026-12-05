@@ -597,3 +597,33 @@ run "metric_wait_off" {
     error_message = "wait_for_refresh_metrics = false still waits, or drops the alert"
   }
 }
+
+# The landing job ID is the resource prefix, the stream and the first 6 bytes
+# of the SHA-256 of the DDL, followed by a NUL byte and the nonce when one is
+# set. Expected values computed outside OpenTofu.
+run "landing_job_id_follows_the_scheme" {
+  command = plan
+
+  variables {
+    streams_enabled = true
+  }
+
+  assert {
+    condition     = google_bigquery_job.landing["core"].job_id == "acme-ensure-core-landing-4d01bfe90e1a"
+    error_message = "landing job ID without a nonce changed"
+  }
+}
+
+run "nonce_changes_landing_job_id" {
+  command = plan
+
+  variables {
+    streams_enabled   = true
+    landing_job_nonce = "retry-1"
+  }
+
+  assert {
+    condition     = google_bigquery_job.landing["core"].job_id == "acme-ensure-core-landing-d7f41781e4d8"
+    error_message = "landing job ID with a nonce doesn't follow the scheme"
+  }
+}

@@ -334,4 +334,8 @@ sh tests/wait_for_bigquery_job_test.sh
 sh tests/wait_for_metric_descriptors_test.sh
 ```
 
+CI runs the same checks with `.buildkite/scripts/opentofu-checks.sh`.
+`../bundle` is generated with each Hermetiq release and copied in; don't edit
+it here.
+
 The module uses only features OpenTofu and Terraform share.
