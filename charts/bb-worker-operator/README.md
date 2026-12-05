@@ -24,6 +24,7 @@ supported full-stack deployment order.
   - [Pausing a pool](#pausing-a-pool)
   - [Scaling to zero](#scaling-to-zero)
   - [Tuning generated autoscaling](#tuning-generated-autoscaling)
+  - [When metrics stop arriving](#when-metrics-stop-arriving)
   - [Diagnose a pool that does not scale](#diagnose-a-pool-that-does-not-scale)
 - [Security Context](#security-context)
 - [RbeWorker Spec Policy](#rbeworker-spec-policy)
@@ -656,6 +657,48 @@ replica-per-period cap. Before pacing more aggressively, check whether pending
 Pods are actually waiting for cluster autoscaler node provisioning; HPA cannot
 remove that bottleneck.
 
+### When metrics stop arriving
+
+The generated query returns no data, rather than zero, when the scheduler's
+counters for the pool's queue are missing. The Buildbarn scheduler creates
+those counters at zero when it creates the queue, at startup for a
+predeclared queue and otherwise when the pool's first worker registers, and
+keeps them until it restarts. Missing counters therefore mean that the metrics
+store is not receiving the scheduler's metrics, for example because its disk
+is full or read-only, or that the queue does not exist yet. The generated
+trigger sets KEDA's `ignoreNullValues: "false"`, so KEDA counts no data as a
+scaler error instead of an empty queue, and does not scale the pool down.
+Without a fallback the pool keeps its current size. With
+`autoscaling.fallback`, once more than `failureThreshold` reads in a row have
+failed, KEDA scales the pool to the fallback size. From KEDA 2.19 on, that
+includes a pool at zero:
+
+```yaml
+spec:
+  autoscaling:
+    fallback:
+      failureThreshold: 3
+      replicas: 20
+      behavior: currentReplicasIfHigher
+```
+
+`behavior` needs KEDA 2.17 or later. With `currentReplicasIfHigher`, a pool
+that is already larger than `replicas` keeps its size. KEDA's default,
+`static`, sets the pool to exactly `replicas`, and can shrink a busy pool
+while metrics are missing. The fallback ends at the first read that returns
+data.
+
+After a scheduler restart, a pool at zero whose queue is not predeclared has
+no counters until a worker registers. With a fallback set and KEDA 2.19 or
+later, KEDA starts `replicas` workers for it. The first one to register
+creates the queue, the query reads zero again, and the pool returns to zero
+after `cooldownPeriodSeconds`. Predeclare the queue, as described under
+[Scaling to zero](#scaling-to-zero), or keep `replicas` small for such pools.
+
+Set `autoscaling.prometheus.extraMetadata.ignoreNullValues: "true"` to restore
+KEDA's default for a pool. A custom `autoscaling.prometheus.query` keeps KEDA's
+default unless `extraMetadata` sets it.
+
 ### Diagnose a pool that does not scale
 
 ```bash
@@ -669,6 +712,12 @@ If the HPA target is above threshold but replicas stay flat, inspect scale-up
 stabilization and `selectPolicy`. If the target itself remains unexpectedly
 low, run the generated query both with and without `avg_over_time(...)`; a
 large difference means the smoothing window is hiding the backlog.
+
+If the `ScaledObject` reports `Fallback` as `True`, or events show
+`KEDAScalerFailed` with an empty result, the generated query returned no data.
+Run it against the metrics store: an empty answer means the scheduler's
+counters are not arriving. See
+[When metrics stop arriving](#when-metrics-stop-arriving).
 
 ## Security Context
 
