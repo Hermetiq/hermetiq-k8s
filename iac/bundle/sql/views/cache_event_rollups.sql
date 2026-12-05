@@ -1,0 +1,1 @@
+SELECT `id`, `project_id`, `invocation_start_time`, `invocation_id`, `day`, `target_id`, `mnemonic`, `hits`, `misses`, `bytes`, `hit_bytes`, `duration_micros`, `hit_duration_micros`, `first_seen`, `last_seen` FROM `${project}.${landing_dataset}.${source_schema}_cache_event_rollups`

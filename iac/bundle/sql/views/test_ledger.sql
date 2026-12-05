@@ -1,0 +1,1 @@
+SELECT `id`, `project`, `invocation_id`, `invocation_start_time`, `level`, `configuration_id`, `cached_locally`, `cached_remotely`, `execution_strategy`, `labels`, `start_micros`, `duration_ms`, `runs`, `shards`, `attempts`, `total_run_counts`, `total_num_cached`, `analytics_details`, `project` AS `project_id` FROM `${project}.${landing_dataset}.${source_schema}_test_ledger`

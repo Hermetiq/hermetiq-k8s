@@ -707,6 +707,36 @@ azure.workload.identity/use: "true"
 {{- end -}}
 
 {{/*
+BigQuery analytics settings for the API, from olap.bigquery, matching the
+OpenTofu module's bep_nats_env output. A name already set in api.env wins, so
+installs that configured OLAP through api.env keep working. Renders nothing
+while olap.bigquery.enabled is false, and tolerates olap being absent from
+values reused by an upgrade.
+*/}}
+{{- define "hermetiq-core.olapBigQueryEnv" -}}
+{{- $bq := (.root.Values.olap | default dict).bigquery | default dict -}}
+{{- $env := .env | default dict -}}
+{{- if $bq.enabled -}}
+{{- $settings := list
+  (list "QUERY_OLAP_PROVIDER" "bigquery")
+  (list "QUERY_OLAP_MODE" "on")
+  (list "QUERY_OLAP_BQ_PROJECT" ($bq.project | default ""))
+  (list "QUERY_OLAP_BQ_DATASET" ($bq.dataset | default ""))
+  (list "QUERY_OLAP_BQ_LOCATION" ($bq.location | default ""))
+  (list "QUERY_OLAP_BQ_LANDING_DATASET" ($bq.landingDataset | default ""))
+  (list "QUERY_OLAP_BQ_LANDING_TABLE_PREFIX" ($bq.landingTablePrefix | default "")) -}}
+{{- range $settings }}
+{{- $name := index . 0 }}
+{{- $value := index . 1 }}
+{{- if and $value (not (hasKey $env $name)) }}
+- name: {{ $name }}
+  value: {{ $value | quote }}
+{{- end }}
+{{- end }}
+{{- end -}}
+{{- end -}}
+
+{{/*
 S3 credentials and default region for the s3 artifact storage provider, from
 artifactStorage.s3, for the bep-nats containers. A name already set in the
 component's own env (passed as .env) wins. Renders nothing when unset, and

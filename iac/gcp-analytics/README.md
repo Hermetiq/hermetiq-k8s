@@ -1,0 +1,341 @@
+# Hermetiq BigQuery analytics store (OpenTofu)
+
+This module provisions Hermetiq's BigQuery analytics store (OLAP) in your own
+Google Cloud project:
+
+- Datastream CDC from your Hermetiq PostgreSQL into a landing dataset;
+- the analytics views over the landing tables;
+- the prepared tables and the Cloud Scheduler jobs that refresh them;
+- the reader identity bep-nats queries as, and the refresh identity the jobs
+  run as, unless another team manages IAM;
+- a Cloud Monitoring alert when a refresh fails.
+
+It renders the same SQL, from the same versioned contract bundle, as the
+analytics store Hermetiq Cloud runs, so Hermetiq reads the same tables and
+views either way.
+
+BigQuery analytics is optional and **off by default** in the Hermetiq chart.
+Without it, every page reads PostgreSQL.
+
+## Requirements
+
+- OpenTofu 1.8 or later.
+- `hashicorp/google` 7.16 or later, below 8.0. Earlier versions lack the
+  PostgreSQL `ssl_config` block on Datastream profiles or the
+  `google_bigquery_table` data source the landing check reads.
+- `curl` 7.55 or later and a POSIX shell where `tofu apply` runs, unless you
+  set `wait_for_landing_jobs = false`. `google_bigquery_job` returns as soon
+  as a job exists, so the module waits for each landing DDL job by polling
+  BigQuery's `jobs.get` with the provider's credentials.
+- The contract bundle. By default the module reads `../bundle`, beside the
+  module in this repository. If you copy the module elsewhere, copy the bundle
+  too and set `bundle_dir`.
+
+## Before you apply
+
+You own these. The module expects them and doesn't create them.
+
+| Prerequisite | Notes |
+|---|---|
+| PostgreSQL logical decoding | `wal_level = logical` (Cloud SQL: `cloudsql.logical_decoding=on`), with two spare replication slots and WAL senders. |
+| Publications `<publication_prefix>_core` and `<publication_prefix>_cache`, and their column grants | Created by `dbadmin migrate --cdc-publication-prefix <publication_prefix>` (add `--cdc-role <user>` for a user other than `datastream_user`). Check with `dbadmin verify --cdc-publication-prefix <publication_prefix>`. |
+| A PostgreSQL user with `REPLICATION` and the CDC column grants | `source_user`, default `datastream_user`. |
+| Replication slots `<publication_prefix>_core` and `<publication_prefix>_cache` | Create them before the streams apply; see below. Datastream doesn't create them. |
+| A network path from Datastream to PostgreSQL, and TLS | One of: a public address that allowlists the `datastream_static_ips` output; a Datastream private connection (VPC peering) that you create, passed as `source_private_connection`; or a bastion for a forward SSH tunnel, passed as `source_ssh_tunnel` and `source_ssh_private_key`. Whichever you use, Datastream verifies the server certificate against `source_ca_certificate`. |
+| The Datastream service agent | `service-<project_number>@gcp-sa-datastream.iam.gserviceaccount.com`. Google creates it when the API is enabled. If the landing dataset's ACL rejects it, run `gcloud beta services identity create --service=datastream.googleapis.com --project=<project>`. |
+| BigQuery data access audit logs | On by default. The refresh-failure alert reads them. |
+| Permissions of the identity running OpenTofu | It enables APIs and creates datasets, Datastream resources, two service accounts, project IAM, Scheduler jobs, log metrics and an alert policy. It also needs `iam.serviceAccounts.actAs` on the refresh account (`<resource_prefix>-target-trends`), because the Scheduler jobs run as it, and, with `reader_ksa`, `iam.serviceAccounts.setIamPolicy` on the reader account (Service Account Admin; Editor isn't enough). |
+
+### Replication slots
+
+Datastream doesn't create replication slots. A stream fails validation with
+`POSTGRES_VALIDATE_REPLICATION_SLOT` until its slot exists. Slots come after the
+publications (`dbadmin` refuses to create a publication whose slot already
+exists), and creating one needs `REPLICATION`, so it runs as `source_user`, not
+as the application user. Cloud SQL's `postgres` user doesn't have
+`REPLICATION` either.
+
+- **With the Hermetiq chart,** set `olap.cdc.replicationSlots.enabled` and the
+  Secret holding `source_user`'s password. The schema Job then runs
+  `dbadmin ensure-cdc-slots` right after it creates the publications.
+- **By hand,** run `dbadmin ensure-cdc-slots --cdc-publication-prefix=<publication_prefix>`
+  with `DB_USER` set to `source_user`, or the SQL it runs:
+
+  ```sql
+  SELECT pg_create_logical_replication_slot('<publication_prefix>_core', 'pgoutput');
+  SELECT pg_create_logical_replication_slot('<publication_prefix>_cache', 'pgoutput');
+  ```
+
+Skip the cache slot when `cache_stream_enabled = false`
+(`ensure-cdc-slots --cache-slot=false`). A slot retains WAL from the moment it
+exists, so create the slots just before the apply that starts the streams. The
+module never creates or drops a slot.
+
+## Usage
+
+```hcl
+module "analytics" {
+  source = "git::https://github.com/Hermetiq/hermetiq-k8s.git//iac/gcp-analytics?ref=<release>"
+
+  project            = "acme-analytics"
+  location           = "europe-west1"
+  landing_dataset    = "hermetiq_landing"
+  analytics_dataset  = "hermetiq_analytics"
+  source_database    = "hermetiq"
+  resource_prefix    = "hermetiq"
+  publication_prefix = "hermetiq_analytics"
+
+  project_number        = "123456789012"
+  owner_email           = "data-platform@acme.example"
+  source_password       = var.datastream_password
+  source_ca_certificate = file("server-ca.pem")
+
+  # A private address, reached through a Datastream private connection you created.
+  source_host               = "10.20.0.5"
+  source_private_connection = "projects/acme-analytics/locations/europe-west1/privateConnections/hermetiq-pg"
+
+  # The chart's API service account, bound to the reader identity.
+  reader_ksa = { namespace = "hermetiq", name = "bep-nats" }
+
+  refresh_notification_channels = ["projects/acme-analytics/notificationChannels/1234567890"]
+
+  # Set these stage by stage; see "Apply order".
+  streams_enabled    = true
+  core_stream_state  = "RUNNING"
+  cache_stream_state = "RUNNING"
+  views_enabled      = true
+}
+```
+
+### Apply order
+
+Each step is one apply, so each stage is checked before the next one starts.
+
+1. **Defaults** (`streams_enabled = false`). Enables the APIs, and creates the
+   datasets, the connection profiles and the reader identity. Creating the
+   source profile tests the connection to PostgreSQL. If you connect over a
+   public address, allow `datastream_static_ips` on the database first.
+2. **Database setup.** Run `dbadmin migrate --cdc-publication-prefix`, then
+   create the replication slots as `source_user` (see above), in that order.
+   With the Hermetiq chart both are one upgrade: `olap.cdc.publicationPrefix`
+   and `olap.cdc.replicationSlots`.
+3. **Streams:** `streams_enabled = true`, `core_stream_state = "RUNNING"`,
+   `cache_stream_state = "RUNNING"`. Runs the landing DDL, waits for it,
+   checks every landing table and starts both streams, which backfill all
+   rows.
+4. **Wait for the backfill**: both streams `RUNNING` without errors, and the
+   landing tables filling.
+5. **Views:** `views_enabled = true`. Creates the views, the prepared tables,
+   the refresh identity and jobs, and the alert.
+6. **Turn analytics on in the chart.** Put `bep_nats_env` in `api.env`. If you
+   didn't set `reader_ksa`, bind the API's Kubernetes service account to
+   `reader_service_account` yourself (the chart's `gcpWorkloadIdentity`).
+
+Readers serve a family only while its refresh marker is younger than 45
+minutes. A new install reports analytics as unavailable until the first
+refresh publishes each marker. That is normal: it doesn't mean zero results.
+
+At each stage, `tofu apply` checks every rule before it changes anything. For
+example:
+- views need streams, and need each enabled stream `RUNNING` or `PAUSED`;
+- a `PAUSED` stream needs `allow_paused_slot_retention`;
+- `tables` may only name contract tables;
+- every bundle input must match the contract's pattern.
+
+When streams are enabled, the module:
+1. runs one BigQuery DDL job per stream, which creates any missing landing
+   tables;
+2. waits for each job to finish, and fails if it failed;
+3. reads every landing table and compares it with the contract: columns and
+   types, primary key, `DAY` partitioning and the `hermetiq_landing_layout`
+   label, and clustering. Columns the contract doesn't list are allowed.
+
+Any difference fails the apply before a stream starts. The error names every
+table and difference. A table in an older layout needs
+`dbadmin olap-landing-layout --migrate` with the streams paused.
+
+## Inputs
+
+**Contract inputs.** Each is validated against the contract's pattern:
+`project`, `location`, `landing_dataset`, `analytics_dataset`,
+`source_database`, `source_schema` (default `public`), `resource_prefix` (at
+most 16 characters) and `publication_prefix`.
+
+**Resource inputs:**
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `project_number` | required | Names the Datastream service agent, which gets WRITER on the landing dataset |
+| `owner_email` | required | OWNER of both datasets |
+| `analyst_emails` | `[]` | READER on the analytics dataset |
+| `source_host`, `source_port`, `source_user` | host required, `5432`, `datastream_user` | PostgreSQL connection |
+| `source_password`, `source_ca_certificate` | required, sensitive | Credentials and the server CA |
+| `source_private_connection` | `null` | Your Datastream private connection, as `projects/<p>/locations/<l>/privateConnections/<id>` |
+| `source_ssh_tunnel`, `source_ssh_private_key` | `null` | Bastion (`hostname`, `username`, `port` default 22) and its PEM key, for a forward SSH tunnel. `source_host` is then the address as the bastion sees it |
+| `reader_ksa` | `null` | Kubernetes service account (`namespace`, `name`, optional `workload_identity_project`) that gets Workload Identity on the reader account |
+| `existing_service_accounts` | `null` | Existing `reader` and/or `refresh` accounts to use instead of creating them; see below |
+| `enable_project_services` | `true` | Enable the BigQuery, Datastream, Cloud Scheduler, Logging, Monitoring and IAM APIs |
+| `refresh_notification_channels` | `[]` | Channels for the refresh-failure alert |
+| `streams_enabled`, `views_enabled` | `false` | Stage switches; see Apply order |
+| `cache_stream_enabled` | `true` | Carry the cache tables on their own stream |
+| `core_stream_state`, `cache_stream_state` | `NOT_STARTED` | `NOT_STARTED`, `RUNNING` or `PAUSED` |
+| `allow_paused_slot_retention` | `false` | Allow `PAUSED`; PostgreSQL keeps WAL for a paused stream |
+| `tables` | `null` (all) | Provision only these contract tables |
+| `landing_job_nonce` | `""` | Re-run unchanged landing DDL |
+| `wait_for_landing_jobs` | `true` | Wait for each landing DDL job; needs `curl` |
+| `wait_for_refresh_metrics` | `true` | Before creating the refresh-failure alert, wait until Cloud Monitoring knows its new log metrics (otherwise the first apply can fail with 404); needs `curl` |
+| `bundle_dir` | `null` (`../bundle`) | Where the contract bundle is |
+| `refresh_log_bucket` | `null` | Keep refresh failure logs in their own bucket; see Alerting |
+
+### Existing accounts, or IAM managed elsewhere
+
+`existing_service_accounts` names accounts the module shouldn't create. Each
+field is optional; a field you leave out is created here.
+
+- **An install that already runs** usually has an account bep-nats runs as
+  (the chart's `gcpWorkloadIdentity.serviceAccount`). Name it as `reader`, and
+  the module grants it READER on the analytics dataset instead of creating a
+  new reader:
+
+  ```hcl
+  existing_service_accounts = {
+    reader = "<account bep-nats runs as>@<project>.iam.gserviceaccount.com"
+  }
+  ```
+
+  That account also needs `roles/bigquery.jobUser` on `project`, if it doesn't
+  have it already.
+- **Where a separate team grants IAM,** name both, created and granted there.
+  The refresh account must belong to `project`: Cloud Scheduler only runs a
+  job as a service account of the job's own project. The reader may live in
+  another project.
+
+  ```hcl
+  existing_service_accounts = {
+    reader  = "<reader>@<project>.iam.gserviceaccount.com"
+    refresh = "<refresh>@<project>.iam.gserviceaccount.com"
+  }
+  ```
+
+For each account you name, the module creates no service account, project IAM
+binding or (for the reader) Workload Identity binding, and refuses
+`reader_ksa` with an existing reader. It still names the accounts in the
+dataset ACLs it owns (READER on analytics for the reader; WRITER on analytics
+and READER on landing for the refresh account, once `views_enabled` is on) and
+runs the Scheduler jobs as the refresh account. Whoever manages a named account
+grants:
+
+- `roles/bigquery.jobUser` on the project;
+- for the reader, `roles/iam.workloadIdentityUser` for the API's Kubernetes
+  service account;
+- for the refresh account, `iam.serviceAccounts.actAs` to the identity that
+  applies the module.
+
+## Outputs
+
+- `landing_dataset`, `analytics_dataset`, `location`, `source_database`,
+  `source_schema`;
+- `core_stream`, `core_publication`, `core_replication_slot`, and the same for
+  `cache`;
+- `reader_service_account`, `refresh_service_account_email`;
+- `datastream_static_ips`;
+- `prepared_tables`;
+- `olap_contract_version`;
+- `bep_nats_env`.
+
+`bep_nats_env` holds the API's environment:
+- `QUERY_OLAP_PROVIDER=bigquery` and `QUERY_OLAP_MODE=on`;
+- `QUERY_OLAP_BQ_PROJECT`, `QUERY_OLAP_BQ_DATASET` and `QUERY_OLAP_BQ_LOCATION`;
+- `QUERY_OLAP_BQ_LANDING_DATASET`, when the landing dataset isn't the
+  analytics dataset with `_analytics` replaced by `_landing`;
+- `QUERY_OLAP_BQ_LANDING_TABLE_PREFIX`, when `source_schema` isn't `public`.
+
+## Alerting
+
+The module creates two log-based metrics and one alert policy,
+`<resource_prefix> analytics refresh failed`:
+
+- `<resource_prefix>-analytics-refresh-failures` counts refresh jobs that ran
+  and failed. Its source is the BigQuery data-access audit log.
+- `<resource_prefix>-analytics-refresh-submit-failures` counts Cloud Scheduler
+  attempts that failed before BigQuery created a job, for example a 403 from
+  `jobs.insert` after the refresh account lost a permission.
+
+Log-based metrics count entries as Cloud Logging receives them, so the alert
+works even when your project's `_Default` sink is disabled or excludes these
+logs. In that case, though, nobody can read the entries in Logs Explorer. Set
+`refresh_log_bucket = {}` to route just these entries to a log bucket,
+`<resource_prefix>-analytics-refresh`, kept for 30 days by default.
+
+Stale or missing publication markers are alerted on by the chart's monitoring,
+not by this module.
+
+## Operations
+
+- **Upgrading the contract.** The module refuses a bundle whose major
+  `contract_version` isn't 1. A minor version is additive: `tofu apply`
+  updates views and Scheduler bodies in place. If the landing DDL changed, a
+  new job runs. Check `olap_contract_version` against the release notes.
+- **Pausing a stream.** Set its state to `PAUSED` with
+  `allow_paused_slot_retention = true`. PostgreSQL retains WAL while it's
+  paused, so keep the window short.
+- **Removing a stream, or turning `cache_stream_enabled` off.** Streams,
+  profiles and datasets have `prevent_destroy`, so the plan fails until you
+  remove the protection on purpose. Drop the stream's replication slot (named
+  as in the `*_replication_slot` output) in the same change, or PostgreSQL
+  keeps retaining WAL. Turning the cache stream back on needs its slot created
+  again first.
+- **Destroying.** Datasets, connection profiles and streams have
+  `prevent_destroy`. Prepared, marker and state tables have
+  `deletion_protection`. A destroy fails until you remove those deliberately.
+  Datasets are never deleted with contents.
+- **Dataset ACLs** are authoritative: a grant added outside the module
+  disappears on the next apply that touches the dataset.
+- **Rotating the server CA.** Datastream doesn't return the CA, so the module
+  ignores changes to the source profile's TLS settings. Update the profile in
+  the Datastream console or API to trust both the old and new CA, then set
+  `source_ca_certificate` to the same bundle.
+- **Rotating the password.** Create a second user with the same grants
+  (`dbadmin migrate --cdc-publication-prefix <prefix> --cdc-role <user>`).
+  Switch `source_user` and `source_password` and apply. Once the stream is
+  `RUNNING` and landing data is fresh, drop the old user.
+- **Re-running landing DDL.** A job ID hashes the DDL, so a new bundle runs
+  new jobs. To run unchanged DDL again, for example after its job aged out of
+  BigQuery's six-month job history, change `landing_job_nonce`. A failed job
+  fails the apply with BigQuery's error. A wait that times out after 10 minutes
+  fails it too, and the next apply waits again.
+- **Recovering a lost prepared table.** Each prepared family is one recovery
+  unit: its fact tables together with their snapshot and marker rows.
+  - Test facts: `test_summary_facts_v1`, `test_attempt_facts_v1` and
+    `test_fact_snapshots_v1` (refresh job `<resource_prefix>-test-facts-refresh`).
+  - Target trends: `target_trend_rollups_v1`, whose `grouping_id = 3` rows are
+    hour headers and whose `grouping_id = 7` row is the marker (refresh job
+    `<resource_prefix>-target-trends-refresh`).
+
+  To repair a lost, corrupted or recreated table:
+  1. Pause that family's Scheduler job and wait for any submitted job to
+     finish.
+  2. Reset every table in the family: fact rows and all header and marker
+     rows. Never keep old hour headers after recreating a single fact table;
+     they would tell the refresh those hours are already prepared.
+  3. Resume the job. The refresh then prepares history over several passes,
+     and Hermetiq reports the family unavailable until its marker publishes.
+
+  The `*_refresh_state_v1` tables hold only a concurrency fence and can stay.
+
+## Tests
+
+Every test is plan-only with a mock provider and needs no credentials:
+
+```bash
+tofu init -backend=false
+tofu test
+sh tests/wait_for_bigquery_job_test.sh
+sh tests/wait_for_metric_descriptors_test.sh
+```
+
+CI runs the same checks with `.buildkite/scripts/opentofu-checks.sh`.
+`../bundle` is generated with each Hermetiq release and copied in; don't edit
+it here.
+
+The module uses only features OpenTofu and Terraform share.

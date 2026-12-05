@@ -20,6 +20,21 @@ kind: Job
      settings file (validate.yaml enforces sha256 and hook mode). */}}
 {{- $projectSettings := .Values.bootstrap.projectSettings | default dict }}
 {{- $settingsConfigMap := dig "configMap" "name" "" $projectSettings }}
+{{- /* olap.cdc.publicationPrefix makes migrate reconcile the CDC publications
+     and column grants the BigQuery analytics module's streams read. */}}
+{{- $cdc := (.Values.olap | default dict).cdc | default dict }}
+{{- $cdcArgs := "" }}
+{{- if $cdc.publicationPrefix }}
+{{- $cdcArgs = printf " --cdc-publication-prefix=%s --cdc-role=%s" ($cdc.publicationPrefix | quote) ($cdc.role | default "datastream_user" | quote) }}
+{{- end }}
+{{- /* olap.cdc.replicationSlots creates the slots right after migrate, as the
+     replication role: creating a slot needs REPLICATION, which the app user
+     lacks. validate.yaml requires the prefix and the password Secret. */}}
+{{- $cdcSlots := $cdc.replicationSlots | default dict }}
+{{- $cdcSlotsCommand := "" }}
+{{- if and $cdc.publicationPrefix $cdcSlots.enabled }}
+{{- $cdcSlotsCommand = printf "DB_USER=\"$CDC_SLOT_USER\" DB_PASSWORD=\"$CDC_SLOT_PASSWORD\" /app/dbadmin ensure-cdc-slots --cdc-publication-prefix=%s%s" ($cdc.publicationPrefix | quote) (ternary "" " --cache-slot=false" (ne (toString $cdcSlots.cacheSlot) "false")) }}
+{{- end }}
 {{- $settingsKey := dig "configMap" "key" "project-settings.json" $projectSettings }}
 {{- $settingsSecret := dig "existingSecret" "" $projectSettings }}
 metadata:
@@ -112,7 +127,11 @@ spec:
               fi
               echo "running database migrations..."
               {{- if $settingsConfigMap }}
-              /app/dbadmin migrate
+              /app/dbadmin migrate{{ $cdcArgs }}
+              {{- if $cdcSlotsCommand }}
+              echo "ensuring CDC replication slots..."
+              {{ $cdcSlotsCommand }}
+              {{- end }}
               echo "applying declared project settings..."
               exec /app/dbadmin apply-project-settings \
               {{- if and .Values.bootstrap.projectName .Values.bootstrap.projectId }}
@@ -126,8 +145,12 @@ spec:
                 --expect-sha256={{ dig "configMap" "sha256" "" $projectSettings | quote }} \
                 --source={{ printf "configmap/%s#%s" $settingsConfigMap $settingsKey | quote }} \
                 --secrets-dir=/etc/hermetiq/project-settings-secrets
+              {{- else if $cdcSlotsCommand }}
+              /app/dbadmin migrate{{ $cdcArgs }}
+              echo "ensuring CDC replication slots..."
+              {{ $cdcSlotsCommand }}
               {{- else }}
-              exec /app/dbadmin migrate
+              exec /app/dbadmin migrate{{ $cdcArgs }}
               {{- end }}
           env:
 {{- with .Values.bootstrap.env }}
@@ -150,6 +173,15 @@ spec:
                   key: {{ .Values.postgres.password.existingSecretKey }}
             - name: PGSSLMODE
               value: {{ .Values.postgres.sslMode | quote }}
+            {{- if $cdcSlotsCommand }}
+            - name: CDC_SLOT_USER
+              value: {{ $cdc.role | default "datastream_user" | quote }}
+            - name: CDC_SLOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $cdcSlots.password.existingSecret | quote }}
+                  key: {{ $cdcSlots.password.existingSecretKey | default "password" | quote }}
+            {{- end }}
           resources:
             {{- toYaml .Values.bootstrap.resources | nindent 12 }}
           volumeMounts:

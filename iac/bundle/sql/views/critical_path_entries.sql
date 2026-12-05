@@ -1,0 +1,1 @@
+SELECT `id`, `project_id`, `invocation_start_time`, `invocation_id`, `position`, `duration_seconds`, `pct_remote`, `task`, `action_label`, `phases` FROM `${project}.${landing_dataset}.${source_schema}_critical_path_entries`

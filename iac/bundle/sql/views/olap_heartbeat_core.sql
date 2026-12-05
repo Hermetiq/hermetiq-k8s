@@ -1,0 +1,1 @@
+SELECT `stream_id`, `emitted_at` FROM `${project}.${landing_dataset}.${source_schema}_olap_heartbeat_core`

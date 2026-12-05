@@ -392,3 +392,40 @@
     {{- end -}}
   {{- end -}}
 {{- end -}}
+{{- $olap := .Values.olap | default dict -}}
+{{- $olapBigQuery := $olap.bigquery | default dict -}}
+{{- if $olapBigQuery.enabled -}}
+  {{- if not (regexMatch "^[a-z][a-z0-9-]{4,28}[a-z0-9]$" (toString ($olapBigQuery.project | default ""))) -}}
+    {{- fail "olap.bigquery.project must be a GCP project ID when olap.bigquery.enabled=true" -}}
+  {{- end -}}
+  {{- if not (regexMatch "^[A-Za-z0-9_]{1,1000}$" (toString ($olapBigQuery.dataset | default ""))) -}}
+    {{- fail "olap.bigquery.dataset must be a BigQuery dataset ID when olap.bigquery.enabled=true" -}}
+  {{- end -}}
+  {{- if not (regexMatch "^[a-z][a-z0-9-]*[a-z0-9]$" (toString ($olapBigQuery.location | default ""))) -}}
+    {{- fail "olap.bigquery.location must be a BigQuery location such as us-central1 when olap.bigquery.enabled=true" -}}
+  {{- end -}}
+  {{- if and $olapBigQuery.landingDataset (not (regexMatch "^[A-Za-z0-9_]{1,1000}$" (toString $olapBigQuery.landingDataset))) -}}
+    {{- fail "olap.bigquery.landingDataset must be a BigQuery dataset ID" -}}
+  {{- end -}}
+  {{- if and $olapBigQuery.landingTablePrefix (not (regexMatch "^[A-Za-z0-9_]+$" (toString $olapBigQuery.landingTablePrefix))) -}}
+    {{- fail "olap.bigquery.landingTablePrefix may only contain letters, digits and underscores" -}}
+  {{- end -}}
+{{- end -}}
+{{- $olapCDC := $olap.cdc | default dict -}}
+{{- $olapCDCSlots := $olapCDC.replicationSlots | default dict -}}
+{{- if $olapCDCSlots.enabled -}}
+  {{- if not $olapCDC.publicationPrefix -}}
+    {{- fail "olap.cdc.replicationSlots.enabled requires olap.cdc.publicationPrefix" -}}
+  {{- end -}}
+  {{- if not (dig "password" "existingSecret" "" $olapCDCSlots) -}}
+    {{- fail "olap.cdc.replicationSlots.enabled requires olap.cdc.replicationSlots.password.existingSecret (the Secret holding olap.cdc.role's password)" -}}
+  {{- end -}}
+{{- end -}}
+{{- if $olapCDC.publicationPrefix -}}
+  {{- if not (regexMatch "^[a-z_][a-z0-9_]{0,56}$" (toString $olapCDC.publicationPrefix)) -}}
+    {{- fail "olap.cdc.publicationPrefix must match ^[a-z_][a-z0-9_]{0,56}$ (the module's publication_prefix)" -}}
+  {{- end -}}
+  {{- if not (regexMatch "^[a-z_][a-z0-9_]{0,62}$" (toString ($olapCDC.role | default "datastream_user"))) -}}
+    {{- fail "olap.cdc.role must be a PostgreSQL role name of lowercase letters, digits and underscores" -}}
+  {{- end -}}
+{{- end -}}

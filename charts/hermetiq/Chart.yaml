@@ -15,6 +15,8 @@ annotations:
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
     - kind: added
+      description: "Add optional BigQuery analytics values: olap.bigquery sets the API's QUERY_OLAP_* settings from the iac/gcp-analytics OpenTofu module's outputs (api.env still wins), olap.cdc.publicationPrefix makes the schema Job create the CDC publications and column grants the module's streams read, and olap.cdc.replicationSlots makes it create the replication slots as the Datastream role (needs images with dbadmin ensure-cdc-slots). All are off by default"
+    - kind: added
       description: "gateway.policies chooses the Gateway API implementation the chart renders policies for: envoyGateway (default), kgateway, or none. With kgateway, each route's timeout and CORS render as a kgateway TrafficPolicy; with kgateway or none, no Envoy Gateway kind renders, even when assistant.enabled is true"
     - kind: added
       description: "Microsoft Entra ID option: JWT profiles accept credentialUse mcp and classification entra (delegatedScope, applicationRole), plus api.mcpScopesSupported, api.mcpAuthorizationServerMetadataUrl, api.credentialHelper.entra and dashboard.oauth2Proxy.codeChallengeMethod. The new profile fields need application images with Entra support; see docs/entra-id.md"

@@ -123,6 +123,73 @@
         }
       }
     },
+    "olap": {
+      "type": "object",
+      "description": "Optional BigQuery analytics store, provisioned by the OpenTofu module in iac/gcp-analytics.",
+      "additionalProperties": false,
+      "properties": {
+        "bigquery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "project": {
+              "type": "string"
+            },
+            "dataset": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
+            "landingDataset": {
+              "type": "string"
+            },
+            "landingTablePrefix": {
+              "type": "string"
+            }
+          }
+        },
+        "cdc": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "publicationPrefix": {
+              "type": "string"
+            },
+            "role": {
+              "type": "string"
+            },
+            "replicationSlots": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "cacheSlot": {
+                  "type": "boolean"
+                },
+                "password": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "existingSecret": {
+                      "type": "string"
+                    },
+                    "existingSecretKey": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "redis": {
       "type": "object",
       "properties": {
