@@ -60,6 +60,7 @@ spec:
     fallback:
       failureThreshold: 3
       replicas: 1
+      behavior: currentReplicasIfHigher
     prometheus:
       serverAddress: http://vmselect-vmks.hermetiq.svc.cluster.local:8481/select/0/prometheus
       metricName: worker_ubuntu24_04_active_or_queued_tasks
