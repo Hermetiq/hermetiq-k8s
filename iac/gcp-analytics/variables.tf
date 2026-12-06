@@ -87,21 +87,21 @@ variable "project_number" {
 }
 
 variable "owner_email" {
-  description = "User or group that owns both datasets."
+  description = "User or group that owns both datasets: an email, or user:, group: or serviceAccount: and an email. A plain email is a user; a Google Group needs group:."
   type        = string
   validation {
-    condition     = strcontains(var.owner_email, "@")
-    error_message = "owner_email must be an explicit owner email."
+    condition     = can(regex("^((user|group|serviceAccount):)?[^:@\\s]+@[^:@\\s]+$", var.owner_email))
+    error_message = "owner_email must be an email, optionally prefixed with user:, group: or serviceAccount:."
   }
 }
 
 variable "analyst_emails" {
-  description = "Users or groups granted READER on the analytics dataset."
+  description = "Users or groups granted READER on the analytics dataset, written like owner_email."
   type        = list(string)
   default     = []
   validation {
-    condition     = alltrue([for email in var.analyst_emails : strcontains(email, "@")])
-    error_message = "invalid analyst email."
+    condition     = alltrue([for email in var.analyst_emails : can(regex("^((user|group|serviceAccount):)?[^:@\\s]+@[^:@\\s]+$", email))])
+    error_message = "each analyst must be an email, optionally prefixed with user:, group: or serviceAccount:."
   }
 }
 

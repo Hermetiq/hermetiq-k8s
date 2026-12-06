@@ -1,13 +1,26 @@
+{{- /* With CDC on, retention waits until every Datastream slot reading a
+     table is active and caught up, so a stalled stream can't lose rows the
+     warehouse hasn't copied yet. dbadmin turns this on by itself only when
+     QUERY_OLAP_MODE=on, which these Jobs don't get and which an API rollback
+     to Postgres would clear, so it follows olap.cdc instead. */}}
+{{- $cdc := (.Values.olap | default dict).cdc | default dict }}
+{{- $cdcGuard := list }}
+{{- if $cdc.publicationPrefix }}
+{{- $cdcGuard = list "--require-cdc-caught-up" (printf "--cdc-publication-prefix=%s" $cdc.publicationPrefix) }}
+{{- if eq (toString $cdc.cacheStream) "false" }}
+{{- $cdcGuard = append $cdcGuard "--cdc-cache-stream=false" }}
+{{- end }}
+{{- end }}
 {{- if .Values.partitionMaintenance.enabled }}
 {{/* No --retention-days here: run-maintenance reads retention from
      public.part_config, and dbadmin logs a WARNING and ignores the flag.
      bootstrap.retentionDays only seeds retention on first bootstrap; change it
      later with an UPDATE on public.part_config. */ -}}
-{{ include "hermetiq-core.dbadminCronJob" (dict "root" . "name" (include "hermetiq-core.partitionMaintenanceName" .) "schedule" .Values.partitionMaintenance.schedule "workload" .Values.partitionMaintenance "args" (list "run-maintenance")) }}
+{{ include "hermetiq-core.dbadminCronJob" (dict "root" . "name" (include "hermetiq-core.partitionMaintenanceName" .) "schedule" .Values.partitionMaintenance.schedule "workload" .Values.partitionMaintenance "args" (concat (list "run-maintenance") $cdcGuard)) }}
 ---
 {{- end }}
 {{- if .Values.progressesPartitionMaintenance.enabled }}
-{{ include "hermetiq-core.dbadminCronJob" (dict "root" . "name" (include "hermetiq-core.progressesPartitionMaintenanceName" .) "schedule" .Values.progressesPartitionMaintenance.schedule "workload" .Values.progressesPartitionMaintenance "args" (list "run-maintenance" "--parent-table=public.progresses")) }}
+{{ include "hermetiq-core.dbadminCronJob" (dict "root" . "name" (include "hermetiq-core.progressesPartitionMaintenanceName" .) "schedule" .Values.progressesPartitionMaintenance.schedule "workload" .Values.progressesPartitionMaintenance "args" (concat (list "run-maintenance" "--parent-table=public.progresses") $cdcGuard)) }}
 ---
 {{- end }}
 {{- if .Values.targetTrendsRefresh.enabled }}

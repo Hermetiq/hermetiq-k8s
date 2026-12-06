@@ -67,7 +67,8 @@ as the application user. Cloud SQL's `postgres` user doesn't have
   ```
 
 Skip the cache slot when `cache_stream_enabled = false`
-(`ensure-cdc-slots --cache-slot=false`). A slot retains WAL from the moment it
+(`ensure-cdc-slots --cache-slot=false`, or the chart's
+`olap.cdc.cacheStream: false`). A slot retains WAL from the moment it
 exists, so create the slots just before the apply that starts the streams. The
 module never creates or drops a slot.
 
@@ -86,7 +87,7 @@ module "analytics" {
   publication_prefix = "hermetiq_analytics"
 
   project_number        = "123456789012"
-  owner_email           = "data-platform@acme.example"
+  owner_email           = "group:data-platform@acme.example"
   source_password       = var.datastream_password
   source_ca_certificate = file("server-ca.pem")
 
@@ -127,9 +128,38 @@ Each step is one apply, so each stage is checked before the next one starts.
    landing tables filling.
 5. **Views:** `views_enabled = true`. Creates the views, the prepared tables,
    the refresh identity and jobs, and the alert.
-6. **Turn analytics on in the chart.** Put `bep_nats_env` in `api.env`. If you
-   didn't set `reader_ksa`, bind the API's Kubernetes service account to
-   `reader_service_account` yourself (the chart's `gcpWorkloadIdentity`).
+6. **Turn analytics on in the chart.** The API needs two things to act as the
+   reader account, and the module makes only the first:
+   - the IAM binding that lets the Kubernetes service account impersonate
+     `reader_service_account`. `reader_ksa` creates it; without `reader_ksa`,
+     grant `roles/iam.workloadIdentityUser` on that account to
+     `serviceAccount:<project>.svc.id.goog[<namespace>/<name>]` yourself;
+   - the `iam.gke.io/gcp-service-account` annotation on that Kubernetes
+     service account. The chart adds it with `gcpWorkloadIdentity`, always,
+     whether or not you set `reader_ksa`.
+
+   Copy `bep_nats_env` into `olap.bigquery` and `reader_service_account` into
+   `gcpWorkloadIdentity`:
+
+   ```yaml
+   olap:
+     bigquery:
+       enabled: true
+       project: acme-analytics       # QUERY_OLAP_BQ_PROJECT
+       dataset: hermetiq_analytics   # QUERY_OLAP_BQ_DATASET
+       location: europe-west1        # QUERY_OLAP_BQ_LOCATION
+   gcpWorkloadIdentity:
+     enabled: true
+     serviceAccount: hermetiq-olap-reader@acme-analytics.iam.gserviceaccount.com   # reader_service_account
+   ```
+
+   The API runs as the chart's `serviceAccount.name` (default `bep-nats`), so
+   that is the `name` in `reader_ksa`. If you manage that account outside the
+   chart (`serviceAccount.create: false`), the chart can't annotate it: add
+   the annotation where it's managed. To check, run
+   `kubectl -n <namespace> get serviceaccount <name> -o yaml` and look for the
+   annotation, then open the dashboard's Targets page: it shows data
+   once the first refresh publishes, not an authentication error.
 
 Readers serve a family only while its refresh marker is younger than 45
 minutes. A new install reports analytics as unavailable until the first
@@ -166,13 +196,13 @@ most 16 characters) and `publication_prefix`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `project_number` | required | Names the Datastream service agent, which gets WRITER on the landing dataset |
-| `owner_email` | required | OWNER of both datasets |
-| `analyst_emails` | `[]` | READER on the analytics dataset |
+| `owner_email` | required | OWNER of both datasets. A plain email is a user; write a Google Group as `group:<email>` (also `user:` and `serviceAccount:`) |
+| `analyst_emails` | `[]` | READER on the analytics dataset, written like `owner_email` |
 | `source_host`, `source_port`, `source_user` | host required, `5432`, `datastream_user` | PostgreSQL connection |
 | `source_password`, `source_ca_certificate` | required, sensitive | Credentials and the server CA |
 | `source_private_connection` | `null` | Your Datastream private connection, as `projects/<p>/locations/<l>/privateConnections/<id>` |
 | `source_ssh_tunnel`, `source_ssh_private_key` | `null` | Bastion (`hostname`, `username`, `port` default 22) and its PEM key, for a forward SSH tunnel. `source_host` is then the address as the bastion sees it |
-| `reader_ksa` | `null` | Kubernetes service account (`namespace`, `name`, optional `workload_identity_project`) that gets Workload Identity on the reader account |
+| `reader_ksa` | `null` | Kubernetes service account (`namespace`, `name`, optional `workload_identity_project`) allowed to impersonate the reader account. It creates the IAM binding only; the account still needs the chart's `gcpWorkloadIdentity` annotation (Apply order, step 6) |
 | `existing_service_accounts` | `null` | Existing `reader` and/or `refresh` accounts to use instead of creating them; see below |
 | `enable_project_services` | `true` | Enable the BigQuery, Datastream, Cloud Scheduler, Logging, Monitoring and IAM APIs |
 | `refresh_notification_channels` | `[]` | Channels for the refresh-failure alert |
@@ -267,8 +297,21 @@ logs. In that case, though, nobody can read the entries in Logs Explorer. Set
 `refresh_log_bucket = {}` to route just these entries to a log bucket,
 `<resource_prefix>-analytics-refresh`, kept for 30 days by default.
 
-Stale or missing publication markers are alerted on by the chart's monitoring,
-not by this module.
+This alert sees only failures. A paused Scheduler job, a run that never
+starts, or a refresh that succeeds without publishing leaves no failed job, so
+it can't catch them: analytics just go unavailable 45 minutes after the last
+publication. Those show up in the markers, which the API checks and reports as
+`hermetiq_olap_publication_status{family, status}` (`fresh`, `stale`,
+`missing`, `invalid`, `error`) and `hermetiq_olap_publication_age_seconds`,
+over OTLP, from application v1.0.4. The module doesn't alert on them. To get
+alerts:
+
+- **With VictoriaMetrics**, set the chart's `olap.bigquery.alerts.enabled`. It
+  renders a VMRule with three alerts: not fresh for 15 minutes (critical),
+  missing for an hour on an install that has never had a stale marker
+  (warning, as on a new install), and not reported for 30 minutes (warning).
+- **With another Prometheus-compatible stack**, copy the rules from the chart's
+  `templates/vmrule-olap-publication.yaml` into your own alerting.
 
 ## Operations
 

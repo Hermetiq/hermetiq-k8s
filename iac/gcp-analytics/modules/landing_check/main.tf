@@ -47,13 +47,21 @@ locals {
     })
   }
 
+  # tables.get gives a repeated field the type of one element, with
+  # mode = "REPEATED". Every contract column is a scalar, so an array is
+  # reported as ARRAY<type>. NULLABLE (or no mode) and REQUIRED both pass: the
+  # contract doesn't say whether a column is nullable, and Datastream makes the
+  # primary key columns REQUIRED.
   got = {
     for name, table in var.observed : name => {
       columns = {
-        for field in jsondecode(table.schema) : field.name => lookup(
-          local.type_aliases,
-          upper(trimspace(split("(", field.type)[0])),
-          upper(trimspace(split("(", field.type)[0])),
+        for field in jsondecode(table.schema) : field.name => format(
+          upper(try(field.mode, "NULLABLE")) == "REPEATED" ? "ARRAY<%s>" : "%s",
+          lookup(
+            local.type_aliases,
+            upper(trimspace(split("(", field.type)[0])),
+            upper(trimspace(split("(", field.type)[0])),
+          ),
         )
       }
       primary_key  = try(tolist(table.table_constraints[0].primary_key[0].columns), [])

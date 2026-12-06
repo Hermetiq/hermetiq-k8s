@@ -1,3 +1,17 @@
+# BigQuery dataset ACLs take a Google Group as group_by_email and everyone else,
+# service accounts included, as user_by_email. Principals are written as IAM
+# members (group:, user:, serviceAccount:); a plain email is a user.
+locals {
+  principals = {
+    for principal in concat([var.owner_email], var.analyst_emails) : principal => {
+      group = startswith(principal, "group:")
+      email = replace(principal, "/^(user|group|serviceAccount):/", "")
+    }
+  }
+  owner    = local.principals[var.owner_email]
+  analysts = [for principal in distinct(var.analyst_emails) : local.principals[principal]]
+}
+
 resource "google_bigquery_dataset" "analytics" {
   project                    = var.project
   location                   = var.location
@@ -6,18 +20,20 @@ resource "google_bigquery_dataset" "analytics" {
   delete_contents_on_destroy = false
 
   access {
-    role          = "OWNER"
-    user_by_email = var.owner_email
+    role           = "OWNER"
+    user_by_email  = local.owner.group ? null : local.owner.email
+    group_by_email = local.owner.group ? local.owner.email : null
   }
   access {
     role          = "OWNER"
     special_group = "projectOwners"
   }
   dynamic "access" {
-    for_each = var.analyst_emails
+    for_each = local.analysts
     content {
-      role          = "READER"
-      user_by_email = access.value
+      role           = "READER"
+      user_by_email  = access.value.group ? null : access.value.email
+      group_by_email = access.value.group ? access.value.email : null
     }
   }
   access {
@@ -47,8 +63,9 @@ resource "google_bigquery_dataset" "landing" {
   delete_contents_on_destroy = false
 
   access {
-    role          = "OWNER"
-    user_by_email = var.owner_email
+    role           = "OWNER"
+    user_by_email  = local.owner.group ? null : local.owner.email
+    group_by_email = local.owner.group ? local.owner.email : null
   }
   access {
     role          = "OWNER"

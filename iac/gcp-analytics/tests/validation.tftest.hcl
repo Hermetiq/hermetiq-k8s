@@ -232,6 +232,70 @@ run "analyst_email" {
   expect_failures = [var.analyst_emails]
 }
 
+run "owner_group_is_a_group_grant" {
+  command = plan
+
+  variables {
+    owner_email = "group:data-platform@acme.example"
+  }
+
+  assert {
+    condition = alltrue([
+      for dataset in [google_bigquery_dataset.analytics, google_bigquery_dataset.landing] :
+      contains([for access in dataset.access : access.group_by_email if access.role == "OWNER"], "data-platform@acme.example") &&
+      !contains([for access in dataset.access : access.user_by_email], "data-platform@acme.example") &&
+      !contains([for access in dataset.access : access.user_by_email], "group:data-platform@acme.example")
+    ])
+    error_message = "a group owner isn't granted with group_by_email on both datasets"
+  }
+}
+
+run "analyst_users_and_groups" {
+  command = plan
+
+  variables {
+    analyst_emails = ["ana@acme.example", "user:bo@acme.example", "group:analysts@acme.example", "serviceAccount:bi@acme-bi.iam.gserviceaccount.com"]
+  }
+
+  assert {
+    condition = (
+      alltrue([
+        for email in ["ana@acme.example", "bo@acme.example", "bi@acme-bi.iam.gserviceaccount.com"] :
+        contains([for access in google_bigquery_dataset.analytics.access : access.user_by_email if access.role == "READER"], email)
+      ]) &&
+      !contains([for access in google_bigquery_dataset.analytics.access : access.user_by_email], "analysts@acme.example") &&
+      toset([for access in google_bigquery_dataset.analytics.access : access.group_by_email if access.role == "READER" && access.group_by_email != null]) ==
+      toset(["analysts@acme.example"])
+    )
+    error_message = "analysts aren't split into user and group grants"
+  }
+
+  assert {
+    condition     = contains([for access in google_bigquery_dataset.analytics.access : access.user_by_email if access.role == "OWNER"], "owner@acme.example")
+    error_message = "a plain owner email isn't a user grant"
+  }
+}
+
+run "analyst_unknown_principal_type" {
+  command = plan
+
+  variables {
+    analyst_emails = ["domain:acme.example"]
+  }
+
+  expect_failures = [var.analyst_emails]
+}
+
+run "owner_unknown_principal_type" {
+  command = plan
+
+  variables {
+    owner_email = "team:owner@acme.example"
+  }
+
+  expect_failures = [var.owner_email]
+}
+
 run "source_port" {
   command = plan
 

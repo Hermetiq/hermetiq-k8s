@@ -288,6 +288,19 @@ olap:
     # QUERY_OLAP_BQ_LANDING_TABLE_PREFIX (defaults to public_).
     landingDataset: ""
     landingTablePrefix: ""
+    # A VictoriaMetrics VMRule that alerts when a family's publication marker
+    # isn't fresh, is missing, or stops being reported, so the API refuses
+    # its reads. Needs the VictoriaMetrics operator CRDs, the API's OTLP
+    # metrics reaching that VictoriaMetrics (otel.endpoint), and application
+    # images that report hermetiq_olap_publication_status (v1.0.4 or later).
+    alerts:
+      enabled: false
+      # Labels added to by (family) when several installs share one metrics
+      # store, e.g. [namespace]; they must be on the exported series.
+      groupBy: []
+      # Defaults to the chart namespace.
+      namespaceOverride: ""
+      labels: {}
   cdc:
     # The module's publication_prefix. When set, the schema Job's
     # `dbadmin migrate` creates and checks the <prefix>_core and <prefix>_cache
@@ -296,6 +309,9 @@ olap:
     publicationPrefix: ""
     # PostgreSQL role that Datastream connects as (the module's source_user).
     role: datastream_user
+    # The module's cache_stream_enabled. false skips the cache slot and keeps
+    # the retention guard from waiting on a cache stream that doesn't exist.
+    cacheStream: true
     # Create the <prefix>_core and <prefix>_cache logical replication slots in
     # the schema Job, right after migrate, connecting as role (creating a slot
     # needs REPLICATION). Existing slots are checked, never dropped. A slot
@@ -304,8 +320,6 @@ olap:
     # `dbadmin ensure-cdc-slots`.
     replicationSlots:
       enabled: false
-      # false when the module's cache_stream_enabled is false.
-      cacheSlot: true
       password:
         # Secret holding role's password.
         existingSecret: ""

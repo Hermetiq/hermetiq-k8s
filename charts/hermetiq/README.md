@@ -1117,7 +1117,15 @@ prerequisites and the apply order. The chart takes part in two steps:
    `olap.cdc.replicationSlots.password.existingSecret`. A slot retains WAL
    until its stream reads it, so enable the slots just before the module's
    `streams_enabled` apply. The role itself, with `REPLICATION`, is created by
-   your DBA; see the module README.
+   your DBA; see the module README. If the module's `cache_stream_enabled` is
+   false, set `olap.cdc.cacheStream: false` too.
+
+   From then on, the partition maintenance CronJobs drop a replicated table's
+   expired partitions only while every slot reading it is active and within
+   4 GiB of the current WAL (`run-maintenance --require-cdc-caught-up`). A
+   paused or stalled stream holds retention back, and the CronJob fails, until
+   the stream catches up. This follows `olap.cdc.publicationPrefix`, not
+   `olap.bigquery.enabled`, so it stays on while the API reads PostgreSQL.
 2. **Turning it on.** After the module's views and refresh jobs exist, copy
    its `bep_nats_env` output into `olap.bigquery` and upgrade:
 
@@ -1137,10 +1145,16 @@ prerequisites and the apply order. The chart takes part in two steps:
          enabled: true
          password:
            existingSecret: postgres-datastream   # datastream_user's password
+   gcpWorkloadIdentity:
+     enabled: true
+     serviceAccount: hermetiq-olap-reader@acme-analytics.iam.gserviceaccount.com   # reader_service_account
    ```
 
 The API reads BigQuery as its Google identity
-(`gcpWorkloadIdentity.serviceAccount`). That account needs
+(`gcpWorkloadIdentity.serviceAccount`), which the chart puts on its Kubernetes
+service account as the `iam.gke.io/gcp-service-account` annotation. The
+module's `reader_ksa` only creates the IAM binding behind it, so set
+`gcpWorkloadIdentity` either way. That account needs
 `roles/bigquery.jobUser` and READER on the analytics dataset. The module grants
 both to its `reader_service_account` output; on an install that already has an
 account, pass it to the module as `existing_service_accounts.reader`.
@@ -1150,6 +1164,24 @@ install configured through `api.env` keeps working. Readers report analytics
 as unavailable until the first refresh publishes, about 15 minutes after the
 views exist. Turning `olap.bigquery.enabled` off goes back to PostgreSQL
 without touching the store.
+
+**Freshness alerts.** `olap.bigquery.alerts.enabled` renders a VictoriaMetrics
+VMRule, `hermetiq-olap-publication`, from the API's
+`hermetiq_olap_publication_status` metric:
+
+| Alert | Fires when | Severity |
+|---|---|---|
+| `OLAPPublicationNotFresh` | A family's marker has been stale, invalid or unreadable for 15m, or missing after having been stale, so the API refuses its reads | critical |
+| `OLAPPublicationMissing` | No marker for 1h and none stale in 7d, as before a new install's first refresh | warning |
+| `OLAPPublicationStatusAbsent` | No API pod has reported the metric for 30m, so the other two can't fire | warning |
+
+It needs the VictoriaMetrics operator CRDs, the API's OTLP metrics
+(`otel.endpoint`) reaching that VictoriaMetrics, and application v1.0.4 or
+later. The rules group `by (family)`; when several installs share one metrics
+store, add a label that tells them apart with `olap.bigquery.alerts.groupBy`
+(for example `[namespace]`, if your collector sets it).
+`olap.bigquery.alerts.namespaceOverride` and `.labels` place the VMRule where
+your operator picks it up.
 
 ## Routing
 

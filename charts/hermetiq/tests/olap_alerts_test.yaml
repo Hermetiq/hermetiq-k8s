@@ -1,0 +1,76 @@
+suite: BigQuery analytics publication alerts
+templates:
+  - templates/vmrule-olap-publication.yaml
+values:
+  - ../ci-values/ci.yaml
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders nothing while BigQuery analytics is off
+    set:
+      olap.bigquery.alerts.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: alerts on stale, missing and unreported markers for both families
+    set:
+      olap.bigquery.enabled: true
+      olap.bigquery.project: acme-analytics
+      olap.bigquery.dataset: hermetiq_analytics
+      olap.bigquery.location: europe-west1
+      olap.bigquery.alerts.enabled: true
+    asserts:
+      - isKind:
+          of: VMRule
+      - equal:
+          path: metadata.name
+          value: hermetiq-olap-publication
+      - lengthEqual:
+          path: spec.groups[0].rules
+          count: 3
+      - equal:
+          path: spec.groups[0].rules[0].alert
+          value: OLAPPublicationNotFresh
+      - equal:
+          path: spec.groups[0].rules[1].alert
+          value: OLAPPublicationMissing
+      - equal:
+          path: spec.groups[0].rules[2].alert
+          value: OLAPPublicationStatusAbsent
+      - matchRegex:
+          path: spec.groups[0].rules[0].expr
+          pattern: 'max by \(family\) \(hermetiq_olap_publication_status\{status="fresh"\}\) < 1'
+      - equal:
+          path: spec.groups[0].rules[0].for
+          value: 15m
+      - equal:
+          path: spec.groups[0].rules[1].for
+          value: 1h
+      - matchRegex:
+          path: spec.groups[0].rules[2].expr
+          pattern: 'max_over_time\(hermetiq_olap_publication_status\[6h\]\)'
+
+  - it: groups by extra labels when several installs share one metrics store
+    set:
+      olap.bigquery.enabled: true
+      olap.bigquery.project: acme-analytics
+      olap.bigquery.dataset: hermetiq_analytics
+      olap.bigquery.location: europe-west1
+      olap.bigquery.alerts.enabled: true
+      olap.bigquery.alerts.groupBy: [namespace]
+      olap.bigquery.alerts.namespaceOverride: monitoring
+      olap.bigquery.alerts.labels: {team: data}
+    asserts:
+      - matchRegex:
+          path: spec.groups[0].rules[0].expr
+          pattern: 'max by \(family, namespace\)'
+      - equal:
+          path: metadata.namespace
+          value: monitoring
+      - equal:
+          path: metadata.labels.team
+          value: data
