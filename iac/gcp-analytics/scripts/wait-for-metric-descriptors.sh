@@ -18,7 +18,7 @@ now() { date +%s; }
 deadline=$(($(now) + timeout))
 
 for metric in $MON_METRICS; do
-  url="$api/projects/$MON_PROJECT/metricDescriptors/logging.googleapis.com%2Fuser%2F$metric"
+  url="$api/projects/$MON_PROJECT/metricDescriptors/logging.googleapis.com/user/$metric"
   while :; do
     remaining=$((deadline - $(now)))
     [ "$remaining" -ge 1 ] || remaining=1

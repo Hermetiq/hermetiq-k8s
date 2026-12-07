@@ -66,9 +66,9 @@ run() {
 }
 
 run waits_for_both_metrics 0 "knows metric acme-analytics-refresh-submit-failures" 404 404 200 200
-if ! grep -q 'projects/acme-analytics/metricDescriptors/logging.googleapis.com%2Fuser%2Facme-analytics-refresh-failures$' "$work/waits_for_both_metrics/urls" ||
-  ! grep -q 'metricDescriptors/logging.googleapis.com%2Fuser%2Facme-analytics-refresh-submit-failures$' "$work/waits_for_both_metrics/urls"; then
-  echo "FAIL waits_for_both_metrics: didn't read both metric descriptors"
+if ! grep -qx 'https://monitoring.googleapis.com/v3/projects/acme-analytics/metricDescriptors/logging.googleapis.com/user/acme-analytics-refresh-failures' "$work/waits_for_both_metrics/urls" ||
+  ! grep -qx 'https://monitoring.googleapis.com/v3/projects/acme-analytics/metricDescriptors/logging.googleapis.com/user/acme-analytics-refresh-submit-failures' "$work/waits_for_both_metrics/urls"; then
+  echo "FAIL waits_for_both_metrics: didn't read both metric descriptors at their unencoded paths"
   failures=$((failures + 1))
 fi
 run retries_transient_failures 0 "knows metric" 503 429 200 200
