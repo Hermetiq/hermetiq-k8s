@@ -239,22 +239,55 @@ import 'common.libsonnet'
 {{- end -}}
 {{- join "\n---\n" $parts | sha256sum -}}
 {{- end -}}
-{{/* The storage pods' config checksum. storage.jsonnet reads only
-     maximumMessageSizeBytes and global from common.libsonnet, so the settings
-     that change only the clients' side of it, storage.grpcClient.keepalive and
-     storage.sharding.extraConfig, are rendered out before hashing: turning
-     them on must not restart every storage shard. Rendering the file without
-     them, rather than hashing only what storage reads, keeps the checksum of a
-     release that sets neither unchanged, so upgrading the chart does not
-     restart storage either. */}}
+{{/* The storage pods' config checksum, given the root context and `shards`,
+     the shard count from buildbarn.storageChecksumShards. storage.jsonnet
+     reads only maximumMessageSizeBytes and global from common.libsonnet, so
+     the settings that change only the clients' side of it are rendered out
+     before hashing: storage.grpcClient.keepalive and
+     storage.sharding.extraConfig are removed, and the shard list is rendered
+     with `shards` entries instead of storage.replicas. Turning on a client
+     setting or adding a shard must not restart every storage shard. Rendering
+     the file this way, rather than hashing only what storage reads, keeps the
+     checksum of a release that sets neither client setting unchanged, so
+     upgrading the chart does not restart storage either. */}}
 {{- define "buildbarn.storageConfigChecksum" -}}
-{{- $values := deepCopy .Values -}}
+{{- $root := .root -}}
+{{- $values := deepCopy $root.Values -}}
 {{- $storage := default (dict) $values.storage -}}
 {{- $_ := set $storage "grpcClient" (omit (default (dict) $storage.grpcClient) "keepalive") -}}
 {{- $_ = set $storage "sharding" (dict) -}}
+{{- $_ = set $storage "replicas" (int .shards) -}}
 {{- $_ = set $values "storage" $storage -}}
-{{- $view := dict "Values" $values "Files" .Files "Release" .Release "Chart" .Chart "Capabilities" .Capabilities "Template" .Template -}}
-{{- include "buildbarn.configChecksum" (dict "root" . "view" $view "files" (list "common.libsonnet" "storage.jsonnet")) -}}
+{{- $view := dict "Values" $values "Files" $root.Files "Release" $root.Release "Chart" $root.Chart "Capabilities" $root.Capabilities "Template" $root.Template -}}
+{{- include "buildbarn.configChecksum" (dict "root" $root "view" $view "files" (list "common.libsonnet" "storage.jsonnet")) -}}
+{{- end -}}
+{{/* The shard count the storage config checksum is rendered with. It is
+     recorded on the StatefulSet as hermetiq.com/storage-checksum-shards and
+     kept from then on, so changing storage.replicas leaves the checksum, and
+     the running shards, alone. Hashing with no shard list at all would change
+     every existing release's checksum once and restart all of storage on the
+     upgrade that brings this in; a pinned count reproduces today's checksum
+     instead. The count is, in order:
+       - the live StatefulSet's annotation;
+       - the live StatefulSet's replicas, on the first upgrade from a chart
+         that did not record it: the count its pods' checksum was rendered
+         with, even when the same upgrade changes storage.replicas;
+       - storage.replicas, when there is no live StatefulSet.
+     lookup finds nothing in an offline render (helm template, a client-side
+     dry run, a GitOps tool that renders with helm template), so there the
+     count is storage.replicas and changing it still restarts storage. */}}
+{{- define "buildbarn.storageChecksumShards" -}}
+{{- $live := default (dict) (lookup "apps/v1" "StatefulSet" (include "buildbarn.namespace" .) (include "buildbarn.storageName" .)) -}}
+{{- $liveMeta := default (dict) (index $live "metadata") -}}
+{{- $liveSpec := default (dict) (index $live "spec") -}}
+{{- $pinned := index (default (dict) (index $liveMeta "annotations")) "hermetiq.com/storage-checksum-shards" -}}
+{{- if $pinned -}}
+{{- int $pinned -}}
+{{- else if hasKey $liveSpec "replicas" -}}
+{{- int (index $liveSpec "replicas") -}}
+{{- else -}}
+{{- int .Values.storage.replicas -}}
+{{- end -}}
 {{- end -}}
 {{- define "buildbarn.oauth2ProxyConfigName" -}}
 {{- if .Values.browser.oauth2Proxy.existingConfigMap -}}
