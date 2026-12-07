@@ -15,7 +15,7 @@ a process restart even if their chunks remain on disk. A raw CAS device with
 an in-memory index has no metadata filesystem, so `sharedCas` intentionally
 keeps CMS in memory too. `emptyDir` storage lasts only for the Pod's lifetime.
 
-Most surprising behavior comes from those two structures being fixed-size and tightly coupled. If the map is too small, writes can become invisible even though bytes are still on disk. If the block geometry changes, a persistent store starts empty. If the map lives in memory, durable disks do not make the store durable.
+Most surprising behavior comes from those two structures being fixed-size and tightly coupled. If the map is too small, it drops entries, starting with those that point furthest back in the ring, even though their bytes are still on disk. If the block geometry changes, a persistent store starts empty. If the map lives in memory, durable disks do not make the store durable.
 
 Volume provisioning is covered in the Buildbarn chart README's [Storage](../charts/buildbarn/README.md#storage) section. Raw block devices are covered in [buildbarn-block-storage.md](buildbarn-block-storage.md). Restart behavior, monitoring, and runbooks are covered in [buildbarn-storage-operations.md](buildbarn-storage-operations.md).
 
@@ -27,16 +27,16 @@ Think of the block store as a rotating set of large buckets. Buildbarn orders th
 - **current** blocks are stable enough to read in place
 - **new** blocks receive all writes
 
-When a blob is read from an old block, Buildbarn copies it forward into a new block. That is what makes eviction LRU-like: recently used data gets refreshed. When the oldest new block fills, blocks rotate forward and the oldest old block is discarded as a whole. There is no per-blob garbage collection; the block is the unit of eviction.
+When a blob in an old block is read, or is looked up by `FindMissing` (the existence check Bazel makes before uploading, for example), Buildbarn copies it forward into a new block. That is what makes eviction LRU-like: recently used data gets refreshed, whether it was fetched or only checked for. A read or lookup of a blob in a current block changes nothing. (bb-storage commit `12a331c`, `pkg/blobstore/local/flat_blob_access.go`: reads at `:137-151`, `FindMissing` at `:250-260` and `:287-359`.) When the oldest new block fills, blocks rotate forward and the oldest old block is discarded as a whole. There is no per-blob garbage collection; the block is the unit of eviction.
 
 The block size is derived from total storage and block counts, in whole sectors:
 
 ```text
-sectors    = blocks bytes / sector size, rounded up (a file is extended to whole sectors)
+sectors    = blocks bytes / sector size (a file is extended to whole sectors; a raw device is rounded down)
 block size = floor(sectors / (spareBlocks + oldBlocks + currentBlocks + newBlocks)) * sector size
 ```
 
-The sector size is the host's, `max(st_blksize, page size)` — 4096 bytes on the nodes we run — not a configured value. Dividing the bytes directly overstates the block by up to one sector, and the true ceiling is the `Y` in the error below, so state the sector size you assumed when you quote a block size.
+The sector size is not a configured value, and bb-storage takes it from the backing. For a regular file (`backend: filesystem`) it is `max(st_blksize, page size)`, 4096 bytes on the nodes we run (`pkg/blockdevice/new_block_device_from_file_unix.go:36`). For a raw device (`backend: blockDevice`) it is the kernel's block size for that device, read with the `BLKBSZGET` ioctl (`pkg/blockdevice/new_block_device_from_device_linux.go:31-35`); `blockdev --getbsz <device>` prints it, so check it on your own nodes instead of assuming the page size. Dividing the bytes directly overstates the block by up to one sector, and the true ceiling is the `Y` in the error below, so state the sector size you assumed when you quote a block size.
 
 For `backend: filesystem`, `blocks bytes` is `blocksSizeGi`. For `backend: blockDevice`, it is the usable size of the whole device, which is why `blocksSizeGi` is ignored in raw block mode. `blockDevice.size` requests the PVC size; with `mode: hostPath`, even that is only documentation.
 
@@ -51,14 +51,20 @@ Blob is X bytes in size, while this backend is only capable of storing blobs of 
 
 Check this ceiling before shrinking a store. Large archives and outputs may be
 split across many CS records, but their CMS mapping must still fit in one CMS
-block. Also keep the total block count reasonable: bb-storage refuses
-configurations with more than 100 blocks for a single local backend.
+block. Also keep the total block count reasonable: bb-storage refuses more than 100
+blocks (`spareBlocks + oldBlocks + currentBlocks + newBlocks`) for a store whose
+blocks are on a block device or in a file, which covers raw devices and the
+regular files behind `backend: filesystem`
+(`pkg/blobstore/configuration/new_blob_access.go:199-202`). The check is in the
+`blocksOnBlockDevice` case only; a store with `blocksInMemory` is not checked.
 
-`spareBlocks` are not usable capacity. They give blocks that just rotated out enough time to finish in-flight reads before being reused. Too few spare blocks can surface as:
+`spareBlocks` are not usable capacity. They give blocks that just rotated out enough time before being reused. A discarded block goes back to the free list only after its in-flight reads have finished and, in persistent mode, after the state file has been rewritten without it (`pkg/blobstore/local/persistent_block_list.go:210-220`, `:430-443`). Too few spare blocks can surface as:
 
 ```text
 No unused blocks available
 ```
+
+In persistent mode the same error can mean the state file cannot be written. bb-storage retries a failed write every 10 seconds (`pkg/blobstore/local/periodic_syncer.go:93-101`; the interval is set at `new_blob_access.go:268`), and the discarded blocks stay unavailable until a write succeeds. See the symptom table under [Monitoring](buildbarn-storage-operations.md#monitoring) for how to tell the two causes apart.
 
 ## Choosing Block Ratios
 
@@ -200,9 +206,9 @@ guard assumes, not what the default index is sized for.
 
 ## What an Undersized Map Looks Like
 
-Buildbarn's KLM is a fixed-size hash table. To avoid long probe loops, `Get()` and `Put()` have maximum attempt counts. When the table is too crowded, newer records can displace older ones, and eventually a write can be dropped from the index. The blob bytes may still be present, but there is no reachable index entry for them.
+Buildbarn's KLM is a fixed-size hash table. To avoid long probe loops, `Get()` and `Put()` have maximum attempt counts. When the table is too crowded, an insert that cannot find a free slot within its attempts keeps the entries that point to newer locations and drops the one that points furthest back in the ring (`pkg/lossymap/hash_map.go:188-203`). The blob bytes may still be present, but there is no reachable index entry for them.
 
-That failure mode is easy to misread. Disk usage can look healthy, writes may not return an error, and builds may report `NotFound` for blobs that were uploaded moments earlier.
+That failure mode is easy to misread. Disk usage can look healthy, writes do not return an error, and the likeliest symptom is older blobs disappearing earlier than the blocks' retention predicts: they report `NotFound` although their blocks have not been discarded. A blob that was just uploaded has an entry that points into the newest blocks, so its entry is among the last to be dropped.
 
 Trust these metrics (renamed in CDC `bb-storage` from `buildbarn_blobstore_hashing_key_location_map_*` to `buildbarn_lossymap_hash_map_*` with `name="KeyLocationMap:<storage_type>"`):
 
@@ -454,7 +460,7 @@ record sizes before choosing index and memory capacities.
 - **1 TiB shard (`blocksSizeGi: 950`, 10 shards)**: `950 GiB * 41 / 44 ≈ 885.2 GiB` usable per shard (`~8.64 TiB` cluster-wide), per-block stored-record ceiling `~21.6 GiB`. At the assumed `17,408` B/record, each shard holds **~54.6 million** CS records.
 - **2 TiB shard (`blocksSizeGi: 1900`, 5 shards)**: `1900 GiB * 41 / 44 ≈ 1770.5 GiB` usable per shard (`~8.64 TiB` cluster-wide), per-block stored-record ceiling `~43.2 GiB`. At the assumed `17,408` B/record, each shard holds **~109.2 million** CS records.
 
-**2. Map entries.** At 66 bytes per disk record, a **`7,680 MiB` (`7.5 GiB`)** map holds **~122.0M entries** for a 1 TiB shard, and a **`15,360 MiB` (`15 GiB`)** map holds **~244.0M entries** for a 2 TiB shard. Both give about `2.23x` the estimated live object count of a filesystem shard. A map that size belongs on disk, not on the Go heap, where it would also be lost on every restart: use `backend: filesystem` with `keyLocationMapSizeMi: 7680` / `15360`, or `backend: blockDevice` with `blockDevice.keyLocationMap: file` on a companion `-meta` PVC. A raw device is all blocks (about 954 GiB and 1908 GiB usable), so the same maps cover it only `2.07x`; use `8192` / `16384` MiB (`2.21x`) on a `12Gi` / `24Gi` `-meta` PVC there. Either way `bb-storage` `mmap`s `cdc-v1/keys.db` and checkpoints `cdc-v1/persistent_state` with a 300s minimum sync interval, so the index survives restarts. Delayed syncs can leave a longer window of unsynchronized writes. Keep CMS persistent too, and include its blocks and index when sizing the shared volume: 2304 MiB at the defaults (step 4), which the `12Gi` / `24Gi` `-meta` claims above hold next to the CAS index.
+**2. Map entries.** At 66 bytes per disk record, a **`7,680 MiB` (`7.5 GiB`)** map holds **~122.0M entries** for a 1 TiB shard, and a **`15,360 MiB` (`15 GiB`)** map holds **~244.0M entries** for a 2 TiB shard. Both give about `2.23x` the estimated live object count of a filesystem shard. A map that size belongs on disk, not on the Go heap, where it would also be lost on every restart: use `backend: filesystem` with `keyLocationMapSizeMi: 7680` / `15360`, or `backend: blockDevice` with `blockDevice.keyLocationMap: file` on a companion `-meta` PVC. A raw device is all blocks (about 954 GiB and 1908 GiB usable), so the same maps cover it only `2.07x`; use `8192` / `16384` MiB (`2.21x`) on a `12Gi` / `24Gi` `-meta` PVC there. Either way `bb-storage` `mmap`s `cdc-v1/keys.db` and checkpoints `cdc-v1/persistent_state` with a 300s minimum sync interval, so the index survives a process or container restart on the same node. The checkpoint syncs the blocks, not the index: bb-storage discards the index file's syncer (`pkg/blobstore/configuration/new_blob_access.go:309`), so `keys.db` is never fsynced, and a kernel crash or power loss can drop recent entries, which then read as misses. Delayed syncs can leave a longer window of unsynchronized writes. Keep CMS persistent too, and include its blocks and index when sizing the shared volume: 2304 MiB at the defaults (step 4), which the `12Gi` / `24Gi` `-meta` claims above hold next to the CAS index.
 
 **3. Memory.** Each lookup makes up to 16 random 66-byte probes into the mmap'd map, so budget page-cache memory for its working set. Budget the total KLM size across CS, CMS, AC, ISCC and FSAC plus about 6 GiB: `storage.resources.requests.memory: 20Gi` (`limits: 28Gi`) for 1 TiB filesystem shards and `28Gi` (`limits: 40Gi`) for 2 TiB, or `22Gi` and `30Gi` for raw-block shards with the larger maps above. Measure stored chunk and mapping sizes with the method under [The Key-Location Map](#the-key-location-map), rather than assuming a whole-blob distribution.
 

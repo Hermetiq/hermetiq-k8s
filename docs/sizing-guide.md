@@ -35,7 +35,7 @@ daily figure, and look at a full week so weekends are included.
 | Number | How to get it |
 | --- | --- |
 | Data retention today | Eviction age, per shard: `time() - buildbarn_blobstore_old_current_new_location_blob_map_last_removed_old_block_insertion_time_seconds{kubernetes_service="storage",storage_type="cs"}`. See [Monitoring](buildbarn-storage-operations.md#monitoring) for what it does and does not prove. |
-| Bytes written per day | Usable CS capacity divided by eviction age. Usable capacity is `blocks × (old + current + new) / (all blocks)`, which is `41/44` of the blocks file with the default geometry. This counts what the store really writes, including blobs copied forward when read. |
+| Bytes written per day | Usable CS capacity divided by eviction age. Usable capacity is `blocks × (old + current + new) / (all blocks)`, which is `41/44` of the blocks file with the default geometry. This counts what the store really writes, including blobs copied forward when they are read or looked up. |
 | Request rates | `sum by (storage_type, operation) (rate(buildbarn_blobstore_blob_access_operations_blob_size_bytes_count{kubernetes_service="storage"}[1h]))` |
 | Bytes read by executors | `sum(rate(buildbarn_blobstore_blob_access_operations_blob_size_bytes_sum{kubernetes_service="storage",storage_type="cs",operation="Get"}[1h]))`. This histogram records uncompressed chunk sizes, so treat it as an upper bound. |
 
@@ -84,12 +84,17 @@ the shard count to get the size of each shard.
 
 Blocks move from new, through current, to old, and the oldest block is
 discarded whole. A read refreshes a blob, copying it forward into a new block,
-only while the blob sits in an **old** block. Reads while it is in a current
-block do nothing. See
+only while the blob sits in an **old** block. So does a `FindMissing` lookup
+(the existence check Bazel makes before uploading, for example): bb-storage
+copies the blob forward when it finds it in an old block, without anyone
+reading it
+(bb-storage commit `12a331c`, `pkg/blobstore/local/flat_blob_access.go:250-260`
+and `:287-359`). Reads and lookups while it is in a current block do nothing.
+See
 [Blocks: Allocation, Eviction, and Maximum Blob Size](buildbarn-storage-model.md#blocks-allocation-eviction-and-maximum-blob-size).
 
-So a blob survives indefinitely only if it is read at least once during the old
-stretch of each pass, which lasts about:
+So a blob survives indefinitely only if it is read or looked up at least once
+during the old stretch of each pass, which lasts about:
 
 ```text
 old stretch ≈ retention × oldBlocks / (oldBlocks + currentBlocks + newBlocks)

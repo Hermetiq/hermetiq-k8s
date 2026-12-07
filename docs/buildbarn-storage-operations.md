@@ -91,12 +91,20 @@ restart can be intentional; changing its key-location map layout flushes it
 once before subsequent restarts preserve its contents.
 
 Persistent stores use a 300-second **minimum** interval between routine data syncs.
+A sync flushes the blocks and then writes the state file. It does not flush the
+key-location map: bb-storage discards the map's syncer
+(`pkg/blobstore/configuration/new_blob_access.go:309`, bb-storage commit
+`12a331c`), so the index file is never fsynced. Its pages survive the process
+being killed, because the kernel keeps them, but a kernel crash or power loss
+can drop recent index entries, however recently the last sync ran.
 A crash can lose recent unsynchronized writes; five minutes is not a maximum
 loss window because slow or failing syncs can delay persistence further. A crash
 can also hide a few older entries: a write since the last sync can take a
 key-location map slot that lookups for an older entry pass through, and after
-the crash that slot reads as empty. Both show up as cache misses, not errors.
-A clean shutdown performs two full block-device syncs plus a state write. If that cannot
+the crash that slot reads as empty. All of these show up as cache misses, not
+errors.
+A clean shutdown performs two full block-device syncs of the blocks (not of the
+index) plus a state write. If that cannot
 finish inside the pod grace period, recovery uses the last persisted state.
 The chart sets `storage.terminationGracePeriodSeconds: 120`; setting it to
 `null` restores Kubernetes' 30-second default. Increase it further when the
@@ -114,7 +122,9 @@ underlying disks need more time to flush.
 For durable network-backed PVCs, a node loss is normally a reschedule: the disk
 reattaches where Kubernetes can run the pod. A PVC backed by local storage, such
 as TopoLVM on Local SSD, remains tied to its node. PVC plumbing alone does not
-protect against node or disk loss.
+protect against node or disk loss. An abrupt node loss also counts as a kernel
+crash for the key-location map, which is never fsynced (above): the reattached
+volume can be missing recent index entries.
 
 The frontend's optional read cache always has an in-memory index and starts empty
 after a frontend process restart, even when its blocks use hostPath. The frontend
@@ -191,11 +201,12 @@ label too, or the six records are empty and both alerts stay silent.
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `NotFound` mid-build for blobs that were just uploaded | Key-location map is saturated | Grow entries or `sizeMi`; increase memory request for in-memory maps |
+| Older blobs return `NotFound`, or are reported missing, before their blocks have been discarded | Key-location map is saturated. A full map drops the entry that points furthest back in the ring (`pkg/lossymap/hash_map.go:188-203`), so a blob that was just uploaded is rarely the one lost | Grow entries or `sizeMi`; increase memory request for in-memory maps |
 | AC hits but actions still rerun | CAS evicted outputs before the AC evicted the ActionResult | Grow CAS, reduce AC retention, or expire the AC |
 | Shard empty after node reboot | In-memory KLM or ephemeral storage tier | Expected for cache-only tiers; use disk-backed KLM if persistence is required |
-| Disk was grown, but new blobs disappear early | KLM was not grown with the blocks | Resize blocks and map together |
-| Writes fail with `No unused blocks available` | Reads are pinning old blocks and there are too few spare blocks | Review `spareBlocks`; increasing the total block count changes geometry, so plan the change as a cache flush |
+| Disk was grown, but blobs still disappear early | KLM was not grown with the blocks | Resize blocks and map together |
+| Writes fail with `No unused blocks available` | Either in-flight reads still hold discarded blocks and there are too few spare blocks, or (persistent mode) the state file cannot be written. A discarded block is reused only after the state file is rewritten without it, and bb-storage retries a failed write every 10 seconds, logging `Failed to write persistent state` (`pkg/blobstore/local/persistent_block_list.go:210-220`, `:430-443`; `pkg/blobstore/local/periodic_syncer.go:93-101`) | Look for that log line first and fix the state directory (space, permissions, I/O errors). Otherwise review `spareBlocks`; increasing the total block count changes geometry, so plan the change as a cache flush |
+| `Releasing N blocks due to a data integrity error` in the storage log, reads of some blobs return `NotFound` (`Blob did not decode when read`), and a whole span of older data goes missing | A stored record failed to decode or verify when read (a decompression, digest or checksum error). bb-storage then discards that block and every older block at the next write, not only the damaged blob (`pkg/blobstore/local/old_current_new_location_blob_map.go:240-246`, `:302-313`) | Find what damaged the data: a disk or node fault, a crash, or two pods opening the same files or device. Uploads refill the discarded span |
 
 ## Runbooks
 
