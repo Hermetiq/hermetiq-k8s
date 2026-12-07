@@ -1,10 +1,14 @@
 {{- /* With CDC on, retention waits until every Datastream slot reading a
      table is active and caught up, so a stalled stream can't lose rows the
-     warehouse hasn't copied yet. dbadmin turns this on by itself only when
-     QUERY_OLAP_MODE=on, which these Jobs don't get and which an API rollback
-     to Postgres would clear, so it follows olap.cdc instead. The guard waits
-     on both publications' slots, so validate.yaml refuses
-     olap.cdc.cacheStream=false while partitionMaintenance is on. */}}
+     warehouse hasn't copied yet. The guard holds back only the drops: dbadmin
+     creates future partitions first, whatever the slots say. dbadmin turns the
+     guard on by itself only when QUERY_OLAP_MODE=on, which these Jobs don't
+     get (validate.yaml refuses it in their env) and which an API rollback to
+     Postgres would clear, so it follows olap.cdc instead. The guard waits on
+     both publications' slots, so validate.yaml refuses
+     olap.cdc.cacheStream=false while partitionMaintenance is on.
+     public.progresses isn't replicated, so its CronJob never gets the guard:
+     BigQuery analytics leaves it exactly as it is. */}}
 {{- $cdc := (.Values.olap | default dict).cdc | default dict }}
 {{- $cdcGuard := list }}
 {{- if $cdc.publicationPrefix }}
@@ -19,7 +23,7 @@
 ---
 {{- end }}
 {{- if .Values.progressesPartitionMaintenance.enabled }}
-{{ include "hermetiq-core.dbadminCronJob" (dict "root" . "name" (include "hermetiq-core.progressesPartitionMaintenanceName" .) "schedule" .Values.progressesPartitionMaintenance.schedule "workload" .Values.progressesPartitionMaintenance "args" (concat (list "run-maintenance" "--parent-table=public.progresses") $cdcGuard)) }}
+{{ include "hermetiq-core.dbadminCronJob" (dict "root" . "name" (include "hermetiq-core.progressesPartitionMaintenanceName" .) "schedule" .Values.progressesPartitionMaintenance.schedule "workload" .Values.progressesPartitionMaintenance "args" (list "run-maintenance" "--parent-table=public.progresses")) }}
 ---
 {{- end }}
 {{- if .Values.targetTrendsRefresh.enabled }}

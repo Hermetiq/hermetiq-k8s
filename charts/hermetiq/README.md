@@ -1122,12 +1122,18 @@ prerequisites and the apply order. The chart takes part in two steps:
    fills, so turn `olap.cdc.replicationSlots` off whenever you drop a slot or
    remove a stream.
 
-   From then on, the partition maintenance CronJobs drop a replicated table's
-   expired partitions only while every slot reading it is active and within
-   4 GiB of the current WAL (`run-maintenance --require-cdc-caught-up`). A
-   paused or stalled stream holds retention back, and the CronJob fails, until
-   the stream catches up. This follows `olap.cdc.publicationPrefix`, not
-   `olap.bigquery.enabled`, so it stays on while the API reads PostgreSQL.
+   From then on, the `partition-maintenance` CronJob drops a replicated
+   table's expired partitions only while every slot reading it is active and
+   within 4 GiB of the current WAL (`run-maintenance --require-cdc-caught-up`).
+   It still creates future partitions first, on every run, whatever the slots
+   say: the guard holds back only the drops. A paused or stalled stream holds
+   retention back, and the CronJob fails, until the stream catches up; the
+   replicated tables keep growing meanwhile. `progresses-partition-maintenance`
+   is unchanged, because `public.progresses` isn't replicated. The guard
+   follows `olap.cdc.publicationPrefix`, not `olap.bigquery.enabled`, so it
+   stays on while the API reads PostgreSQL. Don't set `QUERY_OLAP_MODE` in
+   either CronJob's `env`: rendering fails, because it changes how
+   `run-maintenance` treats the guard.
    Rendering fails if `olap.bigquery.enabled` is on without the prefix while
    `partitionMaintenance` runs. The guard waits on both slots, so keep the
    module's cache stream on (`cache_stream_enabled = true`); rendering fails

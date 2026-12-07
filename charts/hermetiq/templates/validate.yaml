@@ -431,6 +431,14 @@
   {{- end -}}
   {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.bootstrapTag "field" "images.bepNats.bootstrapTag" "feature" "olap.cdc.replicationSlots.enabled (dbadmin ensure-cdc-slots)") -}}
 {{- end -}}
+{{- /* With QUERY_OLAP_MODE=on, run-maintenance requires the CDC guard and
+     exits before creating any partition when it has no publication prefix.
+     The chart passes the guard from olap.cdc.publicationPrefix instead. */ -}}
+{{- range $workload := list "partitionMaintenance" "progressesPartitionMaintenance" -}}
+  {{- if hasKey ((index $.Values $workload).env | default dict) "QUERY_OLAP_MODE" -}}
+    {{- fail (printf "%s.env must not set QUERY_OLAP_MODE: it changes how run-maintenance treats the CDC retention guard, and without a publication prefix the CronJob exits before creating partitions. Set olap.cdc.publicationPrefix instead" $workload) -}}
+  {{- end -}}
+{{- end -}}
 {{- /* The retention guard waits on every publication that holds a table. No
      released dbadmin can leave out the cache publication, whose slot doesn't
      exist without the cache stream, so the guard would hold the cache tables'

@@ -19,7 +19,7 @@ tests:
           path: spec.jobTemplate.spec.template.spec.containers[0].args
           value: [run-maintenance, --parent-table=public.progresses]
 
-  - it: guards retention on both maintenance jobs when CDC is on
+  - it: guards retention on the replicated tables' maintenance job when CDC is on
     set:
       olap.cdc.publicationPrefix: hqtest
     asserts:
@@ -27,10 +27,17 @@ tests:
         equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].args
           value: [run-maintenance, --require-cdc-caught-up, --cdc-publication-prefix=hqtest]
+
+  - it: leaves progresses maintenance unguarded, since progresses isn't replicated
+    set:
+      olap.cdc.publicationPrefix: hqtest
+      olap.cdc.replicationSlots.enabled: true
+      olap.cdc.replicationSlots.password.existingSecret: datastream
+    asserts:
       - documentIndex: 1
         equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].args
-          value: [run-maintenance, --parent-table=public.progresses, --require-cdc-caught-up, --cdc-publication-prefix=hqtest]
+          value: [run-maintenance, --parent-table=public.progresses]
 
   - it: keeps the guard when the API reads Postgres again but CDC stays on
     set:
@@ -70,4 +77,4 @@ tests:
           count: 1
       - equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].args
-          value: [run-maintenance, --parent-table=public.progresses, --require-cdc-caught-up, --cdc-publication-prefix=hqtest]
+          value: [run-maintenance, --parent-table=public.progresses]

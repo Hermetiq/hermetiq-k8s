@@ -347,3 +347,19 @@ tests:
       - template: templates/validate.yaml
         failedTemplate:
           errorMessage: "olap.cdc.cacheStream=false isn't supported yet: before partition maintenance drops old PostgreSQL partitions, it waits on the <publicationPrefix>_cache replication slot, which a module without the cache stream doesn't have. Keep the module's cache stream (cache_stream_enabled = true) and olap.cdc.cacheStream: true"
+
+  - it: refuses QUERY_OLAP_MODE in the partition maintenance env, which would change the guard
+    set:
+      partitionMaintenance.env.QUERY_OLAP_MODE: "on"
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "partitionMaintenance.env must not set QUERY_OLAP_MODE: it changes how run-maintenance treats the CDC retention guard, and without a publication prefix the CronJob exits before creating partitions. Set olap.cdc.publicationPrefix instead"
+
+  - it: refuses QUERY_OLAP_MODE in the progresses maintenance env
+    set:
+      progressesPartitionMaintenance.env.QUERY_OLAP_MODE: "off"
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "progressesPartitionMaintenance.env must not set QUERY_OLAP_MODE: it changes how run-maintenance treats the CDC retention guard, and without a publication prefix the CronJob exits before creating partitions. Set olap.cdc.publicationPrefix instead"
