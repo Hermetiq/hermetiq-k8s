@@ -314,9 +314,9 @@ olap:
     publicationPrefix: ""
     # PostgreSQL role that Datastream connects as (the module's source_user).
     role: datastream_user
-    # The module's cache_stream_enabled. false skips the cache slot. The
-    # retention guard waits on both slots, so false fails rendering while
-    # partitionMaintenance is enabled.
+    # The module's cache_stream_enabled. Keep it true: partition maintenance
+    # waits on both slots before it drops old partitions, so false (no cache
+    # slot) fails rendering while partitionMaintenance is enabled.
     cacheStream: true
     # Create the <prefix>_core and <prefix>_cache logical replication slots in
     # the schema Job, right after migrate, connecting as role (creating a slot

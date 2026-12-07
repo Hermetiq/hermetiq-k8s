@@ -436,7 +436,7 @@
      exist without the cache stream, so the guard would hold the cache tables'
      retention forever. */ -}}
 {{- if and $olapCDC.publicationPrefix (eq (toString $olapCDC.cacheStream) "false") .Values.partitionMaintenance.enabled -}}
-  {{- fail "olap.cdc.cacheStream=false can't be combined with partitionMaintenance.enabled: the retention guard waits on the <publicationPrefix>_cache replication slot. Keep the module's cache stream (cache_stream_enabled = true, olap.cdc.cacheStream: true), or turn off partitionMaintenance" -}}
+  {{- fail "olap.cdc.cacheStream=false isn't supported yet: before partition maintenance drops old PostgreSQL partitions, it waits on the <publicationPrefix>_cache replication slot, which a module without the cache stream doesn't have. Keep the module's cache stream (cache_stream_enabled = true) and olap.cdc.cacheStream: true" -}}
 {{- end -}}
 {{- if $olapCDC.publicationPrefix -}}
   {{- if not (regexMatch "^[a-z_][a-z0-9_]{0,56}$" (toString $olapCDC.publicationPrefix)) -}}

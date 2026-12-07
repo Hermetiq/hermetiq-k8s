@@ -338,7 +338,7 @@ tests:
           path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_PROVIDER")].value
           value: bigquery
 
-  - it: refuses a core-only CDC setup while partition maintenance runs
+  - it: refuses a CDC setup without the cache stream while partition maintenance runs
     set:
       olap.cdc:
         publicationPrefix: hermetiq_analytics
@@ -346,4 +346,4 @@ tests:
     asserts:
       - template: templates/validate.yaml
         failedTemplate:
-          errorMessage: "olap.cdc.cacheStream=false can't be combined with partitionMaintenance.enabled: the retention guard waits on the <publicationPrefix>_cache replication slot. Keep the module's cache stream (cache_stream_enabled = true, olap.cdc.cacheStream: true), or turn off partitionMaintenance"
+          errorMessage: "olap.cdc.cacheStream=false isn't supported yet: before partition maintenance drops old PostgreSQL partitions, it waits on the <publicationPrefix>_cache replication slot, which a module without the cache stream doesn't have. Keep the module's cache stream (cache_stream_enabled = true) and olap.cdc.cacheStream: true"

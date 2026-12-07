@@ -74,8 +74,8 @@ as the application user. Cloud SQL's `postgres` user doesn't have
 Skip the cache slot when `cache_stream_enabled = false`
 (`ensure-cdc-slots --cache-slot=false`). The Hermetiq chart's partition
 maintenance waits on both slots before it drops old partitions, so with the
-chart keep `cache_stream_enabled = true` unless its `partitionMaintenance` is
-off. A slot retains WAL from the moment it exists, so create the slots just
+chart keep `cache_stream_enabled = true`; the chart refuses a setup without
+the cache slot. A slot retains WAL from the moment it exists, so create the slots just
 before the apply that starts the streams. The module never creates or drops a
 slot.
 
@@ -379,9 +379,8 @@ alerts:
   remove the protection on purpose. Drop the stream's replication slot (named
   as in the `*_replication_slot` output) in the same change, or PostgreSQL
   keeps retaining WAL, and turn off the chart's `olap.cdc.replicationSlots`
-  so the next chart upgrade doesn't create the slot again. Without the cache
-  stream, the chart's partition maintenance must be off; see Replication
-  slots. Turning the cache stream back on needs its slot created again first.
+  so the next chart upgrade doesn't create the slot again. The chart doesn't
+  support a module without the cache stream; see Replication slots. Turning the cache stream back on needs its slot created again first.
 - **Destroying.** Datasets, connection profiles and streams have
   `prevent_destroy`. Prepared, marker and state tables have
   `deletion_protection`. A destroy fails until you remove those deliberately.

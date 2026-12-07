@@ -1129,9 +1129,9 @@ prerequisites and the apply order. The chart takes part in two steps:
    the stream catches up. This follows `olap.cdc.publicationPrefix`, not
    `olap.bigquery.enabled`, so it stays on while the API reads PostgreSQL.
    Rendering fails if `olap.bigquery.enabled` is on without the prefix while
-   `partitionMaintenance` runs. The guard waits on both slots, so the module's
-   cache stream must stay on (`cache_stream_enabled = true`): rendering fails
-   for `olap.cdc.cacheStream: false` while `partitionMaintenance` runs.
+   `partitionMaintenance` runs. The guard waits on both slots, so keep the
+   module's cache stream on (`cache_stream_enabled = true`); rendering fails
+   for `olap.cdc.cacheStream: false`.
 2. **Turning it on.** After the module's views and refresh jobs exist, copy
    its `bep_nats_env` output into `olap.bigquery` and upgrade. The API must
    run application images 1.0.4 or later: the module's contract 1.1.0 holds
