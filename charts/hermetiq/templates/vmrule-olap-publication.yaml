@@ -4,7 +4,13 @@
 {{- /* The API's publication probe reports hermetiq_olap_publication_status
      {family, status} over OTLP; readers serve a family only while its marker
      is fresh (45 minutes). These are the rules Hermetiq Cloud runs. */}}
-{{- $by := join ", " (concat (list "family") ($alerts.groupBy | default list)) }}
+{{- /* OTLP resource attributes such as k8s.namespace.name keep their dots,
+     so a label that isn't a plain identifier is quoted, as in Cloud's rules. */}}
+{{- $labels := list }}
+{{- range (uniq (concat (list "family") ($alerts.groupBy | default list))) }}
+{{- $labels = append $labels (ternary . (quote .) (regexMatch "^[a-zA-Z_][a-zA-Z0-9_]*$" .)) }}
+{{- end }}
+{{- $by := join ", " $labels }}
 apiVersion: operator.victoriametrics.com/v1beta1
 kind: VMRule
 metadata:

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# OpenTofu checks for iac/gcp-analytics: init, fmt, validate, tofu test and the
-# wait scripts' tests. Every test is plan-only with a mock provider, so no
+# OpenTofu checks for iac/gcp-analytics: init, fmt, validate, tofu test, the
+# contract bundle's file hashes and the wait scripts' tests. Every test is plan-only with a mock provider, so no
 # credentials are needed. Runs inside debian:bookworm-slim (docker plugin).
 set -euo pipefail
 
@@ -61,5 +61,6 @@ echo "+++ :opentofu: ${module}"
 "${tofu}" -chdir="${module}" fmt -check -recursive
 "${tofu}" -chdir="${module}" validate
 "${tofu}" -chdir="${module}" test
+python3 .buildkite/scripts/check-olap-bundle.py iac/bundle
 sh "${module}/tests/wait_for_bigquery_job_test.sh"
 sh "${module}/tests/wait_for_metric_descriptors_test.sh"

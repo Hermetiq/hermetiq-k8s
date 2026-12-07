@@ -276,6 +276,40 @@ run "analyst_users_and_groups" {
   }
 }
 
+run "owner_and_repeated_analysts_get_one_grant_each" {
+  command = plan
+
+  variables {
+    owner_email    = "group:data-platform@acme.example"
+    analyst_emails = ["group:data-platform@acme.example", "ana@acme.example", "user:ana@acme.example", "Ana@acme.example", "ana@acme.example", "group:analysts@acme.example"]
+  }
+
+  assert {
+    condition     = length([for access in google_bigquery_dataset.analytics.access : access if access.group_by_email == "data-platform@acme.example"]) == 1 && contains([for access in google_bigquery_dataset.analytics.access : access.role if access.group_by_email == "data-platform@acme.example"], "OWNER")
+    error_message = "the owner also listed as an analyst got a second grant"
+  }
+
+  assert {
+    condition     = length([for access in google_bigquery_dataset.analytics.access : access if access.role == "READER" && lower(coalesce(access.user_by_email, "-")) == "ana@acme.example"]) == 1
+    error_message = "one analyst written several ways got more than one READER grant"
+  }
+
+  assert {
+    condition     = contains([for access in google_bigquery_dataset.analytics.access : access.group_by_email if access.role == "READER"], "analysts@acme.example")
+    error_message = "a distinct analyst group lost its grant"
+  }
+}
+
+run "multi_region_location" {
+  command = plan
+
+  variables {
+    location = "us"
+  }
+
+  expect_failures = [var.location]
+}
+
 run "analyst_unknown_principal_type" {
   command = plan
 

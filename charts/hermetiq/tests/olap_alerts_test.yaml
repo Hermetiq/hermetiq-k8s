@@ -74,3 +74,25 @@ tests:
       - equal:
           path: metadata.labels.team
           value: data
+
+  - it: quotes OTLP resource attributes, which keep their dots, in every rule
+    set:
+      olap.bigquery.enabled: true
+      olap.bigquery.project: acme-analytics
+      olap.bigquery.dataset: hermetiq_analytics
+      olap.bigquery.location: europe-west1
+      olap.bigquery.alerts.enabled: true
+      olap.bigquery.alerts.groupBy: [k8s.cluster.uid, k8s.namespace.name]
+    asserts:
+      - matchRegex:
+          path: spec.groups[0].rules[0].expr
+          pattern: 'max by \(family, "k8s\.cluster\.uid", "k8s\.namespace\.name"\) \(hermetiq_olap_publication_status\{status="fresh"\}\)'
+      - matchRegex:
+          path: spec.groups[0].rules[1].expr
+          pattern: 'max by \(family, "k8s\.cluster\.uid", "k8s\.namespace\.name"\) \(hermetiq_olap_publication_status\{status="missing"\}\)'
+      - matchRegex:
+          path: spec.groups[0].rules[2].expr
+          pattern: 'group by \(family, "k8s\.cluster\.uid", "k8s\.namespace\.name"\) \(last_over_time'
+      - notMatchRegex:
+          path: spec.groups[0].rules[0].expr
+          pattern: 'by \([^)]*[^"]k8s\.'

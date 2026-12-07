@@ -72,10 +72,19 @@ as the application user. Cloud SQL's `postgres` user doesn't have
   ```
 
 Skip the cache slot when `cache_stream_enabled = false`
-(`ensure-cdc-slots --cache-slot=false`, or the chart's
-`olap.cdc.cacheStream: false`). A slot retains WAL from the moment it
-exists, so create the slots just before the apply that starts the streams. The
-module never creates or drops a slot.
+(`ensure-cdc-slots --cache-slot=false`). The Hermetiq chart's partition
+maintenance waits on both slots before it drops old partitions, so with the
+chart keep `cache_stream_enabled = true` unless its `partitionMaintenance` is
+off. A slot retains WAL from the moment it exists, so create the slots just
+before the apply that starts the streams. The module never creates or drops a
+slot.
+
+The chart's `olap.cdc.replicationSlots` creates any missing slot on every
+chart upgrade. Nothing reads a slot whose stream is gone, and PostgreSQL keeps
+WAL for it until the disk fills. Whenever you drop a slot, turn off
+`olap.cdc.replicationSlots` (or remove `olap.cdc`) in the same change.
+Setting PostgreSQL's `max_slot_wal_keep_size` bounds the WAL an unread slot
+can keep.
 
 ## Usage
 
@@ -100,7 +109,9 @@ module "analytics" {
   source_host               = "10.20.0.5"
   source_private_connection = "projects/acme-analytics/locations/europe-west1/privateConnections/hermetiq-pg"
 
-  # The chart's API service account, bound to the reader identity.
+  # The chart's API service account, bound to a new reader identity. If the
+  # chart already sets gcpWorkloadIdentity, set existing_service_accounts
+  # instead; see "Which Google account the API reads as".
   reader_ksa = { namespace = "hermetiq", name = "bep-nats" }
 
   refresh_notification_channels = ["projects/acme-analytics/notificationChannels/1234567890"]
@@ -124,7 +135,11 @@ Each step is one apply, so each stage is checked before the next one starts.
 2. **Database setup.** Run `dbadmin migrate --cdc-publication-prefix`, then
    create the replication slots as `source_user` (see above), in that order.
    With the Hermetiq chart both are one upgrade: `olap.cdc.publicationPrefix`
-   and `olap.cdc.replicationSlots`.
+   and `olap.cdc.replicationSlots`. Set `olap.cdc.publicationPrefix` even if
+   you create the publications and slots by hand: it is also what makes the
+   chart's partition maintenance wait for the streams before it drops old
+   partitions, and the chart refuses `olap.bigquery` without it while
+   partition maintenance runs.
 3. **Streams:** `streams_enabled = true`, `core_stream_state = "RUNNING"`,
    `cache_stream_state = "RUNNING"`. Runs the landing DDL, waits for it,
    checks every landing table and starts both streams, which backfill all
@@ -133,18 +148,12 @@ Each step is one apply, so each stage is checked before the next one starts.
    landing tables filling.
 5. **Views:** `views_enabled = true`. Creates the views, the prepared tables,
    the refresh identity and jobs, and the alert.
-6. **Turn analytics on in the chart.** The API needs two things to act as the
-   reader account, and the module makes only the first:
-   - the IAM binding that lets the Kubernetes service account impersonate
-     `reader_service_account`. `reader_ksa` creates it; without `reader_ksa`,
-     grant `roles/iam.workloadIdentityUser` on that account to
-     `serviceAccount:<project>.svc.id.goog[<namespace>/<name>]` yourself;
-   - the `iam.gke.io/gcp-service-account` annotation on that Kubernetes
-     service account. The chart adds it with `gcpWorkloadIdentity`, always,
-     whether or not you set `reader_ksa`.
-
-   Copy `bep_nats_env` into `olap.bigquery` and `reader_service_account` into
-   `gcpWorkloadIdentity`:
+6. **Turn analytics on in the chart.** The API reads BigQuery as the Google
+   account on the chart's Kubernetes service account
+   (`gcpWorkloadIdentity.serviceAccount`); see
+   [Which Google account the API reads as](#which-google-account-the-api-reads-as).
+   Copy `bep_nats_env` into `olap.bigquery`, keep the step 2 `olap.cdc`
+   values, and set `gcpWorkloadIdentity` only if the chart doesn't set it yet:
 
    ```yaml
    olap:
@@ -153,18 +162,50 @@ Each step is one apply, so each stage is checked before the next one starts.
        project: acme-analytics       # QUERY_OLAP_BQ_PROJECT
        dataset: hermetiq_analytics   # QUERY_OLAP_BQ_DATASET
        location: europe-west1        # QUERY_OLAP_BQ_LOCATION
+     cdc:
+       publicationPrefix: hermetiq_analytics   # from step 2
+   # Only on an install without gcpWorkloadIdentity:
    gcpWorkloadIdentity:
      enabled: true
      serviceAccount: hermetiq-olap-reader@acme-analytics.iam.gserviceaccount.com   # reader_service_account
    ```
 
-   The API runs as the chart's `serviceAccount.name` (default `bep-nats`), so
-   that is the `name` in `reader_ksa`. If you manage that account outside the
-   chart (`serviceAccount.create: false`), the chart can't annotate it: add
-   the annotation where it's managed. To check, run
-   `kubectl -n <namespace> get serviceaccount <name> -o yaml` and look for the
-   annotation, then open the dashboard's Targets page: it shows data
-   once the first refresh publishes, not an authentication error.
+   To check, run `kubectl -n <namespace> get serviceaccount <name> -o yaml`
+   and look for the `iam.gke.io/gcp-service-account` annotation, then open
+   the dashboard's Targets page: it shows data once the first refresh
+   publishes, not an authentication error.
+
+### Which Google account the API reads as
+
+Every Hermetiq Pod runs as the chart's Kubernetes service account
+(`serviceAccount.name`, default `bep-nats`), and that account maps to one
+Google account, set by the chart's `gcpWorkloadIdentity`. Pick one of:
+
+- **The chart already sets `gcpWorkloadIdentity`**, for example for progress
+  logs, trace profiles or output files in Cloud Storage. Keep it: replacing
+  it with a new reader account would take that storage access away from
+  every Hermetiq Pod. From the first apply, name that account as
+  `existing_service_accounts.reader` and leave `reader_ksa` unset. The module
+  grants it READER on the analytics dataset. Grant it
+  `roles/bigquery.jobUser` on `project` yourself; the module doesn't grant
+  project IAM to an account it didn't create:
+
+  ```bash
+  gcloud projects add-iam-policy-binding <project> \
+    --member="serviceAccount:<account>" --role=roles/bigquery.jobUser
+  ```
+
+- **The chart doesn't set `gcpWorkloadIdentity`.** Let the module create the
+  reader and set `reader_ksa` to the chart's Kubernetes service account; the
+  module grants READER and `roles/bigquery.jobUser` and creates the Workload
+  Identity binding. Then set `gcpWorkloadIdentity` to `reader_service_account`
+  as in step 6. Without `reader_ksa`, grant `roles/iam.workloadIdentityUser`
+  on that account to `serviceAccount:<project>.svc.id.goog[<namespace>/<name>]`
+  yourself.
+
+If you manage the Kubernetes service account outside the chart
+(`serviceAccount.create: false`), the chart can't annotate it: add the
+`iam.gke.io/gcp-service-account` annotation where it's managed.
 
 Readers serve a family only while its refresh marker is younger than 45
 minutes. A new install reports analytics as unavailable until the first
@@ -194,7 +235,9 @@ table and difference. A table in an older layout needs
 **Contract inputs.** Each is validated against the contract's pattern:
 `project`, `location`, `landing_dataset`, `analytics_dataset`,
 `source_database`, `source_schema` (default `public`), `resource_prefix` (at
-most 16 characters) and `publication_prefix`.
+most 16 characters) and `publication_prefix`. `location` must also be a
+region such as `europe-west1`: Datastream and Cloud Scheduler have no
+multi-region location such as `us` or `eu`.
 
 **Resource inputs:**
 
@@ -323,9 +366,11 @@ alerts:
 - **Upgrading the contract.** The module refuses a bundle whose major
   `contract_version` isn't 1. A minor version is additive: `tofu apply`
   updates views and Scheduler bodies in place. If the landing DDL changed, a
-  new job runs. Check `olap_contract_version` against the release notes, and
-  upgrade the application first when the refresh output changes: contract
-  1.1.0 needs Hermetiq 1.0.4 or later.
+  new job runs. Check `olap_contract_version` against the release notes.
+  Always upgrade Hermetiq first, then apply the new bundle: the chart upgrade
+  runs `dbadmin migrate`, which adds new source columns and tables to the
+  publications, and a stream that names a column its publication doesn't
+  have fails. Contract 1.1.0 needs Hermetiq 1.0.4 or later.
 - **Pausing a stream.** Set its state to `PAUSED` with
   `allow_paused_slot_retention = true`. PostgreSQL retains WAL while it's
   paused, so keep the window short.
@@ -333,8 +378,10 @@ alerts:
   profiles and datasets have `prevent_destroy`, so the plan fails until you
   remove the protection on purpose. Drop the stream's replication slot (named
   as in the `*_replication_slot` output) in the same change, or PostgreSQL
-  keeps retaining WAL. Turning the cache stream back on needs its slot created
-  again first.
+  keeps retaining WAL, and turn off the chart's `olap.cdc.replicationSlots`
+  so the next chart upgrade doesn't create the slot again. Without the cache
+  stream, the chart's partition maintenance must be off; see Replication
+  slots. Turning the cache stream back on needs its slot created again first.
 - **Destroying.** Datasets, connection profiles and streams have
   `prevent_destroy`. Prepared, marker and state tables have
   `deletion_protection`. A destroy fails until you remove those deliberately.

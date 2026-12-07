@@ -275,10 +275,12 @@ olap:
   bigquery:
     # Serve target and test analytics from BigQuery. Turn it on only after the
     # module's views and refresh jobs exist, and only with application images
-    # 1.0.4 or later, which understand the module's contract 1.1.0. The API's identity
-    # (gcpWorkloadIdentity.serviceAccount) needs READER on the analytics
-    # dataset and roles/bigquery.jobUser; the module grants both to its
-    # reader_service_account output.
+    # 1.0.4 or later, which understand the module's contract 1.1.0. Needs
+    # olap.cdc.publicationPrefix while partitionMaintenance is enabled. The
+    # API's identity (gcpWorkloadIdentity.serviceAccount) needs READER on the
+    # analytics dataset and roles/bigquery.jobUser. If gcpWorkloadIdentity is
+    # already set for object storage, keep it and pass it to the module as
+    # existing_service_accounts.reader; see the module README.
     enabled: false
     # The module's bep_nats_env output: QUERY_OLAP_BQ_PROJECT, _DATASET, _LOCATION.
     project: ""
@@ -297,7 +299,9 @@ olap:
     alerts:
       enabled: false
       # Labels added to by (family) when several installs share one metrics
-      # store, e.g. [namespace]; they must be on the exported series.
+      # store; they must be on the exported series, or one install's fresh
+      # marker hides another's stale one. With OTLP resource attributes that
+      # is e.g. [k8s.cluster.uid, k8s.namespace.name]. Not family or status.
       groupBy: []
       # Defaults to the chart namespace.
       namespaceOverride: ""
@@ -310,15 +314,17 @@ olap:
     publicationPrefix: ""
     # PostgreSQL role that Datastream connects as (the module's source_user).
     role: datastream_user
-    # The module's cache_stream_enabled. false skips the cache slot and keeps
-    # the retention guard from waiting on a cache stream that doesn't exist.
+    # The module's cache_stream_enabled. false skips the cache slot. The
+    # retention guard waits on both slots, so false fails rendering while
+    # partitionMaintenance is enabled.
     cacheStream: true
     # Create the <prefix>_core and <prefix>_cache logical replication slots in
     # the schema Job, right after migrate, connecting as role (creating a slot
-    # needs REPLICATION). Existing slots are checked, never dropped. A slot
-    # retains WAL until its stream reads it, so enable this in the same change
-    # that starts the streams. Needs application images with
-    # `dbadmin ensure-cdc-slots`.
+    # needs REPLICATION). Existing slots are checked, never dropped, and a
+    # missing one is created on every upgrade. A slot retains WAL until its
+    # stream reads it, so enable this just before the streams start, and turn
+    # it off whenever you drop a slot. Needs application images 1.0.4 or
+    # later (`dbadmin ensure-cdc-slots`).
     replicationSlots:
       enabled: false
       password:

@@ -2,14 +2,13 @@
      table is active and caught up, so a stalled stream can't lose rows the
      warehouse hasn't copied yet. dbadmin turns this on by itself only when
      QUERY_OLAP_MODE=on, which these Jobs don't get and which an API rollback
-     to Postgres would clear, so it follows olap.cdc instead. */}}
+     to Postgres would clear, so it follows olap.cdc instead. The guard waits
+     on both publications' slots, so validate.yaml refuses
+     olap.cdc.cacheStream=false while partitionMaintenance is on. */}}
 {{- $cdc := (.Values.olap | default dict).cdc | default dict }}
 {{- $cdcGuard := list }}
 {{- if $cdc.publicationPrefix }}
 {{- $cdcGuard = list "--require-cdc-caught-up" (printf "--cdc-publication-prefix=%s" $cdc.publicationPrefix) }}
-{{- if eq (toString $cdc.cacheStream) "false" }}
-{{- $cdcGuard = append $cdcGuard "--cdc-cache-stream=false" }}
-{{- end }}
 {{- end }}
 {{- if .Values.partitionMaintenance.enabled }}
 {{/* No --retention-days here: run-maintenance reads retention from

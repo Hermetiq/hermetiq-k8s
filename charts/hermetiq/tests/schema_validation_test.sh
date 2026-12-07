@@ -154,4 +154,13 @@ expect_schema_failure 'bootstrap.administratorRoster.token="not-a-values-secret"
   "token.*(not allowed|additionalProperties)|additional properties.*token"
 expect_schema_failure 'bootstrap.administratorRoster.image.pullPolicy="Sometimes"' \
   "pullPolicy.*(one of|enum)"
-echo 'Assistant, RBE, publisher, authorization, OAuth admission, artifact storage, declared project settings, and administrator roster values schema checks passed'
+# The alert rules match fresh against stale per family and status, so neither
+# can be a grouping label; OTLP resource attributes keep their dots.
+expect_schema_success --set-json 'olap.bigquery.alerts.groupBy=["k8s.cluster.uid","k8s.namespace.name"]'
+expect_schema_failure 'olap.bigquery.alerts.groupBy=["family"]' \
+  "groupBy\.0: Must not validate the schema|groupBy/0': 'not' failed"
+expect_schema_failure 'olap.bigquery.alerts.groupBy=["status"]' \
+  "groupBy\.0: Must not validate the schema|groupBy/0': 'not' failed"
+expect_schema_failure 'olap.bigquery.alerts.groupBy=["namespace","namespace"]' \
+  "groupBy: array items\[0,1\] must be unique|groupBy': items at 0 and 1 are equal"
+echo 'Assistant, RBE, publisher, authorization, OAuth admission, artifact storage, declared project settings, administrator roster, and BigQuery alert values schema checks passed'

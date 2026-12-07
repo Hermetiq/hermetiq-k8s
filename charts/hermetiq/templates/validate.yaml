@@ -410,6 +410,15 @@
   {{- if and $olapBigQuery.landingTablePrefix (not (regexMatch "^[A-Za-z0-9_]+$" (toString $olapBigQuery.landingTablePrefix))) -}}
     {{- fail "olap.bigquery.landingTablePrefix may only contain letters, digits and underscores" -}}
   {{- end -}}
+  {{- /* Contract 1.1.0 holds back a project whose backfill is behind; an older
+       API doesn't see the hold and serves that project's partial data as
+       complete. */ -}}
+  {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.apiTag "field" "images.bepNats.apiTag" "feature" "olap.bigquery.enabled") -}}
+  {{- /* Without the prefix, retention doesn't wait for the CDC streams and can
+       drop partitions Datastream hasn't copied yet. */ -}}
+  {{- if and .Values.partitionMaintenance.enabled (not ($olap.cdc | default dict).publicationPrefix) -}}
+    {{- fail "olap.bigquery.enabled with partitionMaintenance.enabled requires olap.cdc.publicationPrefix (the module's publication_prefix), so partition retention waits for the CDC streams to copy rows before dropping them" -}}
+  {{- end -}}
 {{- end -}}
 {{- $olapCDC := $olap.cdc | default dict -}}
 {{- $olapCDCSlots := $olapCDC.replicationSlots | default dict -}}
@@ -420,6 +429,14 @@
   {{- if not (dig "password" "existingSecret" "" $olapCDCSlots) -}}
     {{- fail "olap.cdc.replicationSlots.enabled requires olap.cdc.replicationSlots.password.existingSecret (the Secret holding olap.cdc.role's password)" -}}
   {{- end -}}
+  {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.bootstrapTag "field" "images.bepNats.bootstrapTag" "feature" "olap.cdc.replicationSlots.enabled (dbadmin ensure-cdc-slots)") -}}
+{{- end -}}
+{{- /* The retention guard waits on every publication that holds a table. No
+     released dbadmin can leave out the cache publication, whose slot doesn't
+     exist without the cache stream, so the guard would hold the cache tables'
+     retention forever. */ -}}
+{{- if and $olapCDC.publicationPrefix (eq (toString $olapCDC.cacheStream) "false") .Values.partitionMaintenance.enabled -}}
+  {{- fail "olap.cdc.cacheStream=false can't be combined with partitionMaintenance.enabled: the retention guard waits on the <publicationPrefix>_cache replication slot. Keep the module's cache stream (cache_stream_enabled = true, olap.cdc.cacheStream: true), or turn off partitionMaintenance" -}}
 {{- end -}}
 {{- if $olapCDC.publicationPrefix -}}
   {{- if not (regexMatch "^[a-z_][a-z0-9_]{0,56}$" (toString $olapCDC.publicationPrefix)) -}}

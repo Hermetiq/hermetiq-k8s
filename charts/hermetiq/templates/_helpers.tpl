@@ -737,6 +737,21 @@ values reused by an upgrade.
 {{- end -}}
 
 {{/*
+Fails when an image tag names a release older than 1.0.4, which BigQuery
+analytics needs. The tag is checked even when a digest is set: the published
+chart sets every digest, and keeps each one matching its tag. Custom tags that
+aren't release versions pass.
+*/}}
+{{- define "hermetiq-core.validateOlapImage" -}}
+{{- $tag := toString (.tag | default "") -}}
+{{- if regexMatch "^v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag -}}
+{{- if semverCompare "<1.0.4" (regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) -}}
+{{- fail (printf "%s needs application images 1.0.4 or later, which understand the analytics module's contract; %s=%s is older" .feature .field $tag) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 S3 credentials and default region for the s3 artifact storage provider, from
 artifactStorage.s3, for the bep-nats containers. A name already set in the
 component's own env (passed as .env) wins. Renders nothing when unset, and

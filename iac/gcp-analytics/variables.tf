@@ -15,8 +15,10 @@ variable "location" {
   description = "Google Cloud region of the datasets, Datastream resources and refresh jobs, for example europe-west1."
   type        = string
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]*[a-z0-9]$", var.location))
-    error_message = "location must match ^[a-z][a-z0-9-]*[a-z0-9]$."
+    # A region: Datastream and Cloud Scheduler have no multi-region location,
+    # so us or eu would create the datasets and then fail.
+    condition     = can(regex("^[a-z]+-[a-z]+[0-9]+$", var.location))
+    error_message = "location must be a Google Cloud region such as europe-west1, not a multi-region such as us or eu."
   }
 }
 

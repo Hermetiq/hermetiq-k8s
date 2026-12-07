@@ -2,14 +2,22 @@
 # service accounts included, as user_by_email. Principals are written as IAM
 # members (group:, user:, serviceAccount:); a plain email is a user.
 locals {
-  principals = {
-    for principal in concat([var.owner_email], var.analyst_emails) : principal => {
+  owner = {
+    group = startswith(var.owner_email, "group:")
+    email = replace(var.owner_email, "/^(user|group|serviceAccount):/", "")
+  }
+  owner_key = "${local.owner.group ? "group" : "user"}:${lower(local.owner.email)}"
+
+  # One READER grant per principal: ana@x and user:ana@x are the same user, a
+  # repeated entry is one grant, and the owner already has OWNER.
+  analyst_grants = {
+    for principal in var.analyst_emails :
+    "${startswith(principal, "group:") ? "group" : "user"}:${lower(replace(principal, "/^(user|group|serviceAccount):/", ""))}" => {
       group = startswith(principal, "group:")
       email = replace(principal, "/^(user|group|serviceAccount):/", "")
-    }
+    }...
   }
-  owner    = local.principals[var.owner_email]
-  analysts = [for principal in distinct(var.analyst_emails) : local.principals[principal]]
+  analysts = [for key, grants in local.analyst_grants : grants[0] if key != local.owner_key]
 }
 
 resource "google_bigquery_dataset" "analytics" {

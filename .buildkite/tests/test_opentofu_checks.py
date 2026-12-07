@@ -9,6 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ".buildkite/scripts/opentofu-checks.sh"
+BUNDLE_CHECK = ".buildkite/scripts/check-olap-bundle.py"
 
 
 class OpenTofuChecksTest(unittest.TestCase):
@@ -60,6 +61,7 @@ class OpenTofuChecksTest(unittest.TestCase):
         commands = re.findall(r'"\$\{tofu\}" -chdir="\$\{module\}" (.+)', script)
         self.assertEqual(commands, ["init -backend=false -input=false", "fmt -check -recursive", "validate", "test"])
         self.assertIn("module=iac/gcp-analytics", script)
+        self.assertIn(f"python3 {BUNDLE_CHECK} iac/bundle", script)
         self.assertIn('sh "${module}/tests/wait_for_bigquery_job_test.sh"', script)
         self.assertIn('sh "${module}/tests/wait_for_metric_descriptors_test.sh"', script)
 
@@ -70,6 +72,49 @@ class OpenTofuChecksTest(unittest.TestCase):
         step = group.split('label: ":opentofu: validate iac/gcp-analytics"', 1)[1].split("\n      - label:", 1)[0]
         self.assertIn(f"bash {SCRIPT}", step)
         self.assertIn("test_opentofu_checks.py", step)
+
+
+class BundleCheckTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="olap-bundle-")
+        self.addCleanup(self.temp.cleanup)
+        self.bundle = Path(self.temp.name) / "bundle"
+        shutil.copytree(ROOT / "iac/bundle", self.bundle)
+
+    def check(self):
+        return subprocess.run(["python3", str(ROOT / BUNDLE_CHECK), str(self.bundle)],
+                              capture_output=True, text=True, check=False)
+
+    def test_accepts_the_vendored_bundle(self):
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stdout, r"bundle: contract \d+\.\d+\.\d+, all \d+ file hashes match manifest.json")
+
+    def test_rejects_an_edited_template(self):
+        sql = self.bundle / "sql/landing/projects.sql"
+        sql.write_text(sql.read_text() + "\n-- edited\n")
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("sql/landing/projects.sql: SHA-256 doesn't match manifest.json", result.stderr)
+
+    def test_rejects_a_missing_template(self):
+        (self.bundle / "sql/views/tests.sql").unlink()
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("sql/views/tests.sql: listed in manifest.json but missing", result.stderr)
+
+    def test_rejects_an_unlisted_sql_file(self):
+        (self.bundle / "sql/views/extra.sql").write_text("SELECT 1\n")
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("sql/views/extra.sql: not listed in manifest.json", result.stderr)
+
+    def test_rejects_a_source_file_for_another_contract(self):
+        source = self.bundle / "SOURCE"
+        source.write_text(source.read_text().replace("OLAP contract version:", "OLAP contract version: 0.0.0 was"))
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SOURCE doesn't name contract", result.stderr)
 
 
 if __name__ == "__main__":

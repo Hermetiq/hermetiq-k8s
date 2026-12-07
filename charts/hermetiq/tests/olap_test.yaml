@@ -5,6 +5,10 @@ templates:
   - templates/validate.yaml
 values:
   - ../ci-values/ci.yaml
+set:
+  # BigQuery analytics needs 1.0.4 or later; the chart default may be older.
+  images.bepNats.apiTag: v1.0.4
+  images.bepNats.bootstrapTag: v1.0.4
 tests:
   - it: is off by default
     asserts:
@@ -35,6 +39,7 @@ tests:
         project: acme-analytics
         dataset: acme_analytics
         location: europe-west1
+      olap.cdc.publicationPrefix: hermetiq_analytics
     asserts:
       - template: templates/deployment-api.yaml
         equal:
@@ -72,6 +77,7 @@ tests:
         location: europe-west1
         landingDataset: acme_cdc
         landingTablePrefix: cdc_
+      olap.cdc.publicationPrefix: hermetiq_analytics
     asserts:
       - template: templates/deployment-api.yaml
         equal:
@@ -91,6 +97,7 @@ tests:
         project: acme-analytics
         dataset: acme_analytics
         location: europe-west1
+      olap.cdc.publicationPrefix: hermetiq_analytics
     asserts:
       - template: templates/deployment-api.yaml
         contains:
@@ -164,6 +171,7 @@ tests:
 
   - it: skips the cache slot when the cache stream is off
     set:
+      partitionMaintenance.enabled: false
       olap.cdc:
         publicationPrefix: hermetiq_analytics
         cacheStream: false
@@ -228,3 +236,114 @@ tests:
       - template: templates/validate.yaml
         failedTemplate:
           errorMessage: olap.cdc.replicationSlots.enabled requires olap.cdc.publicationPrefix
+
+  - it: refuses BigQuery analytics on an API image older than 1.0.4
+    set:
+      images.bepNats.apiTag: v1.0.3
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: acme_analytics
+        location: europe-west1
+      olap.cdc.publicationPrefix: hermetiq_analytics
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.bigquery.enabled needs application images 1.0.4 or later, which understand the analytics module's contract; images.bepNats.apiTag=v1.0.3 is older
+
+  - it: checks the API tag even when the published chart pins its digest
+    set:
+      images.bepNats.apiTag: v1.0.3
+      images.bepNats.apiDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: acme_analytics
+        location: europe-west1
+      olap.cdc.publicationPrefix: hermetiq_analytics
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.bigquery.enabled needs application images 1.0.4 or later, which understand the analytics module's contract; images.bepNats.apiTag=v1.0.3 is older
+
+  - it: accepts 1.0.4 prereleases and custom tags that aren't release versions
+    set:
+      images.bepNats.apiTag: v1.0.4-rc.1
+      images.bepNats.bootstrapTag: dev-abc123
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: acme_analytics
+        location: europe-west1
+      olap.cdc:
+        publicationPrefix: hermetiq_analytics
+        replicationSlots:
+          enabled: true
+          password:
+            existingSecret: postgres-datastream
+    asserts:
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_MODE")].value
+          value: "on"
+
+  - it: refuses replication slots on a schema image without ensure-cdc-slots
+    set:
+      images.bepNats.bootstrapTag: v1.0.3
+      olap.cdc:
+        publicationPrefix: hermetiq_analytics
+        replicationSlots:
+          enabled: true
+          password:
+            existingSecret: postgres-datastream
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.cdc.replicationSlots.enabled (dbadmin ensure-cdc-slots) needs application images 1.0.4 or later, which understand the analytics module's contract; images.bepNats.bootstrapTag=v1.0.3 is older
+
+  - it: leaves image tags alone while BigQuery analytics and slots are off
+    set:
+      images.bepNats.apiTag: v1.0.3
+      images.bepNats.bootstrapTag: v1.0.3
+      olap.cdc.publicationPrefix: hermetiq_analytics
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'exec /app/dbadmin migrate --cdc-publication-prefix="hermetiq_analytics"'
+
+  - it: requires the CDC prefix while partition maintenance runs, so retention waits for the streams
+    set:
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: acme_analytics
+        location: europe-west1
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.bigquery.enabled with partitionMaintenance.enabled requires olap.cdc.publicationPrefix (the module's publication_prefix), so partition retention waits for the CDC streams to copy rows before dropping them
+
+  - it: needs no CDC prefix when partition maintenance is off
+    set:
+      partitionMaintenance.enabled: false
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: acme_analytics
+        location: europe-west1
+    asserts:
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_PROVIDER")].value
+          value: bigquery
+
+  - it: refuses a core-only CDC setup while partition maintenance runs
+    set:
+      olap.cdc:
+        publicationPrefix: hermetiq_analytics
+        cacheStream: false
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "olap.cdc.cacheStream=false can't be combined with partitionMaintenance.enabled: the retention guard waits on the <publicationPrefix>_cache replication slot. Keep the module's cache stream (cache_stream_enabled = true, olap.cdc.cacheStream: true), or turn off partitionMaintenance"

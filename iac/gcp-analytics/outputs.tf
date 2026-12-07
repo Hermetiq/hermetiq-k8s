@@ -74,7 +74,7 @@ output "bep_nats_env" {
 }
 
 output "reader_service_account" {
-  description = "Service account bep-nats reads the analytics dataset as. Annotate the bep-nats Kubernetes service account with it (iam.gke.io/gcp-service-account), or set it as the chart's gcpWorkloadIdentity."
+  description = "Service account bep-nats reads the analytics dataset as: existing_service_accounts.reader when set, otherwise the one this module creates. Set a created one as the chart's gcpWorkloadIdentity only on an install that doesn't set it yet (README: Which Google account the API reads as)."
   value       = local.reader_email
 }
 
