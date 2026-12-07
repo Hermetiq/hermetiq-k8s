@@ -1,11 +1,11 @@
 {
-  "contract_version": "1.0.0",
+  "contract_version": "1.1.0",
   "docs": "docs/olap-bigquery-provisioning.md",
   "sources": {
     "schema": [
       {
         "path": "bep-nats/dbschema/baseline/001_base_schema.sql",
-        "sha256": "b0efef2262546e86f3e44f5e5fe30dba0d168a7041360ad69206e9059b21db07"
+        "sha256": "175524f461e798ff224209e32e891ed92755cea750f36cfcfa10f37fe1169f4b"
       },
       {
         "path": "bep-nats/dbschema/cdc_contract.json",
@@ -99,11 +99,11 @@
       },
       {
         "path": "sql/refresh/target_trends.sql",
-        "sha256": "2fb1656873801c2a62e8ce97ba127609e370b283879426a8b1d4e2dc5b460468"
+        "sha256": "3e9b7869ca63532f13b86a915a6a33a49e1f4cedbf2370cc906dbc7cf9c08886"
       },
       {
         "path": "sql/refresh/test_facts.sql",
-        "sha256": "c78556fc02f9d42355cb3e21291d71f5fae0ad91bd45e0dc51498a468b31637b"
+        "sha256": "3e44e7c214bfe21d06963c37cd8f4cb21d324e3198a6b2dd97b1ae220379847f"
       },
       {
         "path": "sql/views/action_data.sql",
@@ -2798,6 +2798,8 @@
       "family": "target_trends",
       "marker_table": "target_trend_rollups_v1",
       "marker_predicate": "project IS NULL AND grouping_id = 7",
+      "hold_predicate": "project IS NOT NULL AND grouping_id = 8",
+      "project_column": "project",
       "snapshot_column": "snapshot_at",
       "max_age_seconds": 2700,
       "clock_skew_seconds": 60
@@ -2806,6 +2808,8 @@
       "family": "test_facts",
       "marker_table": "test_fact_snapshots_v1",
       "marker_predicate": "project_id IS NULL",
+      "hold_predicate": "project_id IS NOT NULL AND had_running IS NULL",
+      "project_column": "project_id",
       "snapshot_column": "snapshot_at",
       "max_age_seconds": 2700,
       "clock_skew_seconds": 60

@@ -274,7 +274,8 @@ postgres:
 olap:
   bigquery:
     # Serve target and test analytics from BigQuery. Turn it on only after the
-    # module's views and refresh jobs exist. The API's identity
+    # module's views and refresh jobs exist, and only with application images
+    # 1.0.4 or later, which understand the module's contract 1.1.0. The API's identity
     # (gcpWorkloadIdentity.serviceAccount) needs READER on the analytics
     # dataset and roles/bigquery.jobUser; the module grants both to its
     # reader_service_account output.

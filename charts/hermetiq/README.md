@@ -1127,7 +1127,10 @@ prerequisites and the apply order. The chart takes part in two steps:
    the stream catches up. This follows `olap.cdc.publicationPrefix`, not
    `olap.bigquery.enabled`, so it stays on while the API reads PostgreSQL.
 2. **Turning it on.** After the module's views and refresh jobs exist, copy
-   its `bep_nats_env` output into `olap.bigquery` and upgrade:
+   its `bep_nats_env` output into `olap.bigquery` and upgrade. The API must
+   run application images 1.0.4 or later: the module's contract 1.1.0 holds
+   back a project whose backfill is far behind, and older images don't
+   recognize the hold and would show that project's partial data as complete.
 
    ```yaml
    olap:

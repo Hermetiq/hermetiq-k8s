@@ -1,8 +1,5 @@
 DECLARE refresh_started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP();
 DECLARE refresh_id STRING DEFAULT GENERATE_UUID();
-DECLARE backfill_pending BOOL DEFAULT FALSE;
-DECLARE backfill_invalidated_at TIMESTAMP DEFAULT NULL;
-DECLARE defer_refresh BOOL DEFAULT FALSE;
 DECLARE refresh_dates ARRAY<DATE>;
 DECLARE refresh_dates_sql STRING;
 CREATE TEMP TABLE test_fact_source_hours AS
@@ -35,17 +32,25 @@ SELECT h.project_id, h.bucket_start, COALESCE(i.running, FALSE) AS running, i.fi
 FROM test_fact_source_hours h LEFT JOIN test_fact_invocation_hours i USING (project_id, bucket_start);
 CREATE TEMP TABLE test_fact_headers AS
 SELECT project_id, bucket_start, snapshot_at, had_running FROM `${project}.${analytics_dataset}.test_fact_snapshots_v1`
-WHERE project_id IS NOT NULL AND bucket_start >= TIMESTAMP '1970-01-01 00:00:00+00'
+WHERE project_id IS NOT NULL AND had_running IS NOT NULL AND bucket_start >= TIMESTAMP '1970-01-01 00:00:00+00'
     AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR);
 CREATE TEMP TABLE test_fact_missing_hours AS
 SELECT h.project_id, h.bucket_start
 FROM test_fact_live_hours h LEFT JOIN test_fact_headers b USING (project_id, bucket_start)
 WHERE b.project_id IS NULL;
-SET backfill_pending = (SELECT COUNT(*) > 256 FROM test_fact_missing_hours);
+CREATE TEMP TABLE test_fact_selected_missing_hours AS
+(SELECT project_id, bucket_start FROM test_fact_missing_hours
+WHERE bucket_start >= TIMESTAMP_SUB(TIMESTAMP_TRUNC(refresh_started_at, HOUR), INTERVAL 48 HOUR)
+ORDER BY bucket_start DESC, project_id LIMIT 256)
+UNION DISTINCT
+(SELECT project_id, bucket_start FROM test_fact_missing_hours ORDER BY bucket_start, project_id LIMIT 256);
+CREATE TEMP TABLE test_fact_held_projects AS
+SELECT DISTINCT m.project_id FROM test_fact_missing_hours AS m
+LEFT JOIN test_fact_selected_missing_hours AS s
+    ON s.project_id = m.project_id AND s.bucket_start = m.bucket_start
+WHERE s.bucket_start IS NULL;
 CREATE TEMP TABLE test_fact_refresh_candidates AS
-WITH missing AS (
- SELECT project_id, bucket_start FROM test_fact_missing_hours ORDER BY bucket_start, project_id LIMIT 256
-), cold AS (
+WITH cold AS (
     SELECT project_id, bucket_start FROM test_fact_headers
     WHERE snapshot_at < TIMESTAMP_SUB(refresh_started_at, INTERVAL 24 HOUR)
     ORDER BY snapshot_at, project_id, bucket_start LIMIT 128
@@ -56,27 +61,20 @@ FROM test_fact_live_hours h FULL OUTER JOIN test_fact_headers b USING (project_i
 WHERE b.project_id IS NOT NULL AND (h.project_id IS NULL OR h.running OR b.had_running
     OR h.finished >= TIMESTAMP_SUB(b.snapshot_at, INTERVAL 1 HOUR)
     OR h.bucket_start >= TIMESTAMP_TRUNC(TIMESTAMP_SUB(refresh_started_at, INTERVAL 1 HOUR), HOUR))
-UNION DISTINCT SELECT project_id, bucket_start FROM missing
+UNION DISTINCT SELECT project_id, bucket_start FROM test_fact_selected_missing_hours
 UNION DISTINCT SELECT project_id, bucket_start FROM cold;
 BEGIN TRANSACTION;
 ASSERT NOT EXISTS (SELECT 1 FROM `${project}.${analytics_dataset}.test_fact_refresh_state_v1` AS state WHERE state.started_at > refresh_started_at)
  AS 'A newer analytics refresh has already claimed publication';
 ASSERT NOT EXISTS (SELECT 1 FROM `${project}.${analytics_dataset}.test_fact_snapshots_v1` WHERE project_id IS NULL AND bucket_start >= TIMESTAMP '1970-01-01' AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR) AND snapshot_at > refresh_started_at)
  AS 'A newer analytics refresh has already published';
-SET backfill_invalidated_at = (SELECT MAX(state.invalidated_at) FROM `${project}.${analytics_dataset}.test_fact_refresh_state_v1` AS state);
-IF backfill_pending AND EXISTS (SELECT 1 FROM `${project}.${analytics_dataset}.test_fact_snapshots_v1` WHERE project_id IS NULL AND bucket_start >= TIMESTAMP '1970-01-01' AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR)) THEN
- SET backfill_invalidated_at = CURRENT_TIMESTAMP();
-END IF;
-SET defer_refresh = backfill_invalidated_at IS NOT NULL
- AND refresh_started_at < TIMESTAMP_ADD(backfill_invalidated_at, INTERVAL 15 MINUTE);
 DELETE FROM `${project}.${analytics_dataset}.test_fact_refresh_state_v1` WHERE TRUE;
 INSERT INTO `${project}.${analytics_dataset}.test_fact_refresh_state_v1` (started_at, owner_id, invalidated_at)
- VALUES (refresh_started_at, refresh_id, backfill_invalidated_at);
-IF backfill_pending THEN
-DELETE FROM `${project}.${analytics_dataset}.test_fact_snapshots_v1` WHERE project_id IS NULL AND bucket_start >= TIMESTAMP '1970-01-01' AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR);
-END IF;
+ VALUES (refresh_started_at, refresh_id, NULL);
+INSERT INTO `${project}.${analytics_dataset}.test_fact_snapshots_v1` (project_id, bucket_start, snapshot_at, had_running)
+SELECT project_id, TIMESTAMP_TRUNC(refresh_started_at, HOUR), refresh_started_at, NULL
+FROM test_fact_held_projects;
 COMMIT TRANSACTION;
-IF NOT defer_refresh THEN
 SET refresh_dates = (SELECT ARRAY_AGG(DISTINCT DATE(bucket_start)) FROM test_fact_refresh_candidates);
 IF ARRAY_LENGTH(refresh_dates) > 0 THEN
     SET refresh_dates_sql = (SELECT STRING_AGG(FORMAT("DATE '%t'", d), ', ' ORDER BY d) FROM UNNEST(refresh_dates) d);
@@ -206,13 +204,12 @@ IF ARRAY_LENGTH(refresh_dates) > 0 THEN
     SELECT h.project_id, h.bucket_start, refresh_started_at, h.running
     FROM test_fact_live_hours h JOIN test_fact_refresh_candidates c USING (project_id, bucket_start);
 END IF;
-DELETE FROM `${project}.${analytics_dataset}.test_fact_snapshots_v1` WHERE project_id IS NULL
+DELETE FROM `${project}.${analytics_dataset}.test_fact_snapshots_v1` WHERE (project_id IS NULL OR had_running IS NULL)
     AND bucket_start >= TIMESTAMP '1970-01-01 00:00:00+00'
     AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR);
-IF NOT backfill_pending THEN
- INSERT INTO `${project}.${analytics_dataset}.test_fact_snapshots_v1` (project_id, bucket_start, snapshot_at, had_running)
- VALUES (NULL, TIMESTAMP_TRUNC(refresh_started_at, HOUR), refresh_started_at, NULL);
-END IF;
-UPDATE `${project}.${analytics_dataset}.test_fact_refresh_state_v1` SET invalidated_at = IF(backfill_pending, invalidated_at, NULL) WHERE owner_id = refresh_id;
+INSERT INTO `${project}.${analytics_dataset}.test_fact_snapshots_v1` (project_id, bucket_start, snapshot_at, had_running)
+VALUES (NULL, TIMESTAMP_TRUNC(refresh_started_at, HOUR), refresh_started_at, NULL);
+INSERT INTO `${project}.${analytics_dataset}.test_fact_snapshots_v1` (project_id, bucket_start, snapshot_at, had_running)
+SELECT project_id, TIMESTAMP_TRUNC(refresh_started_at, HOUR), refresh_started_at, NULL
+FROM test_fact_held_projects;
 COMMIT TRANSACTION;
-END IF;

@@ -30,6 +30,11 @@ Without it, every page reads PostgreSQL.
 - The contract bundle. By default the module reads `../bundle`, beside the
   module in this repository. If you copy the module elsewhere, copy the bundle
   too and set `bundle_dir`.
+- Hermetiq application 1.0.4 or later for the API that reads the store. The
+  bundle here is contract 1.1.0 (`iac/bundle/SOURCE`): when one project falls
+  far behind, its refresh holds back only that project, and the API must
+  recognize those holds. An older API would show a held project's partial
+  data as complete.
 
 ## Before you apply
 
@@ -318,7 +323,9 @@ alerts:
 - **Upgrading the contract.** The module refuses a bundle whose major
   `contract_version` isn't 1. A minor version is additive: `tofu apply`
   updates views and Scheduler bodies in place. If the landing DDL changed, a
-  new job runs. Check `olap_contract_version` against the release notes.
+  new job runs. Check `olap_contract_version` against the release notes, and
+  upgrade the application first when the refresh output changes: contract
+  1.1.0 needs Hermetiq 1.0.4 or later.
 - **Pausing a stream.** Set its state to `PAUSED` with
   `allow_paused_slot_retention = true`. PostgreSQL retains WAL while it's
   paused, so keep the window short.

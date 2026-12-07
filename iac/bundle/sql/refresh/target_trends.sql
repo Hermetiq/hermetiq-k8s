@@ -1,8 +1,5 @@
 DECLARE refresh_started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP();
 DECLARE refresh_id STRING DEFAULT GENERATE_UUID();
-DECLARE backfill_pending BOOL DEFAULT FALSE;
-DECLARE backfill_invalidated_at TIMESTAMP DEFAULT NULL;
-DECLARE defer_refresh BOOL DEFAULT FALSE;
 DECLARE refresh_dates ARRAY<DATE>;
 DECLARE refresh_dates_sql STRING;
 CREATE TEMP TABLE target_trend_live_hours AS
@@ -21,11 +18,19 @@ CREATE TEMP TABLE target_trend_missing_hours AS
 SELECT h.project, h.bucket_start
 FROM target_trend_live_hours h LEFT JOIN target_trend_headers b USING (project, bucket_start)
 WHERE b.project IS NULL;
-SET backfill_pending = (SELECT COUNT(*) > 256 FROM target_trend_missing_hours);
+CREATE TEMP TABLE target_trend_selected_missing_hours AS
+(SELECT project, bucket_start FROM target_trend_missing_hours
+WHERE bucket_start >= TIMESTAMP_SUB(TIMESTAMP_TRUNC(refresh_started_at, HOUR), INTERVAL 48 HOUR)
+ORDER BY bucket_start DESC, project LIMIT 256)
+UNION DISTINCT
+(SELECT project, bucket_start FROM target_trend_missing_hours ORDER BY bucket_start, project LIMIT 256);
+CREATE TEMP TABLE target_trend_held_projects AS
+SELECT DISTINCT m.project FROM target_trend_missing_hours AS m
+LEFT JOIN target_trend_selected_missing_hours AS s
+    ON s.project = m.project AND s.bucket_start = m.bucket_start
+WHERE s.bucket_start IS NULL;
 CREATE TEMP TABLE target_trend_refresh_candidates AS
-WITH missing AS (
- SELECT project, bucket_start FROM target_trend_missing_hours ORDER BY bucket_start, project LIMIT 256
-), cold AS (
+WITH cold AS (
     SELECT project, bucket_start FROM target_trend_headers
     WHERE snapshot_at < TIMESTAMP_SUB(refresh_started_at, INTERVAL 24 HOUR)
     ORDER BY snapshot_at, project, bucket_start LIMIT 128
@@ -36,27 +41,21 @@ FROM target_trend_live_hours h FULL OUTER JOIN target_trend_headers b USING (pro
 WHERE b.project IS NOT NULL AND (h.project IS NULL OR h.running OR b.had_running
     OR h.finished >= TIMESTAMP_SUB(b.snapshot_at, INTERVAL 1 HOUR)
     OR h.bucket_start >= TIMESTAMP_TRUNC(TIMESTAMP_SUB(refresh_started_at, INTERVAL 1 HOUR), HOUR))
-UNION DISTINCT SELECT project, bucket_start FROM missing
+UNION DISTINCT SELECT project, bucket_start FROM target_trend_selected_missing_hours
 UNION DISTINCT SELECT project, bucket_start FROM cold;
 BEGIN TRANSACTION;
 ASSERT NOT EXISTS (SELECT 1 FROM `${project}.${analytics_dataset}.target_trend_refresh_state_v1` AS state WHERE state.started_at > refresh_started_at)
  AS 'A newer analytics refresh has already claimed publication';
 ASSERT NOT EXISTS (SELECT 1 FROM `${project}.${analytics_dataset}.target_trend_rollups_v1` WHERE project IS NULL AND grouping_id = 7 AND bucket_start >= TIMESTAMP '1970-01-01' AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR) AND snapshot_at > refresh_started_at)
  AS 'A newer analytics refresh has already published';
-SET backfill_invalidated_at = (SELECT MAX(state.invalidated_at) FROM `${project}.${analytics_dataset}.target_trend_refresh_state_v1` AS state);
-IF backfill_pending AND EXISTS (SELECT 1 FROM `${project}.${analytics_dataset}.target_trend_rollups_v1` WHERE project IS NULL AND grouping_id = 7 AND bucket_start >= TIMESTAMP '1970-01-01' AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR)) THEN
- SET backfill_invalidated_at = CURRENT_TIMESTAMP();
-END IF;
-SET defer_refresh = backfill_invalidated_at IS NOT NULL
- AND refresh_started_at < TIMESTAMP_ADD(backfill_invalidated_at, INTERVAL 15 MINUTE);
 DELETE FROM `${project}.${analytics_dataset}.target_trend_refresh_state_v1` WHERE TRUE;
 INSERT INTO `${project}.${analytics_dataset}.target_trend_refresh_state_v1` (started_at, owner_id, invalidated_at)
- VALUES (refresh_started_at, refresh_id, backfill_invalidated_at);
-IF backfill_pending THEN
-DELETE FROM `${project}.${analytics_dataset}.target_trend_rollups_v1` WHERE project IS NULL AND grouping_id = 7 AND bucket_start >= TIMESTAMP '1970-01-01' AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR);
-END IF;
+ VALUES (refresh_started_at, refresh_id, NULL);
+INSERT INTO `${project}.${analytics_dataset}.target_trend_rollups_v1` (`project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running`)
+SELECT project, TIMESTAMP_TRUNC(refresh_started_at, HOUR), NULL, NULL, 8,
+    0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, refresh_started_at, NULL
+FROM target_trend_held_projects;
 COMMIT TRANSACTION;
-IF NOT defer_refresh THEN
 SET refresh_dates = (SELECT ARRAY_AGG(DISTINCT DATE(bucket_start)) FROM target_trend_refresh_candidates);
 IF ARRAY_LENGTH(refresh_dates) > 0 THEN
     -- Literal dates guarantee source partition pruning before ledger expansion.
@@ -207,15 +206,15 @@ IF ARRAY_LENGTH(refresh_dates) > 0 THEN
             WHERE c.project = existing.project AND c.bucket_start = existing.bucket_start);
     INSERT INTO `${project}.${analytics_dataset}.target_trend_rollups_v1` (`project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running`) SELECT `project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running` FROM target_trend_refresh_rows;
 END IF;
-DELETE FROM `${project}.${analytics_dataset}.target_trend_rollups_v1` WHERE project IS NULL AND grouping_id = 7
+DELETE FROM `${project}.${analytics_dataset}.target_trend_rollups_v1` WHERE ((project IS NULL AND grouping_id = 7) OR (project IS NOT NULL AND grouping_id = 8))
     AND bucket_start >= TIMESTAMP '1970-01-01 00:00:00+00'
     AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR);
-IF NOT backfill_pending THEN
 INSERT INTO `${project}.${analytics_dataset}.target_trend_rollups_v1` (`project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running`) VALUES (
     NULL, TIMESTAMP_TRUNC(refresh_started_at, HOUR), NULL, NULL, 7,
     0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, refresh_started_at, NULL
 );
-END IF;
-UPDATE `${project}.${analytics_dataset}.target_trend_refresh_state_v1` SET invalidated_at = IF(backfill_pending, invalidated_at, NULL) WHERE owner_id = refresh_id;
+INSERT INTO `${project}.${analytics_dataset}.target_trend_rollups_v1` (`project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running`)
+SELECT project, TIMESTAMP_TRUNC(refresh_started_at, HOUR), NULL, NULL, 8,
+    0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, refresh_started_at, NULL
+FROM target_trend_held_projects;
 COMMIT TRANSACTION;
-END IF;
