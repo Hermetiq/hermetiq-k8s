@@ -1,0 +1,365 @@
+suite: BigQuery analytics (olap)
+templates:
+  - templates/deployment-api.yaml
+  - templates/job-schema-bootstrap.yaml
+  - templates/validate.yaml
+values:
+  - ../ci-values/ci.yaml
+set:
+  # BigQuery analytics needs 1.0.4 or later; the chart default may be older.
+  images.bepNats.apiTag: v1.0.4
+  images.bepNats.bootstrapTag: v1.0.4
+tests:
+  - it: is off by default
+    asserts:
+      - template: templates/deployment-api.yaml
+        notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_MODE")]
+      - template: templates/job-schema-bootstrap.yaml
+        notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: cdc-publication-prefix
+
+  - it: renders nothing when values reused from an older release lack olap
+    set:
+      olap: null
+    asserts:
+      - template: templates/deployment-api.yaml
+        notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_MODE")]
+      - template: templates/job-schema-bootstrap.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'exec /app/dbadmin migrate$'
+
+  - it: sets the module's bep_nats_env on the api
+    set:
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: acme_analytics
+        location: europe-west1
+      olap.cdc.publicationPrefix: hermetiq_analytics
+    asserts:
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_PROVIDER")].value
+          value: bigquery
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_MODE")].value
+          value: "on"
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_BQ_PROJECT")].value
+          value: acme-analytics
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_BQ_DATASET")].value
+          value: acme_analytics
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_BQ_LOCATION")].value
+          value: europe-west1
+      - template: templates/deployment-api.yaml
+        notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_BQ_LANDING_DATASET")]
+      - template: templates/deployment-api.yaml
+        notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_BQ_LANDING_TABLE_PREFIX")]
+
+  - it: sets the landing overrides only when given
+    set:
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: acme_analytics
+        location: europe-west1
+        landingDataset: acme_cdc
+        landingTablePrefix: cdc_
+      olap.cdc.publicationPrefix: hermetiq_analytics
+    asserts:
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_BQ_LANDING_DATASET")].value
+          value: acme_cdc
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_BQ_LANDING_TABLE_PREFIX")].value
+          value: cdc_
+
+  - it: lets api.env win, so installs configured through api.env keep working
+    set:
+      api.env:
+        QUERY_OLAP_BQ_DATASET: legacy_analytics
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: acme_analytics
+        location: europe-west1
+      olap.cdc.publicationPrefix: hermetiq_analytics
+    asserts:
+      - template: templates/deployment-api.yaml
+        contains:
+          path: spec.template.spec.containers[?(@.name == "api")].env
+          content: {name: QUERY_OLAP_BQ_DATASET, value: legacy_analytics}
+          count: 1
+      - template: templates/deployment-api.yaml
+        notContains:
+          path: spec.template.spec.containers[?(@.name == "api")].env
+          content: {name: QUERY_OLAP_BQ_DATASET, value: acme_analytics}
+
+  - it: reconciles the CDC publications in the schema Job
+    set:
+      olap.cdc.publicationPrefix: hermetiq_analytics
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'exec /app/dbadmin migrate --cdc-publication-prefix="hermetiq_analytics" --cdc-role="datastream_user"$'
+
+  - it: passes the CDC role
+    set:
+      olap.cdc:
+        publicationPrefix: hermetiq_analytics
+        role: analytics_cdc
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--cdc-role="analytics_cdc"$'
+
+  - it: requires project, dataset and location when enabled
+    set:
+      olap.bigquery.enabled: true
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.bigquery.project must be a GCP project ID when olap.bigquery.enabled=true
+
+  - it: rejects a publication prefix that isn't a PostgreSQL name
+    set:
+      olap.cdc.publicationPrefix: bad$(x)
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.cdc.publicationPrefix must match ^[a-z_][a-z0-9_]{0,56}$ (the module's publication_prefix)
+
+  - it: creates the replication slots after migrate, as the replication role
+    set:
+      olap.cdc:
+        publicationPrefix: hermetiq_analytics
+        replicationSlots:
+          enabled: true
+          password:
+            existingSecret: postgres-datastream
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '/app/dbadmin migrate --cdc-publication-prefix="hermetiq_analytics" --cdc-role="datastream_user"\n\s*echo "ensuring CDC replication slots..."\n\s*DB_USER="\$CDC_SLOT_USER" DB_PASSWORD="\$CDC_SLOT_PASSWORD" /app/dbadmin ensure-cdc-slots --cdc-publication-prefix="hermetiq_analytics"$'
+      - template: templates/job-schema-bootstrap.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: CDC_SLOT_USER, value: datastream_user}
+      - template: templates/job-schema-bootstrap.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CDC_SLOT_PASSWORD
+            valueFrom: {secretKeyRef: {name: postgres-datastream, key: password}}
+
+  - it: skips the cache slot when the cache stream is off
+    set:
+      partitionMaintenance.enabled: false
+      olap.cdc:
+        publicationPrefix: hermetiq_analytics
+        cacheStream: false
+        replicationSlots:
+          enabled: true
+          password:
+            existingSecret: postgres-datastream
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'ensure-cdc-slots --cdc-publication-prefix="hermetiq_analytics" --cache-slot=false$'
+
+  - it: creates the slots before applying declared project settings
+    set:
+      bootstrap.projectNamespace: buildbarn
+      bootstrap.projectSettings.configMap.name: hermetiq-project-settings
+      bootstrap.projectSettings.configMap.sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      olap.cdc:
+        publicationPrefix: hermetiq_analytics
+        replicationSlots:
+          enabled: true
+          password:
+            existingSecret: postgres-datastream
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '(?s)/app/dbadmin migrate --cdc-publication-prefix.*ensure-cdc-slots.*exec /app/dbadmin apply-project-settings'
+
+  - it: leaves the slots alone by default
+    set:
+      olap.cdc.publicationPrefix: hermetiq_analytics
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: ensure-cdc-slots
+      - template: templates/job-schema-bootstrap.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: CDC_SLOT_USER, value: datastream_user}
+
+  - it: requires the password Secret for the slots
+    set:
+      olap.cdc:
+        publicationPrefix: hermetiq_analytics
+        replicationSlots:
+          enabled: true
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.cdc.replicationSlots.enabled requires olap.cdc.replicationSlots.password.existingSecret (the Secret holding olap.cdc.role's password)
+
+  - it: requires the publication prefix for the slots
+    set:
+      olap.cdc.replicationSlots:
+        enabled: true
+        password:
+          existingSecret: postgres-datastream
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.cdc.replicationSlots.enabled requires olap.cdc.publicationPrefix
+
+  - it: refuses BigQuery analytics on an API image older than 1.0.4
+    set:
+      images.bepNats.apiTag: v1.0.3
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: acme_analytics
+        location: europe-west1
+      olap.cdc.publicationPrefix: hermetiq_analytics
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.bigquery.enabled needs application images 1.0.4 or later, which understand the analytics module's contract; images.bepNats.apiTag=v1.0.3 is older
+
+  - it: checks the API tag even when the published chart pins its digest
+    set:
+      images.bepNats.apiTag: v1.0.3
+      images.bepNats.apiDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: acme_analytics
+        location: europe-west1
+      olap.cdc.publicationPrefix: hermetiq_analytics
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.bigquery.enabled needs application images 1.0.4 or later, which understand the analytics module's contract; images.bepNats.apiTag=v1.0.3 is older
+
+  - it: accepts 1.0.4 prereleases and custom tags that aren't release versions
+    set:
+      images.bepNats.apiTag: v1.0.4-rc.1
+      images.bepNats.bootstrapTag: dev-abc123
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: acme_analytics
+        location: europe-west1
+      olap.cdc:
+        publicationPrefix: hermetiq_analytics
+        replicationSlots:
+          enabled: true
+          password:
+            existingSecret: postgres-datastream
+    asserts:
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_MODE")].value
+          value: "on"
+
+  - it: refuses replication slots on a schema image without ensure-cdc-slots
+    set:
+      images.bepNats.bootstrapTag: v1.0.3
+      olap.cdc:
+        publicationPrefix: hermetiq_analytics
+        replicationSlots:
+          enabled: true
+          password:
+            existingSecret: postgres-datastream
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.cdc.replicationSlots.enabled (dbadmin ensure-cdc-slots) needs application images 1.0.4 or later, which understand the analytics module's contract; images.bepNats.bootstrapTag=v1.0.3 is older
+
+  - it: leaves image tags alone while BigQuery analytics and slots are off
+    set:
+      images.bepNats.apiTag: v1.0.3
+      images.bepNats.bootstrapTag: v1.0.3
+      olap.cdc.publicationPrefix: hermetiq_analytics
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'exec /app/dbadmin migrate --cdc-publication-prefix="hermetiq_analytics"'
+
+  - it: requires the CDC prefix while partition maintenance runs, so retention waits for the streams
+    set:
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: acme_analytics
+        location: europe-west1
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.bigquery.enabled with partitionMaintenance.enabled requires olap.cdc.publicationPrefix (the module's publication_prefix), so partition retention waits for the CDC streams to copy rows before dropping them
+
+  - it: needs no CDC prefix when partition maintenance is off
+    set:
+      partitionMaintenance.enabled: false
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: acme_analytics
+        location: europe-west1
+    asserts:
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_PROVIDER")].value
+          value: bigquery
+
+  - it: refuses a CDC setup without the cache stream while partition maintenance runs
+    set:
+      olap.cdc:
+        publicationPrefix: hermetiq_analytics
+        cacheStream: false
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "olap.cdc.cacheStream=false isn't supported yet: before partition maintenance drops old PostgreSQL partitions, it waits on the <publicationPrefix>_cache replication slot, which a module without the cache stream doesn't have. Keep the module's cache stream (cache_stream_enabled = true) and olap.cdc.cacheStream: true"
+
+  - it: refuses QUERY_OLAP_MODE in the partition maintenance env, which would change the guard
+    set:
+      partitionMaintenance.env.QUERY_OLAP_MODE: "on"
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "partitionMaintenance.env must not set QUERY_OLAP_MODE: it changes how run-maintenance treats the CDC retention guard, and without a publication prefix the CronJob exits before creating partitions. Set olap.cdc.publicationPrefix instead"
+
+  - it: refuses QUERY_OLAP_MODE in the progresses maintenance env
+    set:
+      progressesPartitionMaintenance.env.QUERY_OLAP_MODE: "off"
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "progressesPartitionMaintenance.env must not set QUERY_OLAP_MODE: it changes how run-maintenance treats the CDC retention guard, and without a publication prefix the CronJob exits before creating partitions. Set olap.cdc.publicationPrefix instead"

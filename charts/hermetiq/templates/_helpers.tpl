@@ -707,6 +707,51 @@ azure.workload.identity/use: "true"
 {{- end -}}
 
 {{/*
+BigQuery analytics settings for the API, from olap.bigquery, matching the
+OpenTofu module's bep_nats_env output. A name already set in api.env wins, so
+installs that configured OLAP through api.env keep working. Renders nothing
+while olap.bigquery.enabled is false, and tolerates olap being absent from
+values reused by an upgrade.
+*/}}
+{{- define "hermetiq-core.olapBigQueryEnv" -}}
+{{- $bq := (.root.Values.olap | default dict).bigquery | default dict -}}
+{{- $env := .env | default dict -}}
+{{- if $bq.enabled -}}
+{{- $settings := list
+  (list "QUERY_OLAP_PROVIDER" "bigquery")
+  (list "QUERY_OLAP_MODE" "on")
+  (list "QUERY_OLAP_BQ_PROJECT" ($bq.project | default ""))
+  (list "QUERY_OLAP_BQ_DATASET" ($bq.dataset | default ""))
+  (list "QUERY_OLAP_BQ_LOCATION" ($bq.location | default ""))
+  (list "QUERY_OLAP_BQ_LANDING_DATASET" ($bq.landingDataset | default ""))
+  (list "QUERY_OLAP_BQ_LANDING_TABLE_PREFIX" ($bq.landingTablePrefix | default "")) -}}
+{{- range $settings }}
+{{- $name := index . 0 }}
+{{- $value := index . 1 }}
+{{- if and $value (not (hasKey $env $name)) }}
+- name: {{ $name }}
+  value: {{ $value | quote }}
+{{- end }}
+{{- end }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Fails when an image tag names a release older than 1.0.4, which BigQuery
+analytics needs. The tag is checked even when a digest is set: the published
+chart sets every digest, and keeps each one matching its tag. Custom tags that
+aren't release versions pass.
+*/}}
+{{- define "hermetiq-core.validateOlapImage" -}}
+{{- $tag := toString (.tag | default "") -}}
+{{- if regexMatch "^v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag -}}
+{{- if semverCompare "<1.0.4" (regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) -}}
+{{- fail (printf "%s needs application images 1.0.4 or later, which understand the analytics module's contract; %s=%s is older" .feature .field $tag) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 S3 credentials and default region for the s3 artifact storage provider, from
 artifactStorage.s3, for the bep-nats containers. A name already set in the
 component's own env (passed as .env) wins. Renders nothing when unset, and

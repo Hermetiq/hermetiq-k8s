@@ -53,6 +53,12 @@ steps:
           - docker#v5.13.0:
               image: "debian:bookworm-slim"
               propagate-environment: true
+      - label: ":opentofu: validate iac/gcp-analytics"
+        command: "bash .buildkite/scripts/opentofu-checks.sh && python3 -B -m unittest discover -s .buildkite/tests -p 'test_opentofu_checks.py'"
+        plugins:
+          - docker#v5.13.0:
+              image: "debian:bookworm-slim"
+              propagate-environment: true
 
       - label: ":test_tube: Buildbarn storage and frontend shutdown"
         command: "bash .buildkite/scripts/buildbarn-storage-integration.sh"

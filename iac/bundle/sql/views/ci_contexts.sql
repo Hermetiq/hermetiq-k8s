@@ -1,0 +1,1 @@
+SELECT `id`, `project`, `invocation_start_time`, `invocation_id`, `provider`, `state`, `exit_status`, `started_at`, `finished_at`, `last_event_received_at`, `run_id`, `build_number`, `pipeline_slug`, `pipeline_name`, `workflow`, `job_id`, `job_name`, `step_key`, `pull_request_number`, `project` AS `project_id` FROM `${project}.${landing_dataset}.${source_schema}_ci_contexts`

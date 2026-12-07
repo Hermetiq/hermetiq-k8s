@@ -1,0 +1,81 @@
+{{- $bq := (.Values.olap | default dict).bigquery | default dict }}
+{{- $alerts := $bq.alerts | default dict }}
+{{- if and $bq.enabled $alerts.enabled }}
+{{- /* The API's publication probe reports hermetiq_olap_publication_status
+     {family, status} over OTLP; readers serve a family only while its marker
+     is fresh (45 minutes). These are the rules Hermetiq Cloud runs. */}}
+{{- /* OTLP resource attributes such as k8s.namespace.name keep their dots,
+     so a label that isn't a plain identifier is quoted, as in Cloud's rules. */}}
+{{- $labels := list }}
+{{- range (uniq (concat (list "family") ($alerts.groupBy | default list))) }}
+{{- $labels = append $labels (ternary . (quote .) (regexMatch "^[a-zA-Z_][a-zA-Z0-9_]*$" .)) }}
+{{- end }}
+{{- $by := join ", " $labels }}
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: hermetiq-olap-publication
+  namespace: {{ default (include "hermetiq-core.namespace" .) $alerts.namespaceOverride }}
+  labels:
+    {{- include "hermetiq-core.labels" . | nindent 4 }}
+    {{- with $alerts.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- include "hermetiq-core.commonAnnotations" $ | nindent 4 }}
+  {{- end }}
+spec:
+  groups:
+    - name: hermetiq-olap-publication
+      rules:
+        - alert: OLAPPublicationNotFresh
+          expr: |
+            max by ({{ $by }}) (hermetiq_olap_publication_status{status="fresh"}) < 1
+            and
+            (
+              max by ({{ $by }}) (hermetiq_olap_publication_status{status=~"stale|invalid|error"}) == 1
+              or
+              max by ({{ $by }}) (hermetiq_olap_publication_status{status="missing"}) == 1
+              and
+              max by ({{ $by }}) (max_over_time(hermetiq_olap_publication_status{status="stale"}[7d])) == 1
+            )
+          for: 15m
+          labels:
+            severity: critical
+            service: bep-nats
+            component: olap-publication
+          annotations:
+            summary: "BigQuery {{ "{{" }} $labels.family {{ "}}" }} analytics are unavailable: the publication marker isn't fresh"
+            description: "No API pod has found a fresh {{ "{{" }} $labels.family {{ "}}" }} publication marker for 15m, so the API refuses that family's reads. hermetiq_olap_publication_status says why: stale (no refresh has published within 45m: check whether the Cloud Scheduler refresh jobs are paused or failing, and the module's refresh-failure alert), invalid (duplicate, unreadable or future-dated markers), error (the API can't run the marker lookup), or missing after stale (refreshes stopped over 24h ago). hermetiq_olap_publication_age_seconds gives the marker's age while one is found."
+        - alert: OLAPPublicationMissing
+          expr: |
+            max by ({{ $by }}) (hermetiq_olap_publication_status{status="fresh"}) < 1
+            and
+            max by ({{ $by }}) (hermetiq_olap_publication_status{status="missing"}) == 1
+            unless
+            max by ({{ $by }}) (hermetiq_olap_publication_status{status=~"stale|invalid|error"}) == 1
+            unless
+            max by ({{ $by }}) (max_over_time(hermetiq_olap_publication_status{status="stale"}[7d])) == 1
+          for: 1h
+          labels:
+            severity: warning
+            service: bep-nats
+            component: olap-publication
+          annotations:
+            summary: "BigQuery {{ "{{" }} $labels.family {{ "}}" }} publication marker is missing"
+            description: "No API pod has found a {{ "{{" }} $labels.family {{ "}}" }} publication marker for 1h, and none has reported a stale one in 7d, so this is most likely a new install before its first refresh publishes. Otherwise check the Cloud Scheduler jobs and the module's refresh-failure alert."
+        - alert: OLAPPublicationStatusAbsent
+          expr: |
+            group by ({{ $by }}) (max_over_time(hermetiq_olap_publication_status[6h]))
+            unless
+            group by ({{ $by }}) (last_over_time(hermetiq_olap_publication_status[15m]))
+          for: 15m
+          labels:
+            severity: warning
+            service: bep-nats
+            component: olap-publication
+          annotations:
+            summary: "BigQuery {{ "{{" }} $labels.family {{ "}}" }} publication status stopped reporting"
+            description: "No API pod has reported hermetiq_olap_publication_status for {{ "{{" }} $labels.family {{ "}}" }} for 30m, so the other publication alerts can't fire. Check that the API pods run with olap.bigquery.enabled and that their OTLP metric export (otel.endpoint) works. Expected for up to 6h after BigQuery analytics is turned off."
+{{- end }}

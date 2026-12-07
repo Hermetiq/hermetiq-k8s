@@ -123,6 +123,105 @@
         }
       }
     },
+    "olap": {
+      "type": "object",
+      "description": "Optional BigQuery analytics store, provisioned by the OpenTofu module in iac/gcp-analytics.",
+      "additionalProperties": false,
+      "properties": {
+        "bigquery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "project": {
+              "type": "string"
+            },
+            "dataset": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
+            "landingDataset": {
+              "type": "string"
+            },
+            "landingTablePrefix": {
+              "type": "string"
+            },
+            "alerts": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "groupBy": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z_][a-zA-Z0-9_.]*$",
+                    "not": {
+                      "enum": [
+                        "family",
+                        "status"
+                      ]
+                    }
+                  }
+                },
+                "namespaceOverride": {
+                  "type": "string"
+                },
+                "labels": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "cdc": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "publicationPrefix": {
+              "type": "string"
+            },
+            "role": {
+              "type": "string"
+            },
+            "cacheStream": {
+              "type": "boolean"
+            },
+            "replicationSlots": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "password": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "existingSecret": {
+                      "type": "string"
+                    },
+                    "existingSecretKey": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "redis": {
       "type": "object",
       "properties": {

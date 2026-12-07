@@ -268,6 +268,70 @@ postgres:
     host: ""
     port: ""
 
+# Optional BigQuery analytics store. Off by default: without it every page
+# reads PostgreSQL. Provision the store with the OpenTofu module in
+# iac/gcp-analytics, then copy its outputs here. See iac/gcp-analytics/README.md.
+olap:
+  bigquery:
+    # Serve target and test analytics from BigQuery. Turn it on only after the
+    # module's views and refresh jobs exist, and only with application images
+    # 1.0.4 or later, which understand the module's contract 1.1.0. Needs
+    # olap.cdc.publicationPrefix while partitionMaintenance is enabled. The
+    # API's identity (gcpWorkloadIdentity.serviceAccount) needs READER on the
+    # analytics dataset and roles/bigquery.jobUser. If gcpWorkloadIdentity is
+    # already set for object storage, keep it and pass it to the module as
+    # existing_service_accounts.reader; see the module README.
+    enabled: false
+    # The module's bep_nats_env output: QUERY_OLAP_BQ_PROJECT, _DATASET, _LOCATION.
+    project: ""
+    dataset: ""
+    location: ""
+    # Only when the module output sets them: QUERY_OLAP_BQ_LANDING_DATASET
+    # (defaults to dataset with _analytics replaced by _landing) and
+    # QUERY_OLAP_BQ_LANDING_TABLE_PREFIX (defaults to public_).
+    landingDataset: ""
+    landingTablePrefix: ""
+    # A VictoriaMetrics VMRule that alerts when a family's publication marker
+    # isn't fresh, is missing, or stops being reported, so the API refuses
+    # its reads. Needs the VictoriaMetrics operator CRDs, the API's OTLP
+    # metrics reaching that VictoriaMetrics (otel.endpoint), and application
+    # images that report hermetiq_olap_publication_status (v1.0.4 or later).
+    alerts:
+      enabled: false
+      # Labels added to by (family) when several installs share one metrics
+      # store; they must be on the exported series, or one install's fresh
+      # marker hides another's stale one. With OTLP resource attributes that
+      # is e.g. [k8s.cluster.uid, k8s.namespace.name]. Not family or status.
+      groupBy: []
+      # Defaults to the chart namespace.
+      namespaceOverride: ""
+      labels: {}
+  cdc:
+    # The module's publication_prefix. When set, the schema Job's
+    # `dbadmin migrate` creates and checks the <prefix>_core and <prefix>_cache
+    # publications and the column grants for role. Replication slots are not
+    # created here; see the module README. Empty leaves CDC untouched.
+    publicationPrefix: ""
+    # PostgreSQL role that Datastream connects as (the module's source_user).
+    role: datastream_user
+    # The module's cache_stream_enabled. Keep it true: partition maintenance
+    # waits on both slots before it drops old partitions, so false (no cache
+    # slot) fails rendering while partitionMaintenance is enabled.
+    cacheStream: true
+    # Create the <prefix>_core and <prefix>_cache logical replication slots in
+    # the schema Job, right after migrate, connecting as role (creating a slot
+    # needs REPLICATION). Existing slots are checked, never dropped, and a
+    # missing one is created on every upgrade. A slot retains WAL until its
+    # stream reads it, so enable this just before the streams start, and turn
+    # it off whenever you drop a slot. Needs application images 1.0.4 or
+    # later (`dbadmin ensure-cdc-slots`).
+    replicationSlots:
+      enabled: false
+      password:
+        # Secret holding role's password.
+        existingSecret: ""
+        existingSecretKey: password
+
 redis:
   host: ""
   password:
