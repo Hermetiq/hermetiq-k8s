@@ -3371,9 +3371,14 @@ The recipe, using chart values only:
    `completenessChecking` (keeping `actionResultExpiring` outermost when
    enabled) and to `initialSizeClassCache`/`fileSystemAccessCache` when
    enabled. The Action Cache, CMS, ISCC, and FSAC accept only `local`-family
-   replicators (`local`/`queued`/`concurrencyLimiting`/`noop`); `remote` and
-   `deduplicating` are chunk-storage-only, and bb-storage rejects anything else
-   at startup. The override must keep exporting every key consumers splat:
+   replicators (`local`/`queued`/`concurrencyLimiting`/`noop`); `deduplicating`
+   is chunk-storage-only. bb-storage rejects anything else at startup with
+   `Configuration did not contain a supported replicator`, including `remote`:
+   its configuration proto declares that replicator, but bb-storage never
+   builds it, for any store (bb-storage commit `12a331c`,
+   `pkg/blobstore/configuration/`: `new_blob_replicator.go:25-56`,
+   `cs_blob_replicator_creator.go:42`, `proto_blob_replicator_creator.go:16`).
+   The override must keep exporting every key consumers splat:
    `blobstore`, `initialSizeClassCache`/`fileSystemAccessCache` (only when
    enabled), `portalUrl`, `maximumMessageSizeBytes`, and `global`. The
    override propagates to both ConfigMaps, so every client (frontend,
@@ -3401,15 +3406,15 @@ The recipe, using chart values only:
    relabeling maps `storage-b-3` to shard `3` when copied, and
    `kubernetes_replica` then distinguishes the rings.
 
-3. **Optional bb_replicator** — with many clients, client-side (`local`) CAS
-   repair can stampede the surviving ring while an empty ring refills. The
-   `remote` replicator delegates that work to
-   `ghcr.io/buildbarn/bb-replicator` (released in lockstep with
-   `images.storage`): one Deployment per direction, each with its own
-   ConfigMap and Service via `extraObjects`, admitted to the storage port
-   with `storage.networkPolicy.additionalClientPeers`. bb-storage's
-   `bb_copy` tool can pre-seed a fresh ring instead of waiting for organic
-   refill.
+3. **No central replicator** — with many clients, client-side (`local`) CAS
+   repair can stampede the surviving ring while an empty ring refills. A
+   central bb_replicator service, reached through the `remote` replicator,
+   would take that work off the clients, but it is not available: bb-storage
+   never builds the `remote` replicator (see step 1), and its `cmd/` tree has
+   no bb_replicator binary. Use bb-storage's `bb_copy` tool to pre-seed a
+   fresh ring instead of waiting for organic refill. `BlobReplicatorConfiguration`
+   in bb-storage's `pkg/proto/configuration/blobstore/blobstore.proto` declares
+   every replicator type, built or not; the ones built are listed in step 1.
 
 Hazards you own:
 
