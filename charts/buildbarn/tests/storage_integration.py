@@ -28,15 +28,7 @@ CHART = Path(__file__).resolve().parents[1]
 LEGACY_IMAGE = ('ghcr.io/buildbarn/bb-storage:20260908T142448Z-db62041'
                 '@sha256:32ebc54b769b9e5fcc4beec3fdb527fd45853ca1ec9d1a112d00b1812f272a1f')
 LOOP_TOOL_IMAGE = 'debian:bookworm-slim'
-# A crash can also hide a checkpointed blob, not only lose unsynchronized
-# writes. A write after the last sync can take a key-location map slot that
-# lookups for an older entry pass through. After the crash that record's epoch
-# is unknown, so it reads as invalid and the lookup stops there (bb-storage
-# lossymap hash_map.go Get): the older blob is a cache miss. The abrupt-kill
-# check requires every checkpointed CAS blob, and with 1 MiB maps (about 16,000
-# records) it failed that way once in about 110 CI runs. The CAS and CMS maps
-# are 64 MiB here, which makes such a collision 64 times rarer. The files are
-# sparse, so the size costs almost nothing.
+# Sparse CAS and CMS indexes leave room for the fixture's chunked blobs.
 CAS_KEY_LOCATION_MAP_MI = 64
 
 
@@ -515,20 +507,20 @@ class StorageMigrationTest(unittest.TestCase):
         self.assert_learning_history(channel, history)
         for blob in blobs:
             self.assert_read(channel, blob)
-        # Write more data after the checkpoint, then kill immediately. Losing
-        # unsynchronized writes is permitted; reporting unreadable blobs as
-        # present is not. Cover both single chunks and composite mappings.
-        # Requiring every checkpointed blob relies on CAS_KEY_LOCATION_MAP_MI.
+        # Write more data after the checkpoint, then kill immediately. New
+        # unsynchronized index records can also hide older checkpointed blobs
+        # by interrupting their lookup chains after recovery. Cache misses are
+        # permitted; reporting unreadable blobs as present is not. Cover both
+        # single chunks and composite mappings.
         recent = [os.urandom(11000), os.urandom(512 * 1024), os.urandom(3 * 1024 * 1024)]
         for blob in recent:
             self.put(channel, blob)
             self.assert_read(channel, blob)
         name, channel = self.recreate(name, channel, abrupt=True)
         self.assert_learning_history(channel, history)
-        for blob in blobs:
-            self.assert_read(channel, blob)
         self.assert_present_blobs_readable(channel, blobs + recent)
-        for blob in recent:
+        # Refill any crash-induced misses before checking frontend/AC reads.
+        for blob in blobs + recent:
             self.put(channel, blob)
             self.assert_read(channel, blob)
         # Exercise the chart's real completeness-checking frontend rather than
