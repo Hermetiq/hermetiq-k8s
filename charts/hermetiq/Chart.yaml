@@ -6,40 +6,30 @@ home: https://www.hermetiq.com
 icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
-version: 1.0.3
-appVersion: "1.0.3"
+version: 1.0.4
+appVersion: "1.0.4"
 annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/links: |
     - name: Hermetiq Software License Agreement
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
-    - kind: added
-      description: "Add optional BigQuery analytics values: olap.bigquery sets the API's QUERY_OLAP_* settings from the iac/gcp-analytics OpenTofu module's outputs (api.env still wins), olap.cdc.publicationPrefix makes the schema Job create the CDC publications and column grants the module's streams read, and olap.cdc.replicationSlots makes it create the replication slots as the Datastream role (needs images with dbadmin ensure-cdc-slots). With olap.cdc on, the partition-maintenance CronJob still creates future partitions on every run but waits for the CDC streams to catch up before dropping replicated partitions (progresses maintenance is unchanged, and QUERY_OLAP_MODE in either CronJob's env fails rendering); olap.bigquery requires olap.cdc while partition maintenance runs, and olap.cdc.cacheStream: false (a module without the cache stream) isn't supported while partition maintenance runs. olap.bigquery.alerts.enabled adds a VMRule that alerts when analytics publication goes stale or stops reporting. BigQuery analytics and olap.cdc.replicationSlots need application images 1.0.4 or later (contract 1.1.0), and rendering fails for older image tags. All are off by default"
-    - kind: added
-      description: "gateway.policies chooses the Gateway API implementation the chart renders policies for: envoyGateway (default), kgateway, or none. With kgateway, each route's timeout and CORS render as a kgateway TrafficPolicy; with kgateway or none, no Envoy Gateway kind renders, even when assistant.enabled is true"
-    - kind: added
-      description: "Microsoft Entra ID option: JWT profiles accept credentialUse mcp and classification entra (delegatedScope, applicationRole), plus api.mcpScopesSupported, api.mcpAuthorizationServerMetadataUrl, api.credentialHelper.entra and dashboard.oauth2Proxy.codeChallengeMethod. The new profile fields need application images with Entra support; see docs/entra-id.md"
     - kind: changed
-      description: "Update Hermetiq application images to v1.0.3"
+      description: "Update Hermetiq application images to v1.0.4"
     - kind: added
-      description: "Make API response limits configurable with a 20 MiB default and keep large Build History responses within the limit"
+      description: "Add optional BigQuery analytics with freshness monitoring"
     - kind: added
-      description: "Add an opt-in policy to discard completed actions whose build invocation is missing"
+      description: "Add Microsoft Entra ID authentication for Bazel and MCP clients"
     - kind: added
-      description: "Add opt-in declared Project Settings: the bootstrap Job applies a settings file from an operator ConfigMap on every upgrade, and those projects become read-only in Project Settings"
+      description: "Add kgateway support for Gateway API deployments"
     - kind: added
-      description: "Add an opt-in Helm-managed administrator roster: list stable user subjects in values, and a post-install/upgrade Job keeps a SCIM administrator group in sync for identity providers whose tokens carry no groups, such as Google Workspace"
+      description: "Add CI pipeline and job filters to Trends"
     - kind: changed
-      description: "Database migrations and maintenance now drop default partitions, including their rows; inserts outside managed partition ranges fail"
-    - kind: fixed
-      description: "Improve build-event recovery and automatically repair completed-action dead-letter streams during upgrades"
-    - kind: fixed
-      description: "Correct running-build status and analytics, speed up Trends queries, and reduce memory use for large Bazel profiles"
+      description: "Improve performance across build, target, and cache analytics"
     - kind: changed
-      description: "Improve Barn Owl investigations of remote-execution queue waits and worker scaling"
-    - kind: security
-      description: "Update runtime dependencies and strengthen authentication and credential redaction"
+      description: "Improve test log readability and target drill-down"
+    - kind: changed
+      description: "Expand Barn Owl guidance for remote execution efficiency"
 keywords:
   - hermetiq
   - MCP

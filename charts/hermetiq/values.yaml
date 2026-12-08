@@ -29,27 +29,27 @@ images:
   bepNats:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bep-nats
     pullPolicy: IfNotPresent
-    apiTag: "v1.0.3"
+    apiTag: "v1.0.4"
     apiDigest: ""
-    pubTag: "v1.0.3"
+    pubTag: "v1.0.4"
     pubDigest: ""
-    subTag: "v1.0.3"
+    subTag: "v1.0.4"
     subDigest: ""
-    bootstrapTag: "v1.0.3"
+    bootstrapTag: "v1.0.4"
     bootstrapDigest: ""
   authProxy:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/grpc-auth-proxy
-    tag: "v1.0.3"
+    tag: "v1.0.4"
     digest: ""
     pullPolicy: IfNotPresent
   dashboard:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/hermetiq-web-ui
-    tag: "v1.0.3"
+    tag: "v1.0.4"
     digest: ""
     pullPolicy: IfNotPresent
   promptRuntime:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/prompt-runtime
-    tag: "v1.0.3"
+    tag: "v1.0.4"
     digest: ""
     pullPolicy: IfNotPresent
   oauth2Proxy:
@@ -268,13 +268,13 @@ postgres:
     host: ""
     port: ""
 
-# Optional BigQuery analytics store. Off by default: without it every page
-# reads PostgreSQL. Provision the store with the OpenTofu module in
+# Optional BigQuery analytics store. Off by default: analytics use PostgreSQL.
+# Provision the store with the OpenTofu module in
 # iac/gcp-analytics, then copy its outputs here. See iac/gcp-analytics/README.md.
 olap:
   bigquery:
-    # Serve target and test analytics from BigQuery. Turn it on only after the
-    # module's views and refresh jobs exist, and only with application images
+    # Serve supported analytics queries from BigQuery; see README for coverage.
+    # Turn it on after the module's views and refresh jobs exist, with images
     # 1.0.4 or later, which understand the module's contract 1.1.0. Needs
     # olap.cdc.publicationPrefix while partitionMaintenance is enabled. The
     # API's identity (gcpWorkloadIdentity.serviceAccount) needs READER on the
@@ -291,9 +291,10 @@ olap:
     # QUERY_OLAP_BQ_LANDING_TABLE_PREFIX (defaults to public_).
     landingDataset: ""
     landingTablePrefix: ""
-    # A VictoriaMetrics VMRule that alerts when a family's publication marker
-    # isn't fresh, is missing, or stops being reported, so the API refuses
-    # its reads. Needs the VictoriaMetrics operator CRDs, the API's OTLP
+    # A VictoriaMetrics VMRule that alerts when the Targets or Test Analytics
+    # refresh marker isn't fresh, is missing, or stops being reported, so the
+    # API refuses those reads. Rendered only with olap.bigquery.enabled.
+    # Needs the VictoriaMetrics operator CRDs, the API's OTLP
     # metrics reaching that VictoriaMetrics (otel.endpoint), and application
     # images that report hermetiq_olap_publication_status (v1.0.4 or later).
     alerts:
@@ -309,10 +310,15 @@ olap:
   cdc:
     # The module's publication_prefix. When set, the schema Job's
     # `dbadmin migrate` creates and checks the <prefix>_core and <prefix>_cache
-    # publications and the column grants for role. Replication slots are not
-    # created here; see the module README. Empty leaves CDC untouched.
+    # publications and the role's SELECT grants on the replicated tables, and
+    # partition maintenance waits for the streams before it drops old
+    # partitions. It doesn't create the replication slots; replicationSlots
+    # below does. Empty leaves CDC untouched.
     publicationPrefix: ""
     # PostgreSQL role that Datastream connects as (the module's source_user).
+    # Create it yourself, with LOGIN and REPLICATION, before setting
+    # publicationPrefix. Use a role that does nothing else: migrate fails if
+    # it can read tables that aren't replicated.
     role: datastream_user
     # The module's cache_stream_enabled. Keep it true: partition maintenance
     # waits on both slots before it drops old partitions, so false (no cache
