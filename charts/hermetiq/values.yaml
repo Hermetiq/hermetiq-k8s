@@ -29,27 +29,27 @@ images:
   bepNats:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bep-nats
     pullPolicy: IfNotPresent
-    apiTag: "v1.0.3"
+    apiTag: "v1.0.4"
     apiDigest: ""
-    pubTag: "v1.0.3"
+    pubTag: "v1.0.4"
     pubDigest: ""
-    subTag: "v1.0.3"
+    subTag: "v1.0.4"
     subDigest: ""
-    bootstrapTag: "v1.0.3"
+    bootstrapTag: "v1.0.4"
     bootstrapDigest: ""
   authProxy:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/grpc-auth-proxy
-    tag: "v1.0.3"
+    tag: "v1.0.4"
     digest: ""
     pullPolicy: IfNotPresent
   dashboard:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/hermetiq-web-ui
-    tag: "v1.0.3"
+    tag: "v1.0.4"
     digest: ""
     pullPolicy: IfNotPresent
   promptRuntime:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/prompt-runtime
-    tag: "v1.0.3"
+    tag: "v1.0.4"
     digest: ""
     pullPolicy: IfNotPresent
   oauth2Proxy:

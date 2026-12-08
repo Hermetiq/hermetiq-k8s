@@ -227,7 +227,7 @@ The following versions are released and tested together:
 
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
-| Hermetiq |       `1.0.3` |             `1.0.3` |
+| Hermetiq |       `1.0.4` |             `1.0.4` |
 | Buildbarn |       `1.0.2` |  `20261118T120531Z` |
 | BB Worker Operator |       `1.0.1` |            `v1.0.1` |
 

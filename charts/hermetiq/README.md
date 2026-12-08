@@ -416,8 +416,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.0.3
-helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.0.3
+helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.0.4
+helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.0.4
 ```
 
 ## Install
@@ -483,7 +483,7 @@ values where they differ from the starter.
 
    ```bash
    helm template hmq oci://ghcr.io/hermetiq/hermetiq \
-     --version 1.0.3 \
+     --version 1.0.4 \
      --namespace hermetiq \
      --values hermetiq-values.yaml > /dev/null
    ```
@@ -495,7 +495,7 @@ Install the pinned OCI release:
 ```bash
 helm upgrade --install --namespace hermetiq hmq \
   oci://ghcr.io/hermetiq/hermetiq \
-  --version 1.0.3 \
+  --version 1.0.4 \
   --values hermetiq-values.yaml
 ```
 
@@ -2291,7 +2291,7 @@ identity and cannot receive individual user revocation semantics.
 
 The API, publisher, schema bootstrap job, dashboard, and `grpc-auth-proxy`
 enforce the policy together, so their images must come from the same
-application release. The chart's default images are the `v1.0.3` release.
+application release. The chart's default images are the `v1.0.4` release.
 
 | Workload | Tag setting | Digest setting |
 |---|---|---|
@@ -2920,7 +2920,7 @@ api:
     maxSendMessageBytes: 33554432
 ```
 
-The chart's v1.0.3 API and dashboard images support this setting and bounded
+The chart's v1.0.4 API and dashboard images support this setting and bounded
 Build History list responses. The dashboard labels truncated lists as previews
 and retains the original pattern count. Older API images with a hardcoded
 10 MiB limit ignore this setting; upgrade the API and dashboard together.
