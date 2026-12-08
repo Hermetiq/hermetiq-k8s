@@ -1099,63 +1099,73 @@ and the commands to run maintenance by hand.
 
 ## BigQuery analytics (optional)
 
-BigQuery analytics is optional and off by default. When enabled, Hermetiq
-can use BigQuery for build and project trends, cache and remote execution
-analytics, target and test analytics, critical paths, build metrics, and
-failed or flaky action trends. These queries serve the dashboard and
-corresponding MCP tools. Datastream replicates the configured PostgreSQL
-tables into BigQuery, where Hermetiq queries views and prepared tables over
-the build history.
+**Values:** `olap.bigquery`, `olap.cdc`, `gcpWorkloadIdentity`. Off by
+default.
 
-PostgreSQL remains the primary database for ingestion, application state,
-build lists, and individual build details. Profile and change-impact trends
-also use PostgreSQL. Build History charts can combine historical BigQuery
-results with recent PostgreSQL data.
+BigQuery analytics moves the dashboard's trend and analytics queries, and the
+matching MCP tools, from PostgreSQL to a BigQuery store in your own Google
+Cloud project. Datastream replicates a fixed list of PostgreSQL tables into
+BigQuery, and the API queries views and prepared tables there. BigQuery keeps
+rows after PostgreSQL's partition retention drops them, so analytics history
+can reach back further than `bootstrap.retentionDays`.
 
-Provision the store outside the chart with the OpenTofu module in
-`iac/gcp-analytics`. Follow the
-[BigQuery analytics setup guide](../../iac/gcp-analytics/README.md) for
-prerequisites, full table coverage, and the staged apply instructions. The
-module uses the same versioned table and view contract as Hermetiq Cloud.
-The chart takes part in two steps:
+| Reads BigQuery when enabled | Stays on PostgreSQL |
+|---|---|
+| Build and project trends | Ingestion and application state |
+| Cache and remote execution analytics | Build lists and individual build details |
+| Target and test analytics | Profile and change-impact trends |
+| Critical paths and build metrics | |
+| Failed and flaky action trends | |
 
-1. **Database setup.** Set `olap.cdc.publicationPrefix` to the module's
-   `publication_prefix` and upgrade. The schema Job's `dbadmin migrate` then
-   creates the `<prefix>_core` and `<prefix>_cache` publications and the
-   column grants for `olap.cdc.role` (default `datastream_user`). With
-   `olap.cdc.replicationSlots.enabled`, the same Job then creates the two
-   replication slots, connecting as that role with the password from
-   `olap.cdc.replicationSlots.password.existingSecret`. A slot retains WAL
-   until its stream reads it, so enable the slots just before the module's
-   `streams_enabled` apply. The role itself, with `REPLICATION`, is created by
-   your DBA; see the module README. The Job creates any missing slot on every
-   upgrade, and PostgreSQL keeps WAL for a slot nothing reads until the disk
-   fills, so turn `olap.cdc.replicationSlots` off whenever you drop a slot or
-   remove a stream.
+Build History charts combine BigQuery history with the most recent data from
+PostgreSQL.
 
-   From then on, the `partition-maintenance` CronJob drops a replicated
-   table's expired partitions only while every slot reading it is active and
-   within 4 GiB of the current WAL (`run-maintenance --require-cdc-caught-up`).
-   It still creates future partitions first, on every run, whatever the slots
-   say: the guard holds back only the drops. A paused or stalled stream holds
-   retention back, and the CronJob fails, until the stream catches up; the
-   replicated tables keep growing meanwhile. `progresses-partition-maintenance`
-   is unchanged, because `public.progresses` isn't replicated. The guard
-   follows `olap.cdc.publicationPrefix`, not `olap.bigquery.enabled`, so it
-   stays on while the API reads PostgreSQL. Don't set `QUERY_OLAP_MODE` in
-   either CronJob's `env`: rendering fails, because it changes how
-   `run-maintenance` treats the guard.
-   Rendering fails if `olap.bigquery.enabled` is on without the prefix while
-   `partitionMaintenance` runs. The guard waits on both slots, so keep the
-   module's cache stream on (`cache_stream_enabled = true`); rendering fails
-   for `olap.cdc.cacheStream: false`.
-2. **Turning it on.** After the module's views and refresh jobs exist, copy
-   its `bep_nats_env` output into `olap.bigquery` and upgrade. The API must
-   run application images 1.0.4 or later: the module's contract 1.1.0 holds
-   back a project whose backfill is far behind, and older images don't
-   recognize the hold and would show that project's partial data as complete.
-   Rendering fails for an older `images.bepNats.apiTag`, and, with
-   `olap.cdc.replicationSlots`, an older `images.bepNats.bootstrapTag`.
+The store is provisioned outside the chart, by the OpenTofu module in
+`iac/gcp-analytics`. Follow its
+[setup guide](../../iac/gcp-analytics/README.md): it has the prerequisites,
+the order of the applies and a check for each one. The module builds the same
+tables and views as Hermetiq Cloud's store. It needs a GKE cluster with
+Workload Identity and application images 1.0.4 or later.
+
+### Chart steps
+
+Two steps of the guide's
+[apply order](../../iac/gcp-analytics/README.md#apply-order) are chart
+upgrades.
+
+1. **Publications and replication slots** (guide step 3), after the module's
+   first apply. Your DBA creates the PostgreSQL role Datastream connects as
+   before this upgrade; the guide has the SQL. Create a Secret with that
+   role's password, then set `olap.cdc` and upgrade:
+
+   ```bash
+   kubectl -n hermetiq create secret generic postgres-datastream \
+     --from-literal=password='<password>'
+   ```
+
+   ```yaml
+   olap:
+     cdc:
+       publicationPrefix: hermetiq_analytics   # the module's publication_prefix
+       role: datastream_user                    # the module's source_user
+       replicationSlots:
+         enabled: true
+         password:
+           existingSecret: postgres-datastream
+   ```
+
+   The schema Job's `dbadmin migrate` creates the `<prefix>_core` and
+   `<prefix>_cache` publications and grants the role `SELECT` on the
+   replicated tables. With `replicationSlots.enabled`, the same Job then
+   creates the two replication slots, connecting as the role. If the role
+   doesn't exist, or can read tables that aren't replicated, the Job fails
+   and Helm stops the upgrade.
+
+   Do this upgrade just before the module's `streams_enabled` apply. A slot
+   holds WAL from the moment it exists until its stream reads it.
+2. **Turning it on** (guide step 7), after the module's views and refresh
+   jobs exist. Copy the module's `bep_nats_env` output into `olap.bigquery`,
+   keep `olap.cdc` as it is, and upgrade:
 
    ```yaml
    olap:
@@ -1172,12 +1182,62 @@ The chart takes part in two steps:
        replicationSlots:
          enabled: true
          password:
-           existingSecret: postgres-datastream   # datastream_user's password
+           existingSecret: postgres-datastream
    # Only on an install that doesn't set gcpWorkloadIdentity yet:
    gcpWorkloadIdentity:
      enabled: true
      serviceAccount: hermetiq-olap-reader@acme-analytics.iam.gserviceaccount.com   # reader_service_account
    ```
+
+   Targets and Test Analytics report analytics as unavailable until their
+   first refresh publishes, about 15 minutes after the module's views apply.
+   That is expected; the guide's
+   [What to expect after turning it on](../../iac/gcp-analytics/README.md#what-to-expect-after-turning-it-on)
+   explains it.
+
+| Value | Default | Meaning |
+|---|---|---|
+| `olap.cdc.publicationPrefix` | empty | The module's `publication_prefix`. When set, the schema Job creates and checks the publications and grants, and partition maintenance waits for the streams |
+| `olap.cdc.role` | `datastream_user` | PostgreSQL role Datastream connects as, the module's `source_user`. You create it, with `REPLICATION` |
+| `olap.cdc.replicationSlots.enabled` | `false` | Create the two replication slots in the schema Job. A missing slot is created on every upgrade; existing slots are checked and never dropped |
+| `olap.cdc.replicationSlots.password.existingSecret`, `.existingSecretKey` | empty, `password` | Secret holding the role's password |
+| `olap.cdc.cacheStream` | `true` | The module's `cache_stream_enabled`. Keep it `true` |
+| `olap.bigquery.enabled` | `false` | Serve the analytics in the table above from BigQuery |
+| `olap.bigquery.project`, `.dataset`, `.location` | empty | From the module's `bep_nats_env` output |
+| `olap.bigquery.landingDataset`, `.landingTablePrefix` | empty | Set only when `bep_nats_env` has them |
+| `olap.bigquery.alerts` | off | [Freshness alerts](#freshness-alerts) |
+
+A `QUERY_OLAP_*` variable set in `api.env` overrides the value the chart
+derives from `olap.bigquery`.
+
+### Partition retention with replication
+
+Setting `olap.cdc.publicationPrefix` changes how the `partition-maintenance`
+CronJob expires data. Before it drops a replicated table's expired
+partitions, it requires both replication slots to be active and within 4 GiB
+of the current WAL position (`run-maintenance --require-cdc-caught-up`). That
+way PostgreSQL never drops rows BigQuery hasn't copied yet.
+
+- **Future partitions are not affected.** Every run creates them first,
+  whatever the slots say, so ingestion continues.
+- **A paused, stalled or not yet started stream stops the drops.** The
+  CronJob fails and the replicated tables keep growing until the stream
+  catches up. Watch the CronJob's Jobs and PostgreSQL's disk while a stream
+  is down. This includes the time between chart step 1 and the module's
+  streams apply.
+- **The guard follows `olap.cdc.publicationPrefix`, not
+  `olap.bigquery.enabled`.** It stays on while the API reads PostgreSQL, for
+  as long as the streams exist.
+- **`progresses-partition-maintenance` is unchanged,** because
+  `public.progresses` isn't replicated.
+
+Whenever you drop a replication slot, turn `olap.cdc.replicationSlots` off in
+the same change. Otherwise the next upgrade creates the slot again, nothing
+reads it, and PostgreSQL keeps WAL for it until the disk fills. If the stream
+is gone for good, remove `olap.cdc.publicationPrefix` too, or partition
+maintenance waits for a slot that will never catch up.
+
+### API identity
 
 The API reads BigQuery as the Google account in
 `gcpWorkloadIdentity.serviceAccount`, which the chart puts on its Kubernetes
@@ -1192,37 +1252,76 @@ Google account. That account needs READER on the analytics dataset and
   takes that storage access away from every Hermetiq Pod. Pass the account to
   the module as `existing_service_accounts.reader`: the module grants it
   READER, and you grant it `roles/bigquery.jobUser` on the analytics project.
-- **Otherwise**, let the module create the reader with `reader_ksa` set to
-  this chart's service account; it grants both roles and the Workload
-  Identity binding. Then set `gcpWorkloadIdentity` to its
+- **Otherwise**, let the module create the reader, with `reader_ksa` set to
+  this chart's service account (`bep-nats` in the release namespace by
+  default). The module grants both roles and the Workload Identity binding.
+  Then set `gcpWorkloadIdentity.serviceAccount` to the module's
   `reader_service_account` output.
 
-A setting in `api.env` wins over the same one from `olap.bigquery`, so an
-install configured through `api.env` keeps working. Readers report analytics
-as unavailable until the first refresh publishes, about 15 minutes after the
-views exist. Turning `olap.bigquery.enabled` off goes back to PostgreSQL
-without touching the store.
+### Rendering checks
 
-**Freshness alerts.** `olap.bigquery.alerts.enabled` renders a VictoriaMetrics
-VMRule, `hermetiq-olap-publication`, from the API's
-`hermetiq_olap_publication_status` metric:
+The chart refuses these combinations at `helm template` and `helm upgrade`,
+and the message names the value:
+
+- `olap.bigquery.enabled` without `project`, `dataset` and `location`.
+- `olap.bigquery.enabled` without `olap.cdc.publicationPrefix` while
+  `partitionMaintenance` is enabled. Retention would not wait for the
+  streams.
+- `olap.bigquery.enabled` with `images.bepNats.apiTag` older than 1.0.4. The
+  module's contract 1.1.0 holds back a project whose prepared history is far
+  behind, and an older API would show that project's partial data as
+  complete.
+- `olap.cdc.replicationSlots.enabled` without the prefix or the password
+  Secret, or with `images.bepNats.bootstrapTag` older than 1.0.4.
+- `olap.cdc.cacheStream: false` while `partitionMaintenance` is enabled. The
+  guard waits on both slots, so keep the module's cache stream on
+  (`cache_stream_enabled = true`).
+- `QUERY_OLAP_MODE` in `partitionMaintenance.env` or
+  `progressesPartitionMaintenance.env`. It changes how `run-maintenance`
+  treats the guard.
+
+The image checks read release-version tags only. With a custom tag, confirm
+yourself that the image is 1.0.4 or later.
+
+### Turning it off
+
+Set `olap.bigquery.enabled: false` and upgrade. The API reads PostgreSQL
+again, with PostgreSQL's retention as the limit on history, and the store is
+untouched. Leave `olap.cdc` as it is while the streams exist. To remove the
+store, follow
+[Removing the store](../../iac/gcp-analytics/README.md#operations) in the
+guide: the slots, `olap.cdc` and the streams have to go in the right order.
+
+### Freshness alerts
+
+With `olap.bigquery.enabled`, `olap.bigquery.alerts.enabled` renders a
+VictoriaMetrics VMRule, `hermetiq-olap-publication`, from the API's
+`hermetiq_olap_publication_status` metric. The metric reports the marker each
+refresh publishes, for the `target_trends` and `test_facts` families:
 
 | Alert | Fires when | Severity |
 |---|---|---|
 | `OLAPPublicationNotFresh` | A family's marker has been stale, invalid or unreadable for 15m, or missing after having been stale, so the API refuses its reads | critical |
 | `OLAPPublicationMissing` | No marker for 1h and none stale in 7d, as before a new install's first refresh | warning |
-| `OLAPPublicationStatusAbsent` | No API pod has reported the metric for 30m, so the other two can't fire | warning |
+| `OLAPPublicationStatusAbsent` | No API pod has reported the metric for 30m, so the other two can't fire. | warning |
 
 It needs the VictoriaMetrics operator CRDs, the API's OTLP metrics
-(`otel.endpoint`) reaching that VictoriaMetrics, and application v1.0.4 or
-later. The rules group `by (family)`; when several installs share one metrics
-store, add the labels that tell them apart with `olap.bigquery.alerts.groupBy`,
-or one install's fresh marker hides another's stale one. Use labels that are
-on the exported series, such as the OTLP resource attributes
+(`otel.endpoint`) reaching that VictoriaMetrics, and application images 1.0.4
+or later.
+
+The rules group `by (family)`. When several installs share one metrics store,
+add the labels that tell them apart with `olap.bigquery.alerts.groupBy`, or
+one install's fresh marker hides another's stale one. Use labels that are on
+the exported series, such as the OTLP resource attributes
 `[k8s.cluster.uid, k8s.namespace.name]` when your collector sets them; labels
 with dots are quoted in the rules. `family` and `status` can't be used.
+
 `olap.bigquery.alerts.namespaceOverride` and `.labels` place the VMRule where
 your operator picks it up.
+
+These alerts cover a refresh that stops publishing. The module's own Cloud
+Monitoring alert covers a refresh that fails; see
+[Alerting](../../iac/gcp-analytics/README.md#alerting) in the guide.
 
 ## Routing
 
@@ -4157,6 +4256,9 @@ README describes, by symptom.
 | Signing out of the dashboard signs the user straight back in | `backendLogoutUrl` is not set | [Dashboard sign-in](#dashboard-sign-in) |
 | Dashboard API calls return HTTP 505 while `/auth/me` succeeds | Envoy translated gRPC-web before the dashboard's HTTP/1.1 BFF | [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding); verify the patch-policy extension, listener names, and `Programmed` status |
 | Subscriber logs show `no partition of relation "..." found for row` | No partition covers the row's time, usually because partition maintenance is failing and the premade partitions ran out | [Inspect database partitions](#inspect-database-partitions) |
+| The schema bootstrap hook fails after `olap.cdc` was set | The Datastream role doesn't exist, can read tables that aren't replicated, or its password Secret is missing | [BigQuery setup guide: Troubleshooting](../../iac/gcp-analytics/README.md#troubleshooting) |
+| `partition-maintenance` fails with `not caught up` or `has no replication slot` | A Datastream stream is paused, stalled, not started or removed while `olap.cdc.publicationPrefix` is set | [Partition retention with replication](#partition-retention-with-replication) |
+| Targets or Test Analytics report analytics as unavailable with BigQuery on | The refresh marker is missing or older than 45 minutes | [Freshness alerts](#freshness-alerts) |
 | Cache views are empty | Shard counts differ, Action Cache Hit Tracker is off, or `app.cacheEventsEnabled` is `false` | [Cache-event analytics](#cache-event-analytics) |
 | A completed build's logs are empty | The build is older than its project's log retention | [Progress log storage](#progress-log-storage) |
 | The RBE Infrastructure page is missing or has no fleet data | No access policy for the project, `rbac.rules.rbeFleet` is off, or metrics are not namespace-scoped | [RBE Infrastructure](#rbe-infrastructure) |
