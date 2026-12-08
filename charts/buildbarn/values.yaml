@@ -421,6 +421,10 @@ storage:
   name: storage
   # Optional Kubernetes constraints, with selectors matching app: <name>.
   topologySpreadConstraints: []
+  # The number of storage shards. Changing it with helm upgrade adds or
+  # removes shards without restarting the running ones. An offline render
+  # (helm template, or a GitOps tool that renders with it) cannot read the
+  # live StatefulSet, and there a change restarts every shard.
   replicas: 3
   # Set to true/false to override serviceAccount.automountServiceAccountToken.
   automountServiceAccountToken: null

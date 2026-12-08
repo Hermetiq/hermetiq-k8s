@@ -895,6 +895,15 @@ exist, the Certificate stays pending and the routes serve no usable TLS.
 Storage is a sharded StatefulSet. The number of shards is `storage.replicas`;
 `common.libsonnet` generates one CAS and Action Cache shard entry per replica.
 
+Changing `storage.replicas` with `helm upgrade` adds or removes shards without
+restarting the running ones. Storage pods do not read the shard list, so their
+configuration checksum is rendered with the shard count recorded on the
+StatefulSet (`hermetiq.com/storage-checksum-shards`) rather than the current
+one. The first upgrade to a chart that records it takes the live StatefulSet's
+replica count, which keeps the checksum the pods already run with. An offline
+render (`helm template`, or a GitOps tool that renders with it) cannot read the
+StatefulSet, and there a shard-count change still restarts every shard.
+
 ### Stage a replacement storage release
 
 Chart 1.0.1 adds three values for a separate storage release in the same

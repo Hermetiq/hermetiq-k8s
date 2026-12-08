@@ -36,6 +36,8 @@ annotations:
       description: "The grpc-cache-proxy sidecar uses v1.0.2; its digest is resolved and pinned when the chart is published"
     - kind: added
       description: "Document workload sizing and size the Ubuntu worker example for the chunk cache"
+    - kind: fixed
+      description: "Changing storage.replicas with helm upgrade no longer restarts every storage pod. The storage checksum is rendered with the shard count recorded on the StatefulSet (hermetiq.com/storage-checksum-shards); the first upgrade records the live replica count, so the checksum stays as it is and the upgrade restarts no storage pod. Offline renders (helm template, Argo CD) still restart storage on a shard-count change"
 
 keywords:
   - buildbarn

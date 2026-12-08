@@ -1,0 +1,212 @@
+suite: buildbarn storage config checksum and shard count
+# Storage pods read only maximumMessageSizeBytes and global from
+# common.libsonnet; its shard list is for clients. The storage checksum is
+# rendered with the shard count recorded on the live StatefulSet
+# (hermetiq.com/storage-checksum-shards), so adding a shard does not restart
+# the running shards, and the first upgrade to a chart that records the count
+# keeps the checksum the pods already run with.
+#
+# 7872b6ab... is the checksum of the ci-values render at 12 shards, the same
+# value charts that did not record a count render. An edit to common.libsonnet,
+# storage.jsonnet or ci-values changes it: re-render with
+#   helm template buildbarn charts/buildbarn --namespace buildbarn \
+#     -f charts/buildbarn/ci-values/ci.yaml --set storage.replicas=12
+# and update every copy below. Such an edit restarts every storage shard on
+# upgrade, so say so in its change notes.
+#
+# The live StatefulSets are written with replicas such as 12.0: the test
+# client cannot copy a YAML integer, and the template reads either as a count.
+values:
+  - ../ci-values/ci.yaml
+templates:
+  - templates/statefulset-storage.yaml
+release:
+  name: buildbarn
+  namespace: buildbarn
+tests:
+  - it: renders the checksum for storage.replicas and records it when there is no live StatefulSet
+    set:
+      storage.replicas: 12
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["checksum/config"]
+          value: 7872b6abfedbcd60bed183891eee3937f2aef8fcfb776b198e809e285e291f4d
+      - equal:
+          path: metadata.annotations["hermetiq.com/storage-checksum-shards"]
+          value: "12"
+
+  - it: keeps a 12-shard checksum at storage.replicas 12
+    release:
+      upgrade: true
+    set:
+      storage.replicas: 12
+    kubernetesProvider:
+      scheme:
+        "apps/v1/StatefulSet":
+          gvr: {group: apps, version: v1, resource: statefulsets}
+          namespaced: true
+      objects:
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: storage
+            namespace: buildbarn
+            annotations:
+              hermetiq.com/storage-checksum-shards: "12"
+          spec:
+            replicas: 12.0
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["checksum/config"]
+          value: 7872b6abfedbcd60bed183891eee3937f2aef8fcfb776b198e809e285e291f4d
+      - equal:
+          path: metadata.annotations["hermetiq.com/storage-checksum-shards"]
+          value: "12"
+
+  - it: keeps the same checksum when storage.replicas grows to 13
+    release:
+      upgrade: true
+    set:
+      storage.replicas: 13
+    kubernetesProvider:
+      scheme:
+        "apps/v1/StatefulSet":
+          gvr: {group: apps, version: v1, resource: statefulsets}
+          namespaced: true
+      objects:
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: storage
+            namespace: buildbarn
+            annotations:
+              hermetiq.com/storage-checksum-shards: "12"
+          spec:
+            replicas: 12.0
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 13
+      - equal:
+          path: spec.template.metadata.annotations["checksum/config"]
+          value: 7872b6abfedbcd60bed183891eee3937f2aef8fcfb776b198e809e285e291f4d
+      - equal:
+          path: metadata.annotations["hermetiq.com/storage-checksum-shards"]
+          value: "12"
+
+  # The first upgrade from a chart that recorded no count: the live
+  # StatefulSet's replicas are the count its pods' checksum was rendered
+  # with, even when that upgrade also adds a shard.
+  - it: takes the live replica count when the StatefulSet has no recorded count
+    release:
+      upgrade: true
+    set:
+      storage.replicas: 13
+    kubernetesProvider:
+      scheme:
+        "apps/v1/StatefulSet":
+          gvr: {group: apps, version: v1, resource: statefulsets}
+          namespaced: true
+      objects:
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: storage
+            namespace: buildbarn
+          spec:
+            replicas: 12.0
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["checksum/config"]
+          value: 7872b6abfedbcd60bed183891eee3937f2aef8fcfb776b198e809e285e291f4d
+      - equal:
+          path: metadata.annotations["hermetiq.com/storage-checksum-shards"]
+          value: "12"
+
+  - it: still changes the checksum for a setting storage reads from common.libsonnet
+    release:
+      upgrade: true
+    set:
+      storage.replicas: 13
+      config.maximumMessageSizeBytes: 33554432
+    kubernetesProvider:
+      scheme:
+        "apps/v1/StatefulSet":
+          gvr: {group: apps, version: v1, resource: statefulsets}
+          namespaced: true
+      objects:
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: storage
+            namespace: buildbarn
+            annotations:
+              hermetiq.com/storage-checksum-shards: "12"
+          spec:
+            replicas: 12.0
+    asserts:
+      - notEqual:
+          path: spec.template.metadata.annotations["checksum/config"]
+          value: 7872b6abfedbcd60bed183891eee3937f2aef8fcfb776b198e809e285e291f4d
+
+  - it: still changes the checksum for a storage.jsonnet setting
+    release:
+      upgrade: true
+    set:
+      storage.replicas: 13
+      storage.grpcServers.keepaliveEnforcementPolicy:
+        minTime: 5s
+    kubernetesProvider:
+      scheme:
+        "apps/v1/StatefulSet":
+          gvr: {group: apps, version: v1, resource: statefulsets}
+          namespaced: true
+      objects:
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: storage
+            namespace: buildbarn
+            annotations:
+              hermetiq.com/storage-checksum-shards: "12"
+          spec:
+            replicas: 12.0
+    asserts:
+      - notEqual:
+          path: spec.template.metadata.annotations["checksum/config"]
+          value: 7872b6abfedbcd60bed183891eee3937f2aef8fcfb776b198e809e285e291f4d
+
+  - it: reads only the StatefulSet named storage.name in the release namespace
+    release:
+      upgrade: true
+    set:
+      storage.name: storage-cdc
+      storage.replicas: 13
+    kubernetesProvider:
+      scheme:
+        "apps/v1/StatefulSet":
+          gvr: {group: apps, version: v1, resource: statefulsets}
+          namespaced: true
+      objects:
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: storage
+            namespace: buildbarn
+            annotations:
+              hermetiq.com/storage-checksum-shards: "5"
+          spec:
+            replicas: 5.0
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: storage-cdc
+            namespace: other-buildbarn
+            annotations:
+              hermetiq.com/storage-checksum-shards: "7"
+          spec:
+            replicas: 7.0
+    asserts:
+      - equal:
+          path: metadata.annotations["hermetiq.com/storage-checksum-shards"]
+          value: "13"

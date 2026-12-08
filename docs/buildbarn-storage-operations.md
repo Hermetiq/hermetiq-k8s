@@ -341,6 +341,8 @@ After the change:
 
 Change `storage.replicas` and run `helm upgrade`. The chart regenerates the rendezvous-hash shard map. Adding one shard remaps only the share that now belongs to that shard; it should look like a temporary miss-rate dip, not a full cache loss.
 
+The running shards are not restarted: their configuration checksum is rendered with the shard count recorded on the StatefulSet, not with `storage.replicas`. This needs `helm upgrade` or `helm install` against the cluster. An offline render (`helm template`, or a GitOps tool that renders with it) cannot read that count, and there a shard-count change restarts every shard.
+
 > **Be careful with `configOverrides`.** If you override `common.libsonnet`, the shard map inside that override is used verbatim. It is no longer derived from `storage.replicas`. Update the override in lockstep, or new pods may receive no traffic and removed pods may still be referenced. The chart prints an install-time warning when this override is present.
 
 ### Switch Storage Backend or Mode

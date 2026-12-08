@@ -1,4 +1,5 @@
 {{- if include "buildbarn.manageStorage" . }}
+{{- $checksumShards := include "buildbarn.storageChecksumShards" . }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -7,6 +8,11 @@ metadata:
   labels:
     {{- include "buildbarn.labels" . | nindent 4 }}
     {{- include "buildbarn.componentLabel" (dict "component" "storage") | nindent 4 }}
+  annotations:
+    # The shard count checksum/config below is rendered with, kept across
+    # upgrades so that changing storage.replicas does not restart the running
+    # shards. See buildbarn.storageChecksumShards.
+    hermetiq.com/storage-checksum-shards: {{ $checksumShards | quote }}
 spec:
   replicas: {{ .Values.storage.replicas }}
   serviceName: {{ include "buildbarn.storageName" . }}
@@ -23,7 +29,7 @@ spec:
         {{- with include "buildbarn.podAnnotations" (dict "root" $ "workload" .Values.storage) }}
         {{- . | nindent 8 }}
         {{- end }}
-        checksum/config: {{ include "buildbarn.storageConfigChecksum" . }}
+        checksum/config: {{ include "buildbarn.storageConfigChecksum" (dict "root" . "shards" $checksumShards) }}
     spec:
       {{- include "buildbarn.imagePullSecrets" . | nindent 6 }}
       {{- include "buildbarn.automountServiceAccountToken" (dict "root" . "workload" .Values.storage) | nindent 6 }}
