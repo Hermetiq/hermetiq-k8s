@@ -268,13 +268,13 @@ postgres:
     host: ""
     port: ""
 
-# Optional BigQuery analytics store. Off by default: without it every page
-# reads PostgreSQL. Provision the store with the OpenTofu module in
+# Optional BigQuery analytics store. Off by default: analytics use PostgreSQL.
+# Provision the store with the OpenTofu module in
 # iac/gcp-analytics, then copy its outputs here. See iac/gcp-analytics/README.md.
 olap:
   bigquery:
-    # Serve target and test analytics from BigQuery. Turn it on only after the
-    # module's views and refresh jobs exist, and only with application images
+    # Serve supported analytics queries from BigQuery; see README for coverage.
+    # Turn it on after the module's views and refresh jobs exist, with images
     # 1.0.4 or later, which understand the module's contract 1.1.0. Needs
     # olap.cdc.publicationPrefix while partitionMaintenance is enabled. The
     # API's identity (gcpWorkloadIdentity.serviceAccount) needs READER on the

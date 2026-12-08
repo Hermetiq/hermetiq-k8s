@@ -37,7 +37,7 @@ How this README is organized:
 - [Licensing and trials](#licensing-and-trials)
 - [Hosts](#hosts)
 - [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, optional declared project settings, partitions
-- [BigQuery analytics (optional)](#bigquery-analytics-optional): serve target and test analytics from BigQuery
+- [BigQuery analytics (optional)](#bigquery-analytics-optional): analytics coverage and the [BigQuery setup guide](../../iac/gcp-analytics/README.md)
 - [Routing](#routing): providers, TLS, gateway policies for Envoy Gateway,
   kgateway and other implementations, timeouts
 - [Redis-compatible cache](#redis-compatible-cache)
@@ -1099,14 +1099,25 @@ and the commands to run maintenance by hand.
 
 ## BigQuery analytics (optional)
 
-Off by default: every page reads PostgreSQL. On GCP, the Targets and Test
-Analytics pages can read a BigQuery store instead, which keeps long time
-windows fast on large installs. Datastream copies the CDC tables from
-PostgreSQL into BigQuery, and Hermetiq reads views and prepared tables there.
+BigQuery analytics is optional and off by default. When enabled, Hermetiq
+can use BigQuery for build and project trends, cache and remote execution
+analytics, target and test analytics, critical paths, build metrics, and
+failed or flaky action trends. These queries serve the dashboard and
+corresponding MCP tools. Datastream replicates the configured PostgreSQL
+tables into BigQuery, where Hermetiq queries views and prepared tables over
+the build history.
 
-The store is provisioned outside the chart, by the OpenTofu module in
-[`iac/gcp-analytics/`](../../iac/gcp-analytics/). Its README has the
-prerequisites and the apply order. The chart takes part in two steps:
+PostgreSQL remains the primary database for ingestion, application state,
+build lists, and individual build details. Profile and change-impact trends
+also use PostgreSQL. Build History charts can combine historical BigQuery
+results with recent PostgreSQL data.
+
+Provision the store outside the chart with the OpenTofu module in
+`iac/gcp-analytics`. Follow the
+[BigQuery analytics setup guide](../../iac/gcp-analytics/README.md) for
+prerequisites, full table coverage, and the staged apply instructions. The
+module uses the same versioned table and view contract as Hermetiq Cloud.
+The chart takes part in two steps:
 
 1. **Database setup.** Set `olap.cdc.publicationPrefix` to the module's
    `publication_prefix` and upgrade. The schema Job's `dbadmin migrate` then

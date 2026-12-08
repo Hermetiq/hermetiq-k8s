@@ -15,7 +15,40 @@ analytics store Hermetiq Cloud runs, so Hermetiq reads the same tables and
 views either way.
 
 BigQuery analytics is optional and **off by default** in the Hermetiq chart.
-Without it, every page reads PostgreSQL.
+Analytics queries use PostgreSQL by default. See the
+[chart's BigQuery integration guide](../../charts/hermetiq/README.md#bigquery-analytics-optional)
+for the Helm settings that connect Hermetiq to this store.
+
+## Analytics coverage
+
+The store supports build and project trends, cache and remote execution
+analytics, target and test analytics, critical paths, build metrics, and
+failed or flaky action trends through the dashboard and corresponding MCP
+tools. PostgreSQL continues to serve ingestion, application state, build
+lists, individual build details, and profile and change-impact trends.
+Build History charts can combine BigQuery history with recent PostgreSQL
+data.
+
+With `tables = null` and `cache_stream_enabled = true` (the defaults), the
+module selects the full contract used by Hermetiq Cloud:
+
+| Dataset | Objects | Purpose |
+|---|---|---|
+| Landing | 21 tables: 17 on the core stream, 4 on the cache stream | Replicated build, action, target, test, cache, project, and worker data |
+| Analytics | 29 views | Query the replicated data and its aggregates |
+| Analytics | 6 prepared tables | Store target trend rollups, test facts, and refresh state |
+
+Two scheduled jobs refresh target trends and test facts. Other analytics
+families query the views over the replicated tables. The
+[versioned contract manifest](../bundle/manifest.json) lists every table,
+view, and refresh job.
+
+Follow the staged [apply order](#apply-order) to enable `streams_enabled`
+and `views_enabled`, with both stream states set to `RUNNING`. A restricted
+`tables` list or a disabled cache stream reduces coverage and omits views
+and refresh jobs whose required source tables are missing. Turning on
+`olap.bigquery.enabled` in Helm configures API reads after this provisioning
+is complete.
 
 ## Requirements
 
@@ -115,6 +148,10 @@ module "analytics" {
   reader_ksa = { namespace = "hermetiq", name = "bep-nats" }
 
   refresh_notification_channels = ["projects/acme-analytics/notificationChannels/1234567890"]
+
+  # Keep the complete analytics table set (these are the defaults).
+  tables               = null
+  cache_stream_enabled = true
 
   # Set these stage by stage; see "Apply order".
   streams_enabled    = true
