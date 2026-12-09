@@ -980,7 +980,7 @@ certificate, bucket and Secret key with your installation's values:
 | `supportsBytestream` | Whether the client supports ByteStream |
 | `bytestreamUriHostAliases` | Host aliases recognized in ByteStream URIs |
 | `oauth2ClientCredentials` | OAuth 2 client-credentials configuration; the client secret must reference a Secret key |
-| `googleIdTokenAudience` | Audience for a Google service-account ID token from the GKE metadata server; requires verified TLS and an exact address/audience entry in `api.rpcGoogleIdTokenTargets`. See [Google-authenticated cache reads](../../docs/google-cache-read-authentication.md); unavailable in application 1.0.4. |
+| `googleIdTokenAudience` | Audience for a Google service-account ID token from the GKE metadata server; requires verified TLS and a matching address/audience entry in `app.rpcGoogleIdTokenTargets`. See [Google-authenticated cache reads](../../docs/google-cache-read-authentication.md); unavailable in application 1.0.4. |
 
 The file never changes the default project, the Access tab's group bindings
 (use `authorization.groupBindings`; see [Project access policy](#project-access-policy)), dashboard
@@ -2115,7 +2115,7 @@ need: progress-log storage needs read and write access for
 the subscribers and API Pods, and trace and output-file features may need
 additional read access. Google-authenticated cache reads also need the cache
 server to authorize this identity and the operator to configure
-`api.rpcGoogleIdTokenTargets`; the Workload Identity annotation alone does
+`app.rpcGoogleIdTokenTargets`; the Workload Identity annotation alone does
 not add an ID token to cache RPCs.
 
 ## Application settings

@@ -53,7 +53,7 @@ expect changes jev-config-checksum 'the Jev Secret is rotated' \
 expect keeps jev-config-checksum 'an unrelated API setting changes' \
   -- --set api.replicas=7
 expect changes shared-env-checksum 'the Google ID-token target allowlist changes' \
-  -- --set-json 'api.rpcGoogleIdTokenTargets={"cache.example.com:443":"https://cache.example.com"}'
+  -- --set-json 'app.rpcGoogleIdTokenTargets={"cache.example.com:443":"https://cache.example.com"}'
 
 expect changes assistant-policy-checksum 'inline policy data changes' "${inline_policies[@]}" \
   -- --set-json 'assistant.policy.data={"enforcement":{"mode":"enforce"}}'

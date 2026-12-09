@@ -153,7 +153,7 @@ spec:
               exec /app/dbadmin migrate{{ $cdcArgs }}
               {{- end }}
           env:
-{{- with .Values.api.rpcGoogleIdTokenTargets }}
+{{- with .Values.app.rpcGoogleIdTokenTargets }}
             - name: RPC_GOOGLE_ID_TOKEN_TARGETS
               value: {{ . | mustToJson | quote }}
 {{- end }}
