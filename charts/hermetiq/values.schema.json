@@ -94,6 +94,19 @@
         "victoriaLogsEnabled": {
           "type": "boolean",
           "description": "Enable VictoriaLogs-backed MCP tools and dashboard RBE Kubernetes Events."
+        },
+        "rpcGoogleIdTokenTargets": {
+          "type": "object",
+          "description": "RPC client addresses (host:port or grpcs://host:port) mapped to the Google ID-token audience each may receive. Addresses match ignoring case and the grpcs:// prefix. Empty disables this authentication method. Requires application support newer than 1.0.4.",
+          "propertyNames": {
+            "pattern": "^(grpcs://)?(\\[[0-9A-Fa-f:.]+\\]|[^\\s\\p{Z}\\p{Cc}/@?#%\\\\\\[\\]:]+):(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3})$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[^\\s\\p{Z}\\p{Cc}]+$"
+          }
         }
       }
     },
