@@ -1,0 +1,168 @@
+suite: Optional completed-action worker metrics
+templates:
+  - templates/deployment-subscribers.yaml
+  - templates/deployment-api.yaml
+  - templates/validate.yaml
+values:
+  - ../ci-values/ci.yaml
+tests:
+  - it: keeps subscriber metrics disabled even when API metrics are enabled
+    template: templates/deployment-subscribers.yaml
+    set:
+      app.streamPartitionCount: 3
+      victoriaMetrics.metricsEnabled: true
+      victoriaMetrics.baseUrl: http://prometheus.monitoring:9090
+    asserts:
+      - hasDocuments:
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "METRICS_ENABLED")].value
+          value: "false"
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "VM_BASE_URL")]
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "PROMQL_CONFIG")]
+      - notExists:
+          path: spec.template.spec.volumes[?(@.name == "promql-config")]
+      - notExists:
+          path: spec.template.spec.containers[0].volumeMounts[?(@.name == "promql-config")]
+      - notExists:
+          path: spec.template.metadata.annotations["hermetiq.com/promql-config-checksum"]
+
+  - it: enables every subscriber partition against an external Prometheus endpoint
+    template: templates/deployment-subscribers.yaml
+    set:
+      app.streamPartitionCount: 3
+      subscriber.workerMetrics.enabled: true
+      victoriaMetrics.baseUrl: http://prometheus.monitoring:9090/
+    asserts:
+      - hasDocuments:
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "METRICS_ENABLED")].value
+          value: "true"
+      - equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "VM_BASE_URL")].value
+          value: http://prometheus.monitoring:9090
+      - equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "PROMQL_CONFIG")].value
+          value: /config/promql/promql.json
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "promql-config")].configMap
+          value:
+            name: bep-promql-config
+            items:
+              - key: promql.json
+                path: promql.json
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[?(@.name == "promql-config")]
+          value:
+            name: promql-config
+            mountPath: /config/promql
+            readOnly: true
+      - equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "VICTORIA_LOGS_ENABLED")].value
+          value: "false"
+      - equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "COST_REPORT_TICKER_ENABLED")].value
+          value: "false"
+      - matchRegex:
+          path: spec.template.metadata.annotations["hermetiq.com/promql-config-checksum"]
+          pattern: ^[0-9a-f]{64}$
+
+  - it: does not enable API metrics tools when subscriber worker metrics are enabled
+    template: templates/deployment-api.yaml
+    set:
+      subscriber.workerMetrics.enabled: true
+      victoriaMetrics.baseUrl: http://prometheus.monitoring:9090
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "METRICS_ENABLED")].value
+          value: "false"
+
+  - it: uses a VictoriaMetrics read path and an external query ConfigMap
+    template: templates/deployment-subscribers.yaml
+    set:
+      subscriber.workerMetrics.enabled: true
+      victoriaMetrics.baseUrl: https://vmselect.monitoring/select/7/prometheus
+      promqlQueries.existingConfigMap: custom-worker-metrics
+      promqlQueries.configMapKey: queries.json
+      promqlQueries.rolloutChecksum: revision-1
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "VM_BASE_URL")].value
+          value: https://vmselect.monitoring/select/7/prometheus
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "promql-config")].configMap
+          value:
+            name: custom-worker-metrics
+            items:
+              - key: queries.json
+                path: promql.json
+      - equal:
+          path: spec.template.metadata.annotations["hermetiq.com/promql-config-checksum"]
+          value: 6ffce7a2b28549539ebce821ab2ef29a33999fe3fd60050016634add397a97a4
+
+  - it: rolls subscribers when the external query configuration changes
+    template: templates/deployment-subscribers.yaml
+    set:
+      subscriber.workerMetrics.enabled: true
+      victoriaMetrics.baseUrl: https://vmselect.monitoring/select/7/prometheus
+      promqlQueries.existingConfigMap: custom-worker-metrics
+      promqlQueries.configMapKey: queries.json
+      promqlQueries.rolloutChecksum: revision-2
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["hermetiq.com/promql-config-checksum"]
+          value: 58c62854b2bbe2bd3c0d6d253976e038b6585f6ee636c3d06c6916fcc0d8b2ce
+
+  - it: requires an explicit metrics endpoint when subscriber enrichment is enabled
+    template: templates/validate.yaml
+    set:
+      subscriber.workerMetrics.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: subscriber.workerMetrics.enabled requires victoriaMetrics.baseUrl to be an HTTP(S) Prometheus-compatible base URL, without credentials, query, fragment, or /api/v1
+
+  - it: rejects a query endpoint that the client would append its API path to again
+    template: templates/validate.yaml
+    set:
+      subscriber.workerMetrics.enabled: true
+      victoriaMetrics.baseUrl: https://prometheus.monitoring/api/v1/query
+    asserts:
+      - failedTemplate:
+          errorMessage: subscriber.workerMetrics.enabled requires victoriaMetrics.baseUrl to be an HTTP(S) Prometheus-compatible base URL, without credentials, query, fragment, or /api/v1
+
+  - it: requires a key for the subscriber query configuration
+    template: templates/validate.yaml
+    set:
+      subscriber.workerMetrics.enabled: true
+      victoriaMetrics.baseUrl: https://prometheus.monitoring
+      promqlQueries.configMapKey: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: promqlQueries.configMapKey is required when subscriber.workerMetrics.enabled=true
+
+  - it: rejects a duplicate metrics enable flag
+    template: templates/validate.yaml
+    set:
+      subscriber.env.METRICS_ENABLED: "true"
+    asserts:
+      - failedTemplate:
+          errorMessage: subscriber.env must not set METRICS_ENABLED; use subscriber.workerMetrics, victoriaMetrics.baseUrl, and promqlQueries
+
+  - it: rejects a duplicate metrics endpoint
+    template: templates/validate.yaml
+    set:
+      subscriber.env.VM_BASE_URL: http://other-prometheus:9090
+    asserts:
+      - failedTemplate:
+          errorMessage: subscriber.env must not set VM_BASE_URL; use subscriber.workerMetrics, victoriaMetrics.baseUrl, and promqlQueries
+
+  - it: rejects a duplicate query configuration path
+    template: templates/validate.yaml
+    set:
+      subscriber.env.PROMQL_CONFIG: /another/promql.json
+    asserts:
+      - failedTemplate:
+          errorMessage: subscriber.env must not set PROMQL_CONFIG; use subscriber.workerMetrics, victoriaMetrics.baseUrl, and promqlQueries

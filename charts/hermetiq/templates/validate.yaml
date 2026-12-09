@@ -54,6 +54,20 @@
 {{- if hasKey $subscriberEnv "BBCAL_DROP_UNKNOWN_INVOCATIONS" -}}
 {{- fail "subscriber.env must not set BBCAL_DROP_UNKNOWN_INVOCATIONS; use subscriber.dropUnknownInvocations" -}}
 {{- end -}}
+{{- range $name := list "METRICS_ENABLED" "VM_BASE_URL" "PROMQL_CONFIG" -}}
+  {{- if hasKey $subscriberEnv $name -}}
+  {{- fail (printf "subscriber.env must not set %s; use subscriber.workerMetrics, victoriaMetrics.baseUrl, and promqlQueries" $name) -}}
+  {{- end -}}
+{{- end -}}
+{{- if .Values.subscriber.workerMetrics.enabled -}}
+  {{- $metricsURL := .Values.victoriaMetrics.baseUrl -}}
+  {{- if or (not (regexMatch "^https?://[^/?#@[:space:]]+(/[^?#[:space:]]*)?$" $metricsURL)) (regexMatch "/api/v1(/.*)?$" $metricsURL) -}}
+  {{- fail "subscriber.workerMetrics.enabled requires victoriaMetrics.baseUrl to be an HTTP(S) Prometheus-compatible base URL, without credentials, query, fragment, or /api/v1" -}}
+  {{- end -}}
+  {{- if not (trim .Values.promqlQueries.configMapKey) -}}
+  {{- fail "promqlQueries.configMapKey is required when subscriber.workerMetrics.enabled=true" -}}
+  {{- end -}}
+{{- end -}}
 {{- if hasKey .Values.authorization "mode" -}}
 {{- fail "authorization.mode is not supported; this Helm chart always enforces API project authorization" -}}
 {{- end -}}

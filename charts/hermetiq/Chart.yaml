@@ -14,6 +14,8 @@ annotations:
     - name: Hermetiq Software License Agreement
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
+    - kind: added
+      description: "Add optional subscriber worker metadata enrichment from a configured metrics store"
     - kind: changed
       description: "Update Hermetiq application images to v1.0.4"
     - kind: added

@@ -43,6 +43,15 @@ expect_schema_failure 'assistant.streamTimeoutSeconds=0' \
   "streamTimeoutSeconds: Must be greater than or equal to 1|streamTimeoutSeconds': minimum: got 0, want 1"
 expect_schema_failure 'subscriber.dropUnknownInvocations="true"' \
   "dropUnknownInvocations.*(boolean|type)"
+expect_schema_success --set-json 'subscriber.workerMetrics.enabled=false'
+expect_schema_success --set-json 'subscriber.workerMetrics.enabled=true' \
+  --set-string 'victoriaMetrics.baseUrl=http://prometheus.monitoring:9090'
+expect_schema_failure 'subscriber.workerMetrics.enabled="false"' \
+  "workerMetrics.*enabled.*(boolean|type)"
+expect_schema_failure 'subscriber.workerMetrics=true' \
+  "workerMetrics.*(object|type)"
+expect_schema_failure 'subscriber.workerMetrics.enable=true' \
+  "enable.*(not allowed|additionalProperties)|additional properties.*enable"
 expect_schema_success --set-json 'api.grpc.maxSendMessageBytes=33554432'
 expect_schema_failure 'api.grpc.maxSendMessageBytes=0' \
   "maxSendMessageBytes.*(greater than or equal|minimum)"
