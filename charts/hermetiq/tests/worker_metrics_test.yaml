@@ -133,6 +133,89 @@ tests:
       - failedTemplate:
           errorMessage: subscriber.workerMetrics.enabled requires victoriaMetrics.baseUrl to be an HTTP(S) Prometheus-compatible base URL, without credentials, query, fragment, or /api/v1
 
+  - it: rejects an endpoint with embedded credentials
+    template: templates/validate.yaml
+    set:
+      subscriber.workerMetrics.enabled: true
+      victoriaMetrics.baseUrl: https://reader:secret@prometheus.monitoring
+    asserts:
+      - failedTemplate:
+          errorMessage: subscriber.workerMetrics.enabled requires victoriaMetrics.baseUrl to be an HTTP(S) Prometheus-compatible base URL, without credentials, query, fragment, or /api/v1
+
+  - it: rejects an endpoint with a query string
+    template: templates/validate.yaml
+    set:
+      subscriber.workerMetrics.enabled: true
+      victoriaMetrics.baseUrl: http://prometheus.monitoring:9090?timeout=5s
+    asserts:
+      - failedTemplate:
+          errorMessage: subscriber.workerMetrics.enabled requires victoriaMetrics.baseUrl to be an HTTP(S) Prometheus-compatible base URL, without credentials, query, fragment, or /api/v1
+
+  - it: rejects an endpoint with a fragment
+    template: templates/validate.yaml
+    set:
+      subscriber.workerMetrics.enabled: true
+      victoriaMetrics.baseUrl: http://prometheus.monitoring:9090#graph
+    asserts:
+      - failedTemplate:
+          errorMessage: subscriber.workerMetrics.enabled requires victoriaMetrics.baseUrl to be an HTTP(S) Prometheus-compatible base URL, without credentials, query, fragment, or /api/v1
+
+  - it: rejects a non-HTTP endpoint
+    template: templates/validate.yaml
+    set:
+      subscriber.workerMetrics.enabled: true
+      victoriaMetrics.baseUrl: prometheus.monitoring:9090
+    asserts:
+      - failedTemplate:
+          errorMessage: subscriber.workerMetrics.enabled requires victoriaMetrics.baseUrl to be an HTTP(S) Prometheus-compatible base URL, without credentials, query, fragment, or /api/v1
+
+  - it: accepts a vmselect read path
+    template: templates/validate.yaml
+    set:
+      subscriber.workerMetrics.enabled: true
+      victoriaMetrics.baseUrl: http://vmselect-vm.obs.svc.cluster.local:8481/select/0/prometheus
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: does not validate the endpoint while subscriber enrichment is disabled
+    template: templates/validate.yaml
+    set:
+      victoriaMetrics.baseUrl: https://prometheus.monitoring/api/v1/query
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: strips every trailing slash so the client does not request //api/v1/query
+    template: templates/deployment-subscribers.yaml
+    set:
+      subscriber.workerMetrics.enabled: true
+      victoriaMetrics.baseUrl: http://prometheus.monitoring:9090//
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "VM_BASE_URL")].value
+          value: http://prometheus.monitoring:9090
+
+  - it: keeps enrichment off when values reused from an older release lack subscriber.workerMetrics
+    template: templates/deployment-subscribers.yaml
+    set:
+      subscriber.workerMetrics: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "METRICS_ENABLED")].value
+          value: "false"
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "VM_BASE_URL")]
+      - notExists:
+          path: spec.template.spec.volumes[?(@.name == "promql-config")]
+      - notExists:
+          path: spec.template.metadata.annotations["hermetiq.com/promql-config-checksum"]
+
+  - it: validates values reused from an older release that lack subscriber.workerMetrics
+    template: templates/validate.yaml
+    set:
+      subscriber.workerMetrics: null
+    asserts:
+      - notFailedTemplate: {}
+
   - it: requires a key for the subscriber query configuration
     template: templates/validate.yaml
     set:

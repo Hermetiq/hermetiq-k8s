@@ -821,6 +821,15 @@ OTEL_INTERVAL: {{ .Values.app.otelInterval | quote }}
 {{- define "hermetiq-core.promqlConfigName" -}}
 {{- default "bep-promql-config" .Values.promqlQueries.existingConfigMap -}}
 {{- end -}}
+
+{{/*
+"true" when subscribers enrich completed-action workers from the metrics store,
+otherwise empty. Tolerates subscriber.workerMetrics being absent from values
+reused by an upgrade.
+*/}}
+{{- define "hermetiq-core.subscriberWorkerMetricsEnabled" -}}
+{{- if (.Values.subscriber.workerMetrics | default dict).enabled -}}true{{- end -}}
+{{- end -}}
 {{- define "hermetiq-core.dashboardQuickstartConfigName" -}}web-ui-quickstart-config{{- end -}}
 
 {{- define "hermetiq-core.natsStreamConfigChecksum" -}}

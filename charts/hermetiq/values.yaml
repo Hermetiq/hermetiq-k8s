@@ -1497,7 +1497,9 @@ subscriber:
     # victoriaMetrics.metricsEnabled, which controls the API's metrics tools.
     # Requires victoriaMetrics.baseUrl and kube_node_labels keyed by the
     # worker's Kubernetes node name, or an equivalent costNodeLabels override
-    # in promqlQueries. Action ingestion does not require this enrichment.
+    # in promqlQueries. kube-state-metrics must allowlist the node labels
+    # (--metric-labels-allowlist=nodes=[*]) for them to reach the worker
+    # record. Action ingestion does not require this enrichment.
     enabled: false
   # Additional environment variables for subscriber deployments.
   env: {}

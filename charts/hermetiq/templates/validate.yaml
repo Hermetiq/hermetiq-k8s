@@ -59,7 +59,7 @@
   {{- fail (printf "subscriber.env must not set %s; use subscriber.workerMetrics, victoriaMetrics.baseUrl, and promqlQueries" $name) -}}
   {{- end -}}
 {{- end -}}
-{{- if .Values.subscriber.workerMetrics.enabled -}}
+{{- if include "hermetiq-core.subscriberWorkerMetricsEnabled" . -}}
   {{- $metricsURL := .Values.victoriaMetrics.baseUrl -}}
   {{- if or (not (regexMatch "^https?://[^/?#@[:space:]]+(/[^?#[:space:]]*)?$" $metricsURL)) (regexMatch "/api/v1(/.*)?$" $metricsURL) -}}
   {{- fail "subscriber.workerMetrics.enabled requires victoriaMetrics.baseUrl to be an HTTP(S) Prometheus-compatible base URL, without credentials, query, fragment, or /api/v1" -}}

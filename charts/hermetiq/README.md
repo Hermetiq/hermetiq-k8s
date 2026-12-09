@@ -1973,8 +1973,12 @@ API's metrics tools against that store may require additional query overrides.
 The default worker lookup reads `kube_node_labels{node="<worker-node-name>"}`
 from kube-state-metrics. Its `node` label must match the node name in
 Buildbarn's completed-action worker metadata. Labels for OS, architecture,
-instance type, region, zone and capacity type enrich the worker record;
-its optional hourly price requires the separate node-price metrics. This
+instance type, region, zone and capacity type enrich the worker record.
+kube-state-metrics adds node labels to `kube_node_labels` only when its
+`--metric-labels-allowlist` names them, for example `nodes=[*]`; without
+that, the lookup finds the node but records none of these labels. The
+worker record's optional hourly price requires the separate node-price
+metrics. This
 does not enable per-action cost attribution. NATS and Dragonfly scrape
 settings do not supply these node metrics. A store with different names can
 override `costNodeLabels` and the pricing queries through `promqlQueries`.
