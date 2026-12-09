@@ -1191,6 +1191,12 @@ api:
   replicas: 4
   # Additional environment variables for the API deployment.
   env: {}
+  # Exact RPC client address -> Google ID-token audience allowed by the
+  # installation operator. Empty disables Google ID-token authentication.
+  # The client must also set googleIdTokenAudience and use verified TLS.
+  # Requires application support newer than 1.0.4; see the cache-read guide.
+  # Shared by API, publisher, subscribers and declared-settings bootstrap.
+  rpcGoogleIdTokenTargets: {}
   grpc:
     # Maximum serialized response size in bytes (20 MiB by default).
     # Requires an API image supporting GRPC_MAX_SEND_MESSAGE_BYTES. Older API

@@ -345,7 +345,7 @@ links to the section that explains the block.
 | `nats` | `url` | Rendering fails. Against a single-server NATS, no builds are ingested. | [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration) |
 | `otel` | `endpoint`, with scheme and port | Rendering fails. | [OpenTelemetry](#opentelemetry) |
 | `victoriaMetrics` | `baseUrl` to your vmselect read endpoint | Metrics-backed MCP tools and the RBE Infrastructure page have no data. | [Observability](#observability) |
-| `gcpWorkloadIdentity` | On GKE with an object-storage feature, the Google service account. Otherwise remove the block; the chart default is off. | Rendering fails when it is enabled without a service account. | [Workload identity](#workload-identity) |
+| `gcpWorkloadIdentity` | On GKE with object storage, BigQuery or Google-authenticated cache reads, the Google service account. Otherwise remove the block; the chart default is off. | Rendering fails when it is enabled without a service account. | [Workload identity](#workload-identity) |
 | `app` | `streamPartitionCount` | The chart partition count applies. | [Stream partitions](#stream-partitions), [Application settings](#application-settings) |
 | `authorization` | Trusted administrator groups and project grants for users and CI | Authenticated humans receive Viewer access by default; publishing requires Builder or Admin access. Email allowlists do not grant installation administration. | [Project access policy](#project-access-policy), [Admin access](#admin-access) |
 | `oidc` | `issuerUrl`, exactly as it appears in your tokens; keep a trailing slash only if the tokens have one | Rendering fails. | [OIDC provider](#oidc-provider) |
@@ -980,6 +980,7 @@ certificate, bucket and Secret key with your installation's values:
 | `supportsBytestream` | Whether the client supports ByteStream |
 | `bytestreamUriHostAliases` | Host aliases recognized in ByteStream URIs |
 | `oauth2ClientCredentials` | OAuth 2 client-credentials configuration; the client secret must reference a Secret key |
+| `googleIdTokenAudience` | Audience for a Google service-account ID token from the GKE metadata server; requires verified TLS and an exact address/audience entry in `api.rpcGoogleIdTokenTargets`. See [Google-authenticated cache reads](../../docs/google-cache-read-authentication.md); unavailable in application 1.0.4. |
 
 The file never changes the default project, the Access tab's group bindings
 (use `authorization.groupBindings`; see [Project access policy](#project-access-policy)), dashboard
@@ -2049,11 +2050,13 @@ missing data, not as evidence that nothing happened.
 chart default is off.
 
 Workload identity gives the Hermetiq Pods a cloud identity without stored
-keys. Only the features that read or write object storage need it:
-[progress log storage](#progress-log-storage), trace profiles, and output
-files. All three support Google Cloud Storage and Azure Blob Storage; progress
-log storage also supports [S3-compatible stores](#s3-compatible-storage).
-Remove the starter's block outside GKE, and on GKE if you use none of them.
+keys. Features that use it include [progress log storage](#progress-log-storage),
+trace profiles, output files, [BigQuery analytics](#bigquery-analytics-optional) and
+[Google-authenticated cache reads](../../docs/google-cache-read-authentication.md).
+The object-storage features support Google Cloud Storage and Azure Blob
+Storage; progress log storage also supports
+[S3-compatible stores](#s3-compatible-storage). Remove the starter's GCP block
+outside GKE, and on GKE if you use none of these features.
 
 ```yaml
 gcpWorkloadIdentity:
@@ -2066,7 +2069,7 @@ azureWorkloadIdentity:
   clientId: <azure-client-id>
 ```
 
-On GKE, create the Google service account, grant it the object-storage roles
+On GKE, create the Google service account, grant it the roles
 the enabled features need, and allow the chart's Kubernetes ServiceAccount
 (`bep-nats` in the release namespace by default) to impersonate it before
 enabling the value:
@@ -2107,10 +2110,13 @@ kubectl -n hermetiq rollout restart deployment \
   -l 'app.kubernetes.io/component in (api,publisher,subscriber)'
 ```
 
-Grant the resulting identity only the object-storage permissions that the
-enabled features need: progress-log storage needs read and write access for
+Grant the resulting identity only the permissions that the enabled features
+need: progress-log storage needs read and write access for
 the subscribers and API Pods, and trace and output-file features may need
-additional read access.
+additional read access. Google-authenticated cache reads also need the cache
+server to authorize this identity and the operator to configure
+`api.rpcGoogleIdTokenTargets`; the Workload Identity annotation alone does
+not add an ID token to cache RPCs.
 
 ## Application settings
 

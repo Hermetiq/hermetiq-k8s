@@ -807,6 +807,9 @@ OTEL_EXPORTER_OTLP_ENDPOINT: {{ required "otel.endpoint is required" .Values.ote
 OTEL_EXPORTER_OTLP_PROTOCOL: {{ .Values.otel.protocol | quote }}
 OTEL_SERVICE_NAME: {{ required "otel.serviceName is required" .Values.otel.serviceName | quote }}
 OTEL_INTERVAL: {{ .Values.app.otelInterval | quote }}
+{{- with .Values.api.rpcGoogleIdTokenTargets }}
+RPC_GOOGLE_ID_TOKEN_TARGETS: {{ . | mustToJson | quote }}
+{{- end }}
 {{- end -}}
 
 {{- define "hermetiq-core.sharedEnvChecksum" -}}

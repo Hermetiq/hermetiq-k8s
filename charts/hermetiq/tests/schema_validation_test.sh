@@ -44,6 +44,17 @@ expect_schema_failure 'assistant.streamTimeoutSeconds=0' \
 expect_schema_failure 'subscriber.dropUnknownInvocations="true"' \
   "dropUnknownInvocations.*(boolean|type)"
 expect_schema_success --set-json 'api.grpc.maxSendMessageBytes=33554432'
+expect_schema_success --set-json 'api.rpcGoogleIdTokenTargets={"cache.example.com:443":"https://cache.example.com"}'
+expect_schema_failure 'api.rpcGoogleIdTokenTargets=["https://cache.example.com"]' \
+  "rpcGoogleIdTokenTargets.*(object|type)"
+expect_schema_failure 'api.rpcGoogleIdTokenTargets={"cache.example.com:443":""}' \
+  "rpcGoogleIdTokenTargets.*(length|minLength|pattern)"
+expect_schema_failure 'api.rpcGoogleIdTokenTargets={"cache.example.com:443":true}' \
+  "rpcGoogleIdTokenTargets.*(string|type)"
+expect_schema_failure 'api.rpcGoogleIdTokenTargets={"cache.example.com:443":" audience "}' \
+  "rpcGoogleIdTokenTargets.*pattern"
+expect_schema_failure 'api.rpcGoogleIdTokenTargets={" cache.example.com:443":"audience"}' \
+  "propertyName|Property name"
 expect_schema_failure 'api.grpc.maxSendMessageBytes=0' \
   "maxSendMessageBytes.*(greater than or equal|minimum)"
 expect_schema_failure 'api.grpc.maxSendMessageBytes=-1' \

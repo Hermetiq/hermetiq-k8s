@@ -370,6 +370,12 @@
 {{- include "hermetiq-core.validateOauth2Admission" . -}}
 {{- include "hermetiq-core.validateAuthorizationImages" . -}}
 
+{{- range $workload := list "api" "publisher" "subscriber" "bootstrap" -}}
+  {{- if hasKey ((index $.Values $workload).env | default dict) "RPC_GOOGLE_ID_TOKEN_TARGETS" -}}
+    {{- fail (printf "%s.env must not set RPC_GOOGLE_ID_TOKEN_TARGETS: use api.rpcGoogleIdTokenTargets so runtime clients and declared-settings validation share the same allowlist" $workload) -}}
+  {{- end -}}
+{{- end -}}
+
 {{- with .Values.bootstrap.administratorRoster -}}
   {{- if .enabled -}}
     {{- if not $.Values.api.scim.enabled -}}

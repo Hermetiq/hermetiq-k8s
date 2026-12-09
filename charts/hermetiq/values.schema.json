@@ -942,6 +942,19 @@
     "api": {
       "type": "object",
       "properties": {
+        "rpcGoogleIdTokenTargets": {
+          "type": "object",
+          "description": "Exact RPC client addresses mapped to permitted Google ID-token audiences. Empty disables this authentication method. Requires application support newer than 1.0.4.",
+          "propertyNames": {
+            "minLength": 1,
+            "pattern": "^\\S+$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^\\S+$"
+          }
+        },
         "env": {
           "type": "object",
           "description": "Additional scalar environment variables for the API core. With app.grpcAuthUserProvider=jwks and api.jwt.enabled=false, validation requires exactly one GRPC_AUTH_JWKS source plus GRPC_AUTH_ISSUER and GRPC_AUTH_AUDIENCE here."
