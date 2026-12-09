@@ -3804,7 +3804,7 @@ Storage changes are planned in the repository runbooks:
 ### Update the sidecar independently of the chart
 
 Hermetiq application releases publish `artifacts/buildbarn-image-values.yaml`
-in the cloud-native Buildkite release build. It contains the verified
+in the application release build. It contains the verified
 `images.grpcCacheProxy.repository`, `tag` and SHA-256 `digest`. Download this
 file from the release build's image-inventory annotation, then upgrade using
 the **same Buildbarn chart version you already run**:
