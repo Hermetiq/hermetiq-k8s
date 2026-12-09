@@ -4297,32 +4297,17 @@ Before installing locally, read the repository's
 for private registries, digest pinning, common metadata, `extraObjects`, and
 templated pass-through values.
 
-### Synchronize PromQL and dashboards
+### Maintain PromQL and dashboards
 
-The companion `cloud-native` repository owns the PromQL defaults and the
-shared Grafana dashboards. With the repositories checked out as siblings, run
-its sync script from any working directory:
+The chart packages its default PromQL queries in `files/config/promql.json`
+and Grafana dashboards in `files/dashboards/`. Keep query and dashboard
+changes consistent with the metrics exposed by the deployed services.
 
-```bash
-/path/to/cloud-native/scripts/sync-helm-assets.sh --dry-run
-/path/to/cloud-native/scripts/sync-helm-assets.sh
-/path/to/cloud-native/scripts/sync-helm-assets.sh --check
-```
-
-Use `--chart-dir /path/to/hermetiq-k8s/charts/hermetiq` for a different
-layout. `--dry-run` shows pending changes without changing chart files, and
-`--check` returns a nonzero status when managed assets differ. The script
-requires Python 3 and rsync. It validates and stages the source JSON and
-copies with checksum comparison, so repeated runs leave unchanged files
-untouched.
-
-The managed set is `bep-nats/config/promql_default.json` and the twelve shared
-dashboards: BEP ingest, Hermetiq Demo, JetStream, NATS, query performance, SQL
-performance, and six Buildbarn dashboards. The script preserves Helm's
-datasource, namespace, and project substitutions and repairs undeclared
-datasource references. Adding another dashboard requires an explicit manifest
-and a portability review. Helm's DragonflyDB dashboard, the NATS stream
-settings, the cache TTL settings, and other unmanaged files are preserved.
+When updating these JSON files, preserve Helm's datasource, namespace, and
+project substitutions and check that every datasource reference is declared.
+Render the chart and run its dashboard and query tests before publishing
+updated assets. Installation-specific queries can use the `promqlQueries`
+overrides described above.
 
 ## License
 
