@@ -370,6 +370,27 @@
 {{- include "hermetiq-core.validateOauth2Admission" . -}}
 {{- include "hermetiq-core.validateAuthorizationImages" . -}}
 
+{{- range $workload := list "api" "publisher" "subscriber" "bootstrap" -}}
+  {{- if hasKey ((index $.Values $workload).env | default dict) "RPC_GOOGLE_ID_TOKEN_TARGETS" -}}
+    {{- fail (printf "%s.env must not set RPC_GOOGLE_ID_TOKEN_TARGETS: use app.rpcGoogleIdTokenTargets so runtime clients and declared-settings validation share the same allowlist" $workload) -}}
+  {{- end -}}
+{{- end -}}
+
+{{- /* The schema checks each entry's shape. The application also refuses two
+     keys naming one endpoint and audiences over 2048 bytes (the schema's
+     maxLength counts characters), so fail here rather than at Pod startup. */ -}}
+{{- $googleIdTokenAddresses := dict -}}
+{{- range $address, $audience := (.Values.app.rpcGoogleIdTokenTargets | default dict) -}}
+  {{- $canonical := $address | trimPrefix "grpcs://" | lower -}}
+  {{- if hasKey $googleIdTokenAddresses $canonical -}}
+    {{- fail (printf "app.rpcGoogleIdTokenTargets lists %s more than once: addresses match ignoring case and the grpcs:// prefix" $canonical) -}}
+  {{- end -}}
+  {{- $_ := set $googleIdTokenAddresses $canonical true -}}
+  {{- if gt (len (toString $audience)) 2048 -}}
+    {{- fail (printf "app.rpcGoogleIdTokenTargets audience for %s exceeds 2048 bytes" $address) -}}
+  {{- end -}}
+{{- end -}}
+
 {{- with .Values.bootstrap.administratorRoster -}}
   {{- if .enabled -}}
     {{- if not $.Values.api.scim.enabled -}}
