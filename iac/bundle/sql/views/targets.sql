@@ -1,0 +1,1 @@
+SELECT `id`, `project`, `invocation_start_time`, `invocation_targets`, `label`, `kind`, `aspect`, `success`, `test_size`, `configuration_id`, `failure_category`, `root_cause`, `configured_at`, `completed_at`, `project` AS `project_id`, `invocation_targets` AS `invocation_id` FROM `${project}.${landing_dataset}.${source_schema}_targets`

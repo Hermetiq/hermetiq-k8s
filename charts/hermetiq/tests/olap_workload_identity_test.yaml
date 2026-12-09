@@ -1,0 +1,43 @@
+suite: BigQuery analytics identity (the module README's chart values)
+templates:
+  - templates/deployment-api.yaml
+  - templates/serviceaccount.yaml
+values:
+  - ../ci-values/ci.yaml
+set:
+  olap.bigquery.enabled: true
+  olap.bigquery.project: acme-analytics
+  olap.bigquery.dataset: hermetiq_analytics
+  olap.bigquery.location: europe-west1
+  gcpWorkloadIdentity.enabled: true
+  gcpWorkloadIdentity.serviceAccount: hermetiq-olap-reader@acme-analytics.iam.gserviceaccount.com
+tests:
+  - it: runs the API as the Kubernetes account that reader_ksa names
+    template: templates/deployment-api.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: bep-nats
+
+  - it: annotates that account with the reader account
+    template: templates/serviceaccount.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: bep-nats
+      - equal:
+          path: metadata.annotations["iam.gke.io/gcp-service-account"]
+          value: hermetiq-olap-reader@acme-analytics.iam.gserviceaccount.com
+
+  - it: runs the API as an account managed outside the chart, which the chart doesn't annotate
+    set:
+      serviceAccount.create: false
+      serviceAccount.name: hermetiq-api
+    asserts:
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.serviceAccountName
+          value: hermetiq-api
+      - template: templates/serviceaccount.yaml
+        hasDocuments:
+          count: 0

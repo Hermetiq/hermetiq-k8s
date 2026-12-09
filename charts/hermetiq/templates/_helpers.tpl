@@ -292,14 +292,15 @@ true
 {{/* Top-level OIDC issuer URL preserved as-is (trailing slash matters for
      OIDC issuer comparison — Auth0 JWTs include it). */}}
 {{- define "hermetiq-core.oidcIssuerUrl" -}}
-{{- default "" .Values.oidc.issuerUrl -}}
+{{- trim (default "" .Values.oidc.issuerUrl) -}}
 {{- end -}}
 
 {{/* JWKS URL: explicit `oidc.jwksUrl` first, else derived from issuer
      (trailing slash trimmed before joining the well-known suffix). */}}
 {{- define "hermetiq-core.oidcJwksUrl" -}}
-{{- if .Values.oidc.jwksUrl -}}
-{{- .Values.oidc.jwksUrl -}}
+{{- $explicit := trim (default "" .Values.oidc.jwksUrl) -}}
+{{- if $explicit -}}
+{{- $explicit -}}
 {{- else -}}
 {{- $issuer := trimSuffix "/" (include "hermetiq-core.oidcIssuerUrl" .) -}}
 {{- if $issuer -}}
@@ -310,28 +311,83 @@ true
 
 {{/* api.jwt.issuer with fallback to oidc.issuerUrl. */}}
 {{- define "hermetiq-core.apiJwtIssuer" -}}
-{{- default (include "hermetiq-core.oidcIssuerUrl" .) .Values.api.jwt.issuer -}}
+{{- default (include "hermetiq-core.oidcIssuerUrl" .) (trim (default "" .Values.api.jwt.issuer)) -}}
 {{- end -}}
 
 {{/* api.jwt.jwksUrl with fallback to derived OIDC JWKS URL. */}}
 {{- define "hermetiq-core.apiJwtJwksUrl" -}}
-{{- default (include "hermetiq-core.oidcJwksUrl" .) .Values.api.jwt.jwksUrl -}}
+{{- default (include "hermetiq-core.oidcJwksUrl" .) (trim (default "" .Values.api.jwt.jwksUrl)) -}}
 {{- end -}}
 
 {{/* publisher.jwks.issuer with fallback to oidc.issuerUrl. */}}
 {{- define "hermetiq-core.publisherJwksIssuer" -}}
-{{- default (include "hermetiq-core.oidcIssuerUrl" .) .Values.publisher.jwks.issuer -}}
+{{- default (include "hermetiq-core.oidcIssuerUrl" .) (trim (default "" .Values.publisher.jwks.issuer)) -}}
 {{- end -}}
 
-{{/* publisher.jwks.url with fallback to derived OIDC JWKS URL. */}}
+{{/* Explicit key sources never inherit the dashboard's OIDC JWKS URL.
+     auto retains the existing publisher URL -> global OIDC -> local precedence. */}}
 {{- define "hermetiq-core.publisherJwksUrl" -}}
-{{- default (include "hermetiq-core.oidcJwksUrl" .) .Values.publisher.jwks.url -}}
+{{- $source := default "auto" .Values.publisher.jwks.source -}}
+{{- $url := trim (default "" .Values.publisher.jwks.url) -}}
+{{- if eq $source "auto" -}}
+{{- default (include "hermetiq-core.oidcJwksUrl" .) $url -}}
+{{- else if eq $source "url" -}}
+{{- $url -}}
+{{- end -}}
+{{- end -}}
+
+{{/* API project authorization is always enforced. Copy the configurable
+     policy before injecting the mode so rendering never mutates Values. */}}
+{{- define "hermetiq-core.projectAuthorizationJSON" -}}
+{{- $policy := deepCopy (default (dict) .Values.authorization) -}}
+{{- $_ := set $policy "mode" "enforced" -}}
+{{- mustToJson $policy -}}
+{{- end -}}
+
+{{/* Preserve the publisher env override, including a YAML boolean false.
+     Resolve templates once and reject ambiguous values before rendering. */}}
+{{- define "hermetiq-core.publisherEnforceProjectAuthorization" -}}
+{{- $enforce := "true" -}}
+{{- if hasKey (default (dict) .Values.publisher.env) "ENFORCE_PUB_AUTHZ" -}}
+{{- $enforce = include "hermetiq-core.customEnvValue" (dict "root" . "env" .Values.publisher.env "name" "ENFORCE_PUB_AUTHZ") -}}
+{{- end -}}
+{{- if not (has $enforce (list "true" "false")) -}}
+{{- fail "publisher.env.ENFORCE_PUB_AUTHZ must resolve to true or false" -}}
+{{- end -}}
+{{- $enforce -}}
+{{- end -}}
+
+{{/* Shared verifier settings for chart-managed JWKS. Historical workload env
+     overrides take precedence and are rendered once by extraEnv. */}}
+{{- define "hermetiq-core.jwksRefreshEnv" -}}
+{{- $env := default (dict) .env -}}
+{{- if not (hasKey $env "GRPC_AUTH_PRINCIPAL_KIND") }}
+- name: GRPC_AUTH_PRINCIPAL_KIND
+  value: {{ .settings.principalKind | quote }}
+{{- end }}
+{{- if not (hasKey $env "GRPC_AUTH_JWKS_REFRESH_INTERVAL") }}
+- name: GRPC_AUTH_JWKS_REFRESH_INTERVAL
+  value: {{ .settings.refreshInterval | quote }}
+{{- end }}
+{{- if not (hasKey $env "GRPC_AUTH_JWKS_REFRESH_RATE_LIMIT") }}
+- name: GRPC_AUTH_JWKS_REFRESH_RATE_LIMIT
+  value: {{ .settings.refreshRateLimit | quote }}
+{{- end }}
+{{- if not (hasKey $env "GRPC_AUTH_JWKS_REFRESH_TIMEOUT") }}
+- name: GRPC_AUTH_JWKS_REFRESH_TIMEOUT
+  value: {{ .settings.refreshTimeout | quote }}
+{{- end }}
+{{- if not (hasKey $env "GRPC_AUTH_JWKS_FILE_RELOAD_INTERVAL") }}
+- name: GRPC_AUTH_JWKS_FILE_RELOAD_INTERVAL
+  value: {{ .settings.fileReloadInterval | quote }}
+{{- end }}
 {{- end -}}
 
 {{/* publisher.jwks.audience defaults to the public BEP gRPC origin. */}}
 {{- define "hermetiq-core.publisherJwksAudience" -}}
-{{- if .Values.publisher.jwks.audience -}}
-{{- .Values.publisher.jwks.audience -}}
+{{- $aud := trim (default "" .Values.publisher.jwks.audience) -}}
+{{- if $aud -}}
+{{- $aud -}}
 {{- else if or .Values.hosts.bepGrpc .Values.hosts.domainBase -}}
 {{- printf "https://%s" (include "hermetiq-core.bepGrpcHost" .) -}}
 {{- end -}}
@@ -365,7 +421,7 @@ true
      takes it as a separate env var and interpolates it into
      GRPC_AUTH_AUDIENCE with $(...) expansion. */}}
 {{- define "hermetiq-core.apiJwtAudienceFromOauth2Secret" -}}
-{{- if and .Values.api.jwt.enabled .Values.dashboard.oauth2Proxy.enabled (not .Values.api.jwt.audience) -}}true{{- end -}}
+{{- if and .Values.api.jwt.enabled .Values.dashboard.oauth2Proxy.enabled (not (trim (default "" .Values.api.jwt.audience))) -}}true{{- end -}}
 {{- end -}}
 
 {{/* Whether bep-nats-pub should be fronted by grpc-auth-proxy. */}}
@@ -380,6 +436,9 @@ true
 
 {{- define "hermetiq-core.oauth2ProxyConfigData" -}}
 OAUTH2_PROXY_AUTH_LOGGING: "true"
+{{- with .Values.dashboard.oauth2Proxy.codeChallengeMethod }}
+OAUTH2_PROXY_CODE_CHALLENGE_METHOD: {{ . | quote }}
+{{- end }}
 OAUTH2_PROXY_COOKIE_HTTPONLY: "true"
 OAUTH2_PROXY_COOKIE_SAMESITE: lax
 OAUTH2_PROXY_COOKIE_SECURE: {{ .Values.dashboard.oauth2Proxy.cookieSecure | quote }}
@@ -389,11 +448,14 @@ OAUTH2_PROXY_COOKIE_EXPIRE: {{ .Values.dashboard.oauth2Proxy.cookieExpire | quot
 {{- if .Values.dashboard.oauth2Proxy.cookieRefresh }}
 OAUTH2_PROXY_COOKIE_REFRESH: {{ .Values.dashboard.oauth2Proxy.cookieRefresh | quote }}
 {{- end }}
-OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+OAUTH2_PROXY_EMAIL_DOMAINS: {{ join "," .Values.dashboard.oauth2Proxy.emailDomains | quote }}
+{{- if .Values.dashboard.oauth2Proxy.allowedGroups }}
+OAUTH2_PROXY_ALLOWED_GROUPS: {{ join "," .Values.dashboard.oauth2Proxy.allowedGroups | quote }}
+{{- end }}
 OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:8888
 OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: {{ .Values.dashboard.oauth2Proxy.insecureOidcAllowUnverifiedEmail | quote }}
 OAUTH2_PROXY_INSECURE_OIDC_SKIP_ISSUER_VERIFICATION: {{ .Values.dashboard.oauth2Proxy.insecureOidcSkipIssuerVerification | quote }}
-OAUTH2_PROXY_OIDC_GROUPS_CLAIM: {{ .Values.dashboard.oauth2Proxy.oidcGroupsClaim | quote }}
+OAUTH2_PROXY_OIDC_GROUPS_CLAIM: {{ include "hermetiq-core.oauth2ProxyGroupsClaim" . | quote }}
 OAUTH2_PROXY_OIDC_ISSUER_URL: {{ required "dashboard.oauth2Proxy.oidcIssuerUrl or oidc.issuerUrl is required when oauth2Proxy is enabled" (include "hermetiq-core.dashboardOidcIssuerUrl" .) | quote }}
 OAUTH2_PROXY_PASS_ACCESS_TOKEN: "true"
 OAUTH2_PROXY_PASS_AUTHORIZATION_HEADER: "true"
@@ -644,6 +706,84 @@ azure.workload.identity/use: "true"
 {{ end -}}
 {{- end -}}
 
+{{/*
+BigQuery analytics settings for the API, from olap.bigquery, matching the
+OpenTofu module's bep_nats_env output. A name already set in api.env wins, so
+installs that configured OLAP through api.env keep working. Renders nothing
+while olap.bigquery.enabled is false, and tolerates olap being absent from
+values reused by an upgrade.
+*/}}
+{{- define "hermetiq-core.olapBigQueryEnv" -}}
+{{- $bq := (.root.Values.olap | default dict).bigquery | default dict -}}
+{{- $env := .env | default dict -}}
+{{- if $bq.enabled -}}
+{{- $settings := list
+  (list "QUERY_OLAP_PROVIDER" "bigquery")
+  (list "QUERY_OLAP_MODE" "on")
+  (list "QUERY_OLAP_BQ_PROJECT" ($bq.project | default ""))
+  (list "QUERY_OLAP_BQ_DATASET" ($bq.dataset | default ""))
+  (list "QUERY_OLAP_BQ_LOCATION" ($bq.location | default ""))
+  (list "QUERY_OLAP_BQ_LANDING_DATASET" ($bq.landingDataset | default ""))
+  (list "QUERY_OLAP_BQ_LANDING_TABLE_PREFIX" ($bq.landingTablePrefix | default "")) -}}
+{{- range $settings }}
+{{- $name := index . 0 }}
+{{- $value := index . 1 }}
+{{- if and $value (not (hasKey $env $name)) }}
+- name: {{ $name }}
+  value: {{ $value | quote }}
+{{- end }}
+{{- end }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Fails when an image tag names a release older than 1.0.4, which BigQuery
+analytics needs. The tag is checked even when a digest is set: the published
+chart sets every digest, and keeps each one matching its tag. Custom tags that
+aren't release versions pass.
+*/}}
+{{- define "hermetiq-core.validateOlapImage" -}}
+{{- $tag := toString (.tag | default "") -}}
+{{- if regexMatch "^v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag -}}
+{{- if semverCompare "<1.0.4" (regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) -}}
+{{- fail (printf "%s needs application images 1.0.4 or later, which understand the analytics module's contract; %s=%s is older" .feature .field $tag) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+S3 credentials and default region for the s3 artifact storage provider, from
+artifactStorage.s3, for the bep-nats containers. A name already set in the
+component's own env (passed as .env) wins. Renders nothing when unset, and
+tolerates artifactStorage being absent from values reused by an upgrade.
+*/}}
+{{- define "hermetiq-core.s3StorageEnv" -}}
+{{- $s3 := (.root.Values.artifactStorage | default dict).s3 | default dict -}}
+{{- $env := .env | default dict -}}
+{{- with $s3.existingSecret }}
+{{- if not (hasKey $env "AWS_ACCESS_KEY_ID") }}
+- name: AWS_ACCESS_KEY_ID
+  valueFrom:
+    secretKeyRef:
+      name: {{ . | quote }}
+      key: {{ $s3.accessKeyIdKey | default "AWS_ACCESS_KEY_ID" | quote }}
+{{- end }}
+{{- if not (hasKey $env "AWS_SECRET_ACCESS_KEY") }}
+- name: AWS_SECRET_ACCESS_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ . | quote }}
+      key: {{ $s3.secretAccessKeyKey | default "AWS_SECRET_ACCESS_KEY" | quote }}
+{{- end }}
+{{- end }}
+{{- with $s3.region }}
+{{- if not (hasKey $env "AWS_REGION") }}
+- name: AWS_REGION
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
 {{- define "hermetiq-core.sharedEnvName" -}}bep-nats-shared-env{{- end -}}
 
 {{/*
@@ -780,15 +920,15 @@ nginx.ingress.kubernetes.io/enable-cors: "true"
 nginx.ingress.kubernetes.io/cors-allow-origin: {{ join "," .Values.ingress.cors.mcpAllowOrigins | quote }}
 nginx.ingress.kubernetes.io/cors-allow-headers: {{ printf "mcp-protocol-version,%s" (join "," .Values.ingress.cors.allowHeaders) | quote }}
 nginx.ingress.kubernetes.io/cors-expose-headers: {{ printf "%s,mcp-protocol-version" (join "," .Values.ingress.cors.exposeHeaders) | quote }}
-nginx.ingress.kubernetes.io/cors-allow-credentials: {{ .Values.ingress.cors.allowCredentials | quote }}
+nginx.ingress.kubernetes.io/cors-allow-credentials: "false"
 nginx.ingress.kubernetes.io/cors-max-age: {{ .Values.ingress.cors.maxAgeSeconds | quote }}
 nginx.ingress.kubernetes.io/cors-allow-methods: {{ join "," .Values.ingress.cors.allowMethods | quote }}
 {{- end -}}
 
-{{/* Envoy Gateway BackendTrafficPolicy `timeout:` block for one gRPC route.
+{{/* Envoy Gateway BackendTrafficPolicy `timeout:` block for one route.
      Args: dict "root" $ "route" <key under gateway.timeouts>.
 
-     With the assistant enabled, the API route always gets a block, even when
+     With the assistant enabled, API gRPC and dashboard routes get a block, even when
      ordinary route timeouts are disabled, and its request and stream limits are
      raised to at least assistant.streamTimeoutSeconds. Otherwise renders nothing
      when gateway.timeouts.enabled is false or the route sets none of the three
@@ -798,17 +938,17 @@ nginx.ingress.kubernetes.io/cors-allow-methods: {{ join "," .Values.ingress.cors
      *immediate*). */}}
 {{- define "hermetiq-core.routeTimeout" -}}
 {{- $timeouts := .root.Values.gateway.timeouts | default dict -}}
-{{- if and .root.Values.assistant.enabled (eq .route "apiGrpc") -}}
+{{- if and .root.Values.assistant.enabled (has .route (list "apiGrpc" "dashboard")) -}}
 {{- $route := dict -}}
 {{- if $timeouts.enabled -}}
 {{- $route = index $timeouts .route | default dict -}}
 {{- end -}}
-{{- $apiGrpc := index $timeouts "apiGrpc" | default dict -}}
+{{- $configuredRoute := index $timeouts .route | default dict -}}
 timeout:
   http:
     requestTimeout: {{ include "hermetiq-core.assistantTimeout" (dict "root" .root "value" $route.requestTimeout) | quote }}
     maxStreamDuration: {{ include "hermetiq-core.assistantTimeout" (dict "root" .root "value" $route.maxStreamDuration "unset" "0s") | quote }}
-    connectionIdleTimeout: {{ default "1h" $apiGrpc.connectionIdleTimeout | quote }}
+    connectionIdleTimeout: {{ default "1h" $configuredRoute.connectionIdleTimeout | quote }}
 {{- else if $timeouts.enabled -}}
 {{- $route := index $timeouts .route | default dict -}}
 {{- if or $route.requestTimeout $route.maxStreamDuration $route.connectionIdleTimeout -}}
@@ -831,6 +971,12 @@ timeout:
      Prints -1 for an unbounded value — "0", "0s", "infinity" or
      "infinite" — because Envoy Gateway and Contour read a zero timeout as
      disabled. */}}
+{{/* The Gateway API implementation whose policies render beside the routes:
+     envoyGateway, kgateway or none. */}}
+{{- define "hermetiq-core.gatewayPolicies" -}}
+{{- default "envoyGateway" .Values.gateway.policies -}}
+{{- end -}}
+
 {{- define "hermetiq-core.durationMillis" -}}
 {{- $d := . | toString | trim | lower -}}
 {{- if has $d (list "0" "infinity" "infinite") -}}
@@ -899,7 +1045,7 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
-      backoffLimit: 1
+      backoffLimit: {{ if hasKey $workload "backoffLimit" }}{{ $workload.backoffLimit }}{{ else }}1{{ end }}
       {{- if $workload.activeDeadlineSeconds }}
       activeDeadlineSeconds: {{ $workload.activeDeadlineSeconds }}
       {{- end }}
@@ -963,6 +1109,13 @@ spec:
 {{- end -}}
 
 {{- define "hermetiq-core.apiAuthProxyRoleEnv" -}}
+{{- if .Values.api.jwt.profiles }}
+# The core owns the complete multi-profile verifier; the sidecar only frames gRPC-web.
+- name: GRPC_AUTH_PROXY_FORWARD_ONLY
+  value: "true"
+- name: JWT_AUTH_ENABLED
+  value: "false"
+{{- else }}
 {{- if .Values.api.jwt.enabled }}
 - name: JWT_AUTH_ENABLED
   value: "true"
@@ -975,9 +1128,10 @@ spec:
 - name: JWT_ISSUER
   value: {{ . | quote }}
 {{- end }}
-{{- if .Values.api.jwt.audience }}
+{{- $apiAudience := trim (default "" .Values.api.jwt.audience) }}
+{{- if $apiAudience }}
 - name: JWT_AUDIENCE
-  value: {{ .Values.api.jwt.audience | quote }}
+  value: {{ $apiAudience | quote }}
 {{- else if and .Values.api.jwt.enabled .Values.dashboard.oauth2Proxy.enabled }}
 - name: JWT_AUDIENCE
   valueFrom:
@@ -1000,6 +1154,7 @@ spec:
 {{- with (include "hermetiq-core.adminEmails" .) }}
 - name: ADMIN_EMAIL_ALLOWLIST
   value: {{ . | quote }}
+{{- end }}
 {{- end }}
 {{- with (include "hermetiq-core.authProxyCorsAllowedOrigins" .) }}
 {{- /* When set, the auth-proxy answers gRPC-web CORS preflight itself (in
@@ -1066,4 +1221,18 @@ spec:
 {{- end -}}
 {{- define "hermetiq-core.rbeAccessPolicyChecksum" -}}
 {{- dict "name" (include "hermetiq-core.rbeAccessPolicyName" .) "key" .Values.rbe.accessPolicy.configMapKey "projects" .Values.rbe.accessPolicy.projects "externalChecksum" .Values.rbe.accessPolicy.rolloutChecksum | toJson | sha256sum -}}
+{{- end -}}
+
+{{/* Share the exact API SCIM configuration with the post-rollout reconciler. */}}
+{{- define "hermetiq-core.scimConfigJSON" -}}
+{{- dict "issuer" .Values.api.scim.issuer "userIdPrefix" .Values.api.scim.userIdPrefix "bearerTokenFile" "/config/scim/token" "groups" .Values.api.scim.groups | mustToJson -}}
+{{- end -}}
+
+{{- define "hermetiq-core.administratorRosterName" -}}
+{{- printf "%s-admin-roster" .Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "hermetiq-core.administratorRosterConfigJSON" -}}
+{{- $roster := .Values.bootstrap.administratorRoster -}}
+{{- dict "apiBaseUrl" (printf "http://%s.%s.svc/api/v1/scim/v2" (include "hermetiq-core.apiName" .) (include "hermetiq-core.namespace" .)) "namespace" (include "hermetiq-core.namespace" .) "deployment" (include "hermetiq-core.apiName" .) "issuer" .Values.api.scim.issuer "userIdPrefix" .Values.api.scim.userIdPrefix "groupId" $roster.groupId "subjects" $roster.subjects "expectedScimConfig" (include "hermetiq-core.scimConfigJSON" . | fromJson) "expectedAuthorizationPolicy" (include "hermetiq-core.projectAuthorizationJSON" . | fromJson) "timeoutSeconds" $roster.timeoutSeconds | mustToJson -}}
 {{- end -}}

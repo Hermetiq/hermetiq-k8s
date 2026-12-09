@@ -1,13 +1,47 @@
-local common = import 'common.libsonnet';
+local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "frontend") }};
 
 {
   grpcServers: [{
     listenAddresses: [':8980'],
+    stopGracefully: true,
+    {{- /* Reads are closed when tokens are mandatory or a read authorizer is
+    anything but allow. bb-browser, bb-portal and Remote Asset read storage
+    directly, past the frontend's authentication and authorizers. */}}
+    {{- $anonymousOff := eq (toString .Values.frontend.jwks.allowAnonymous) "false" }}
+    {{- if and $anonymousOff (not .Values.frontend.jwks.enabled) }}
+    {{- fail "frontend.jwks.allowAnonymous=false needs frontend.jwks.enabled=true; without it the frontend accepts every request" }}
+    {{- end }}
+    {{- $closedByJWT := and .Values.frontend.jwks.enabled $anonymousOff }}
+    {{- $closedReads := $closedByJWT }}
+    {{- range (list (default dict .Values.frontend.contentAddressableStorage.getAuthorizer) (default dict .Values.frontend.contentAddressableStorage.findMissingAuthorizer) (default dict (default dict .Values.frontend.actionCache).getAuthorizer)) }}
+    {{- if has (default "allow" .mode) (list "deny" "custom") }}{{- $closedReads = true }}{{- end }}
+    {{- end }}
+    {{- if $closedByJWT }}
+    {{- if not (or .Values.frontend.jwks.claimsValidationExpression (and .Values.frontend.jwks.issuer .Values.frontend.jwks.audience)) }}
+    {{- fail "frontend.jwks.allowAnonymous=false needs frontend.jwks.claimsValidationExpression, or both issuer and audience; otherwise any token from the identity provider is accepted" }}
+    {{- end }}
+    {{- end }}
+    {{- if $closedReads }}
+    {{- if not .Values.browser.oauth2Proxy.enabled }}
+    {{- fail "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) need browser.oauth2Proxy.enabled: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in" }}
+    {{- end }}
+    {{- if or (default dict .Values.portal).enabled (default dict .Values.remoteAsset).enabled }}
+    {{- fail "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) can't be combined with portal.enabled or remoteAsset.enabled: they read storage directly without authentication" }}
+    {{- end }}
+    {{- end }}
+    {{- if $closedByJWT }}
+    {{- if not ((.Values.browser.backendAuth | default dict).oauth2 | default dict).enabled }}
+    {{- fail "frontend.jwks.allowAnonymous=false needs browser.backendAuth.oauth2.enabled: bb-browser reads CAS through the frontend and would otherwise be refused every read" }}
+    {{- end }}
+    {{- end }}
     {{- if .Values.frontend.jwks.enabled }}
+    {{- $anonymous := ne (toString .Values.frontend.jwks.allowAnonymous) "false" }}
     authenticationPolicy: {
+      {{- if $anonymous }}
       any: {
         policies: [
           {
+      {{- end }}
             jwt: {
               jwksFile: '/etc/buildbarn/jwks/{{ .Values.frontend.jwks.configMapKey }}',
               maximumCacheSize: 1000,
@@ -28,12 +62,18 @@ local common = import 'common.libsonnet';
                 '`true`'
                 {{- end }}
               },
+              {{- with .Values.frontend.jwks.metadataExtractionExpression }}
+              metadataExtractionJmespathExpression: { expression: {{ . | quote }} },
+              {{- else }}
               metadataExtractionJmespathExpression: { expression: '{ "private": { "canWriteToCache": `true` }}' },
+              {{- end }}
             },
+      {{- if $anonymous }}
           },
           { allow: {} },
         ],
       },
+      {{- end }}
     },
     {{- else }}
     authenticationPolicy: { allow: {} },
@@ -70,7 +110,7 @@ local common = import 'common.libsonnet';
 
   global: common.global,
 
-  contentAddressableStorage: {
+  contentAddressableStorageServer: {
     {{- /* The read cache nests INSIDE the existence cache when both are on.
          ReadCachingBlobAccess overrides only Get and GetFromComposite and
          embeds the slow backend for everything else, so FindMissingBlobs —
@@ -88,35 +128,76 @@ local common = import 'common.libsonnet';
     {{- $readCache := .Values.frontend.readCache.enabled }}
     {{- $existenceCache := .Values.frontend.contentAddressableStorage.existenceCaching.enabled }}
     {{- if and $readCache $existenceCache }}
-    backend: {
-      existenceCaching: {
-        existenceCache: {
-          cacheSize: {{ int64 .Values.frontend.contentAddressableStorage.existenceCaching.cacheSize }},
-          cacheDuration: {{ .Values.frontend.contentAddressableStorage.existenceCaching.cacheDuration | quote }},
-          cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+    contentAddressableStorage: {
+      chunkStorage: {
+        existenceCaching: {
+          existenceCache: {
+            cacheSize: {{ int64 .Values.frontend.contentAddressableStorage.existenceCaching.cacheSize }},
+            cacheDuration: {{ .Values.frontend.contentAddressableStorage.existenceCaching.cacheDuration | quote }},
+            cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+          },
+          backend: {{ include "buildbarn.frontendReadCachingBackend" . | indent 10 | trim }},
         },
-        backend: {{ include "buildbarn.frontendReadCachingBackend" . | indent 8 | trim }},
       },
+      chunkMappingStorage: {
+        existenceCaching: {
+          backend: common.blobstore.contentAddressableStorage.chunkMappingStorage,
+          existenceCache: {
+            cacheSize: {{ int64 .Values.frontend.contentAddressableStorage.existenceCaching.cacheSize }},
+            cacheDuration: {{ .Values.frontend.contentAddressableStorage.existenceCaching.cacheDuration | quote }},
+            cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+          },
+        },
+      },
+      cdcParameterCache: common.blobstore.contentAddressableStorage.cdcParameterCache,
     },
     {{- else if $readCache }}
-    backend: {{ include "buildbarn.frontendReadCachingBackend" . | indent 4 | trim }},
+    contentAddressableStorage: {
+      chunkStorage: {{ include "buildbarn.frontendReadCachingBackend" . | indent 6 | trim }},
+      chunkMappingStorage: common.blobstore.contentAddressableStorage.chunkMappingStorage,
+      cdcParameterCache: common.blobstore.contentAddressableStorage.cdcParameterCache,
+    },
     {{- else if $existenceCache }}
-    backend: {
-      existenceCaching: {
-        backend: common.blobstore.contentAddressableStorage,
-        existenceCache: {
-          cacheSize: {{ int64 .Values.frontend.contentAddressableStorage.existenceCaching.cacheSize }},
-          cacheDuration: {{ .Values.frontend.contentAddressableStorage.existenceCaching.cacheDuration | quote }},
-          cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+    contentAddressableStorage: {
+      chunkStorage: {
+        existenceCaching: {
+          backend: common.blobstore.contentAddressableStorage.chunkStorage,
+          existenceCache: {
+            cacheSize: {{ int64 .Values.frontend.contentAddressableStorage.existenceCaching.cacheSize }},
+            cacheDuration: {{ .Values.frontend.contentAddressableStorage.existenceCaching.cacheDuration | quote }},
+            cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+          },
         },
       },
+      chunkMappingStorage: {
+        existenceCaching: {
+          backend: common.blobstore.contentAddressableStorage.chunkMappingStorage,
+          existenceCache: {
+            cacheSize: {{ int64 .Values.frontend.contentAddressableStorage.existenceCaching.cacheSize }},
+            cacheDuration: {{ .Values.frontend.contentAddressableStorage.existenceCaching.cacheDuration | quote }},
+            cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+          },
+        },
+      },
+      cdcParameterCache: common.blobstore.contentAddressableStorage.cdcParameterCache,
     },
     {{- else }}
     {{- /* No FindMissingBlobs caching: every lookup goes straight to the shards.
          Correct (never stale) but higher storage read load. */}}
-    backend: common.blobstore.contentAddressableStorage,
+    contentAddressableStorage: common.blobstore.contentAddressableStorage,
     {{- end }}
+    {{- $a := default (dict "mode" "allow") .Values.frontend.contentAddressableStorage.getAuthorizer }}
+    {{- if eq (default "allow" $a.mode) "allow" }}
     getAuthorizer: { allow: {} },
+    {{- else if eq $a.mode "deny" }}
+    getAuthorizer: { deny: {} },
+    {{- else if eq $a.mode "custom" }}
+    getAuthorizer: {
+{{ required "frontend.contentAddressableStorage.getAuthorizer.custom is required when mode=custom" $a.custom | nindent 6 }}
+    },
+    {{- else }}
+    {{- fail "frontend.contentAddressableStorage.getAuthorizer.mode must be one of allow, deny, custom" }}
+    {{- end }}
     putAuthorizer: {
       {{- if eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "allow" }}
       allow: {},
@@ -132,11 +213,34 @@ local common = import 'common.libsonnet';
       {{- fail "frontend.contentAddressableStorage.putAuthorizer.mode must be one of allow, deny, requireCanWriteToCache, custom" }}
       {{- end }}
     },
+    {{- $a := default (dict "mode" "allow") .Values.frontend.contentAddressableStorage.findMissingAuthorizer }}
+    {{- if eq (default "allow" $a.mode) "allow" }}
     findMissingAuthorizer: { allow: {} },
+    {{- else if eq $a.mode "deny" }}
+    findMissingAuthorizer: { deny: {} },
+    {{- else if eq $a.mode "custom" }}
+    findMissingAuthorizer: {
+{{ required "frontend.contentAddressableStorage.findMissingAuthorizer.custom is required when mode=custom" $a.custom | nindent 6 }}
+    },
+    {{- else }}
+    {{- fail "frontend.contentAddressableStorage.findMissingAuthorizer.mode must be one of allow, deny, custom" }}
+    {{- end }}
+    maximumChunkCount: {{ int64 .Values.config.contentAddressableStorage.maximumChunkCount }},
   },
   actionCache: {
     backend: common.blobstore.actionCache,
+    {{- $a := default (dict "mode" "allow") .Values.frontend.actionCache.getAuthorizer }}
+    {{- if eq (default "allow" $a.mode) "allow" }}
     getAuthorizer: { allow: {} },
+    {{- else if eq $a.mode "deny" }}
+    getAuthorizer: { deny: {} },
+    {{- else if eq $a.mode "custom" }}
+    getAuthorizer: {
+{{ required "frontend.actionCache.getAuthorizer.custom is required when mode=custom" $a.custom | nindent 6 }}
+    },
+    {{- else }}
+    {{- fail "frontend.actionCache.getAuthorizer.mode must be one of allow, deny, custom" }}
+    {{- end }}
     putAuthorizer: {
       {{- if eq .Values.frontend.actionCache.putAuthorizer.mode "allow" }}
       allow: {},

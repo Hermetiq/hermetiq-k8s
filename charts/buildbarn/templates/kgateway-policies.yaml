@@ -1,0 +1,110 @@
+{{- /*
+kgateway (gateway.kgateway.dev) policies for the chart's routes, rendered with
+routing.provider=gateway and gateway.policies=kgateway. Each gRPC route's
+backendTrafficPolicy values render a TrafficPolicy with its request timeout
+and, when its circuit breaker is enabled, a BackendConfigPolicy on the route's
+Service. Browser CORS from gateway.cors renders a TrafficPolicy on the browser
+route. kgateway has no counterpart for maxStreamDuration or
+connectionIdleTimeout; Envoy's defaults apply there.
+*/ -}}
+{{- if include "buildbarn.fullDeployment" . }}
+{{- if and .Values.gateway.enabled (eq (include "buildbarn.routingProvider" .) "gateway") (eq (include "buildbarn.gatewayPolicies" .) "kgateway") }}
+{{- $routes := list -}}
+{{- if .Values.gateway.grpcRoutes.frontend.enabled -}}
+{{- $routes = append $routes (dict "route" .Values.gateway.grpcRoutes.frontend "service" "frontend-grpc") -}}
+{{- end -}}
+{{- if and .Values.portal.enabled .Values.gateway.grpcRoutes.bes.enabled -}}
+{{- $routes = append $routes (dict "route" .Values.gateway.grpcRoutes.bes "service" "bb-portal") -}}
+{{- end -}}
+{{- if and .Values.remoteAsset.enabled .Values.gateway.grpcRoutes.remoteAsset.enabled -}}
+{{- $routes = append $routes (dict "route" .Values.gateway.grpcRoutes.remoteAsset "service" "remote-asset-grpc") -}}
+{{- end -}}
+{{- range $entry := $routes }}
+{{- $policy := $entry.route.backendTrafficPolicy -}}
+{{- if $policy.enabled }}
+{{- with $policy.requestTimeout }}
+---
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: TrafficPolicy
+metadata:
+  name: {{ $policy.name }}
+  namespace: {{ include "buildbarn.namespace" $ }}
+  labels:
+    {{- include "buildbarn.labels" $ | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: GRPCRoute
+      name: {{ $entry.route.name }}
+  timeouts:
+    request: {{ . | quote }}
+{{- end }}
+{{- $cb := $policy.circuitBreaker -}}
+{{- if and $cb $cb.enabled (or $cb.maxConnections $cb.maxPendingRequests $cb.maxParallelRequests $cb.maxParallelRetries $cb.maxRequestsPerConnection) }}
+---
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: BackendConfigPolicy
+metadata:
+  name: {{ $policy.name }}
+  namespace: {{ include "buildbarn.namespace" $ }}
+  labels:
+    {{- include "buildbarn.labels" $ | nindent 4 }}
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: {{ $entry.service }}
+  {{- if or $cb.maxConnections $cb.maxPendingRequests $cb.maxParallelRequests $cb.maxParallelRetries }}
+  circuitBreakers:
+    {{- with $cb.maxConnections }}
+    maxConnections: {{ int64 . }}
+    {{- end }}
+    {{- with $cb.maxPendingRequests }}
+    maxPendingRequests: {{ int64 . }}
+    {{- end }}
+    {{- with $cb.maxParallelRequests }}
+    maxRequests: {{ int64 . }}
+    {{- end }}
+    {{- with $cb.maxParallelRetries }}
+    maxRetries: {{ int64 . }}
+    {{- end }}
+  {{- end }}
+  {{- with $cb.maxRequestsPerConnection }}
+  commonHttpProtocolOptions:
+    maxRequestsPerConnection: {{ int64 . }}
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if and .Values.gateway.cors.enabled .Values.gateway.httpRoutes.browser.enabled }}
+{{- $maxAge := include "buildbarn.durationSeconds" (dict "name" "gateway.cors.maxAge" "value" .Values.gateway.cors.maxAge) | atoi -}}
+{{- if lt $maxAge 1 -}}
+{{- fail (printf "gateway.cors.maxAge (%v) must be at least 1s with gateway.policies=kgateway" .Values.gateway.cors.maxAge) -}}
+{{- end }}
+---
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: TrafficPolicy
+metadata:
+  name: {{ .Values.gateway.cors.browserPolicyName }}
+  namespace: {{ include "buildbarn.namespace" . }}
+  labels:
+    {{- include "buildbarn.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ .Values.gateway.httpRoutes.browser.name }}
+  cors:
+    allowOrigins:
+      {{- include "buildbarn.browserCorsAllowOrigins" . | nindent 6 }}
+    allowMethods:
+      {{- toYaml .Values.gateway.cors.allowMethods | nindent 6 }}
+    allowHeaders:
+      {{- toYaml .Values.gateway.cors.allowHeaders | nindent 6 }}
+    exposeHeaders:
+      {{- toYaml .Values.gateway.cors.exposeHeaders | nindent 6 }}
+    allowCredentials: {{ .Values.gateway.cors.allowCredentials }}
+    maxAge: {{ $maxAge }}
+{{- end }}
+{{- end }}
+{{- end }}

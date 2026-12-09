@@ -53,10 +53,16 @@ spec:
   rules:
     {{- if $httpRouteOnly }}
     - matches:
-        - headers:
+        - method: OPTIONS
+          headers:
             - name: Access-Control-Request-Method
               type: Exact
               value: POST
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - x-forwarded-client-cert
       backendRefs:
         - name: {{ include "hermetiq-core.apiName" . }}
           port: 50092
@@ -189,6 +195,7 @@ spec:
         - name: {{ include "hermetiq-core.grafanaUpstreamService" . }}
           port: {{ include "hermetiq-core.grafanaUpstreamServicePort" . }}
 {{- end }}
+{{- if not .Values.api.mcpAuthDisabled }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -210,11 +217,14 @@ spec:
       backendRefs:
         - name: {{ include "hermetiq-core.apiName" . }}
           port: 5150
+{{- end }}
 {{- $hcEnabled := .Values.gateway.healthChecks.enabled -}}
+{{- $envoyGatewayPolicies := and (not $httpRouteOnly) (eq (include "hermetiq-core.gatewayPolicies" .) "envoyGateway") -}}
 {{- $bepTimeout := include "hermetiq-core.routeTimeout" (dict "root" . "route" "bepGrpc") | trim -}}
 {{- $apiTimeout := include "hermetiq-core.routeTimeout" (dict "root" . "route" "apiGrpc") | trim -}}
 {{- $bbcalTimeout := include "hermetiq-core.routeTimeout" (dict "root" . "route" "bbcalGrpc") | trim -}}
 {{- $apiWebTimeout := include "hermetiq-core.routeTimeout" (dict "root" . "route" "apiWeb") | trim -}}
+{{- $dashboardTimeout := include "hermetiq-core.routeTimeout" (dict "root" . "route" "dashboard") | trim -}}
 {{- $mcpTimeout := include "hermetiq-core.routeTimeout" (dict "root" . "route" "mcp") | trim -}}
 {{/* One BackendTrafficPolicy per gRPC route carrying both the health check and
      the stream timeouts. They cannot be split into two resources: Envoy Gateway
@@ -222,7 +232,7 @@ spec:
      same level — it applies the oldest by creation timestamp and marks the rest
      Overridden. The `-health-check` suffix predates the timeouts and is kept so
      upgrades update these policies in place instead of recreating them. */}}
-{{- if and (not $httpRouteOnly) (or $hcEnabled $bepTimeout) }}
+{{- if and $envoyGatewayPolicies (or $hcEnabled $bepTimeout) }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -246,7 +256,7 @@ spec:
   {{- . | nindent 2 }}
   {{- end }}
 {{- end }}
-{{- if and (not $httpRouteOnly) (or $hcEnabled $apiTimeout) }}
+{{- if and $envoyGatewayPolicies (or $hcEnabled $apiTimeout) }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -270,7 +280,7 @@ spec:
   {{- . | nindent 2 }}
   {{- end }}
 {{- end }}
-{{- if and (not $httpRouteOnly) .Values.gateway.routes.bbcalGrpcEnabled (or $hcEnabled $bbcalTimeout) }}
+{{- if and $envoyGatewayPolicies .Values.gateway.routes.bbcalGrpcEnabled (or $hcEnabled $bbcalTimeout) }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -294,7 +304,7 @@ spec:
   {{- . | nindent 2 }}
   {{- end }}
 {{- end }}
-{{- if and (not $httpRouteOnly) (or $hcEnabled $apiWebTimeout) }}
+{{- if and $envoyGatewayPolicies (or $hcEnabled $apiWebTimeout) }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -320,7 +330,23 @@ spec:
         method: GET
   {{- end }}
 {{- end }}
-{{- if and (not $httpRouteOnly) (or $hcEnabled $mcpTimeout) }}
+{{- if and $envoyGatewayPolicies $dashboardTimeout }}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ printf "%s-timeouts" .Values.gateway.routes.dashboardName | trunc 63 | trimSuffix "-" }}
+  namespace: {{ include "hermetiq-core.namespace" . }}
+  labels:
+    {{- include "hermetiq-core.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ .Values.gateway.routes.dashboardName }}
+  {{- $dashboardTimeout | nindent 2 }}
+{{- end }}
+{{- if and $envoyGatewayPolicies (not .Values.api.mcpAuthDisabled) (or $hcEnabled $mcpTimeout) }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -346,20 +372,26 @@ spec:
         method: GET
   {{- end }}
 {{- end }}
-{{- if and (not $httpRouteOnly) .Values.gateway.cors.enabled }}
+{{- if and $envoyGatewayPolicies .Values.gateway.cors.enabled }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
   name: gateway-cors-policy
-  namespace: {{ include "hermetiq-core.gatewayNamespace" . }}
+  namespace: {{ include "hermetiq-core.namespace" . }}
   labels:
     {{- include "hermetiq-core.labels" . | nindent 4 }}
 spec:
   targetRefs:
     - group: gateway.networking.k8s.io
-      kind: Gateway
-      name: {{ required "gateway.name is required" .Values.gateway.name }}
+      kind: GRPCRoute
+      name: {{ .Values.gateway.routes.bepGrpcName }}
+    - group: gateway.networking.k8s.io
+      kind: GRPCRoute
+      name: {{ .Values.gateway.routes.apiGrpcName }}
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ .Values.gateway.routes.apiWebName }}
   cors:
     allowOrigins:
       {{- if .Values.gateway.cors.allowOrigins }}
@@ -375,6 +407,7 @@ spec:
       {{- toYaml .Values.gateway.cors.exposeHeaders | nindent 6 }}
     allowCredentials: {{ .Values.gateway.cors.allowCredentials }}
     maxAge: {{ .Values.gateway.cors.maxAge | quote }}
+{{- if not .Values.api.mcpAuthDisabled }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
@@ -399,7 +432,8 @@ spec:
     exposeHeaders:
       {{- toYaml .Values.gateway.cors.exposeHeaders | nindent 6 }}
       - mcp-protocol-version
-    allowCredentials: {{ .Values.gateway.cors.allowCredentials }}
+    allowCredentials: false
     maxAge: {{ .Values.gateway.cors.maxAge | quote }}
+{{- end }}
 {{- end }}
 {{- end }}

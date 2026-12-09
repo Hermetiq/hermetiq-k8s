@@ -90,6 +90,9 @@ spec:
 {{- with $root.Values.subscriber.env }}
 {{- include "hermetiq-core.extraEnv" (dict "root" $root "env" .) | trim | nindent 12 }}
 {{- end }}
+{{- with include "hermetiq-core.s3StorageEnv" (dict "root" $root "env" $root.Values.subscriber.env) | trim }}
+{{- . | nindent 12 }}
+{{- end }}
             - name: K8S_POD_UID
               valueFrom:
                 fieldRef:
@@ -111,6 +114,8 @@ spec:
               value: "on-prem"
             - name: STREAM_PARTITION
               value: {{ $partition | quote }}
+            - name: BBCAL_DROP_UNKNOWN_INVOCATIONS
+              value: {{ $root.Values.subscriber.dropUnknownInvocations | quote }}
             - name: DB_HOSTNAME
               value: {{ required "postgres.host is required" $root.Values.postgres.host | quote }}
             - name: DB_PORT

@@ -1,0 +1,24 @@
+# BUILD file for a zonky embedded-postgres-binaries distribution.
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(glob(["bin/*"]))
+
+# Everything the server loads at run time: the binaries, their bundled shared
+# libraries and extension modules, and share/ (catalog bootstrap files, time
+# zones). These become runfiles of every target that runs PostgreSQL.
+filegroup(
+    name = "dist",
+    srcs = glob(
+        [
+            "bin/**",
+            "lib/**",
+            "share/**",
+        ],
+        exclude = [
+            "lib/*.a",
+            "lib/pkgconfig/**",
+            "lib/postgresql/pgxs/**",
+        ],
+    ),
+)

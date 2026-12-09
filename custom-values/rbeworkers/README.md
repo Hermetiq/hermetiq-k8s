@@ -7,19 +7,49 @@ them in the Buildbarn release namespace after the Buildbarn release and
 `buildbarn-worker-config` are ready. The example release namespace is
 `hermetiq`.
 
-These manifests require bb-worker-operator v0.3.13 or later and its matching
-CRD (operator chart 0.3.11 or later), which support the FUSE kernel tunables
-and Envoy's `spec.autoscaling.idleReplicas`. Upgrade the CRD and controller
-together following the [CRD lifecycle guide](../../charts/bb-worker-operator/README.md#crd-lifecycle).
+These manifests require bb-worker-operator v1.0.0 or later and its matching
+CRD (operator chart 1.0.0 or later), which support Buildbarn image inheritance,
+the FUSE kernel tunables, and Envoy's `spec.autoscaling.idleReplicas`.
+Upgrade the CRD and controller together following the
+[CRD lifecycle guide](../../charts/bb-worker-operator/README.md#crd-lifecycle).
 FUSE-backed pools also need Linux 6.2 or newer and writable `/sys`; see
 [FUSE kernel tuning](#fuse-kernel-tuning) for prerequisites and the fallback.
-When upgrading from operator versions before 0.3.4, drop
-`spec.autoscaling.prometheus.projectID` from existing manifests and overlays;
-queue-depth queries now filter by the worker's namespace.
+Queue-depth queries filter by the worker's namespace, so apply the pools in
+the namespace of the Buildbarn scheduler they scale on.
 
 ```bash
 kubectl apply --namespace hermetiq --kustomize rbeworkers
 ```
+
+The manifests do not set `spec.images.worker` or `spec.images.runnerInstaller`.
+The operator then uses the `workerImage` and
+`runnerInstallerImage` that the Buildbarn chart publishes in
+`buildbarn-worker-config`, so each pool's `bb-worker` always matches the
+Buildbarn release and its worker configuration. Set them only to run a
+different build, and update them in the same change as every Buildbarn
+upgrade.
+
+A pool without pins reports `SpecInvalid` while `buildbarn-worker-config` does
+not carry the two image keys, so install or upgrade Buildbarn before applying
+the pools.
+
+Custom pools using `spec.config.files` reference a ConfigMap through
+`configMapName`, `workerConfigPath`, `runnerConfigPath`, and optional `items`.
+On every install and upgrade the Buildbarn chart reads the referenced
+ConfigMap's selected source keys, regardless of its name or labels, and
+refuses configuration fields and image defaults that the Buildbarn release it
+deploys rejects. A ConfigMap that no `RbeWorker` references is read too, with
+all of its keys, when its name ends in `-worker-config` or it carries the
+`hermetiq.com/worker-pool` label and the operator does not own it. Rename a
+backup copy of a worker configuration, or keep it in another namespace.
+Generated pools using a custom `commonConfigMapName`/`commonItems` are checked
+the same way. Only the Buildbarn chart's own ConfigMaps are exempt, because
+the upgrade replaces their contents. Removing an image pin from an `RbeWorker`
+does not update the image defaults of a separate custom ConfigMap. The image
+check reads the upstream date stamp in the tag. It cannot classify a
+digest-only or re-tagged image, so such a pin passes whatever it runs: check
+those yourself. See
+[Image and configuration checks](../../charts/buildbarn/README.md#image-and-configuration-checks).
 
 ## Pools
 
@@ -95,11 +125,15 @@ for that platform before any workers have registered, giving KEDA queued work
 to react to. These logical queues remain available with no workers and are
 recreated when the scheduler starts.
 
-Without a declaration, a platform is unknown after a cold scheduler start;
-an existing queue is also removed after `scheduler.platformQueueWithNoWorkersTimeout`
-(900 seconds by default) without workers. Matching actions are rejected before
-they contribute to the queue-depth metric. KEDA sees zero work, so its scaler
-failure fallback does not wake the pool.
+Without a declaration, the scheduler has no queue for the platform from the
+time it starts until a worker registers, and it removes an existing queue after
+`scheduler.platformQueueWithNoWorkersTimeout` (900 seconds by default) without
+workers. In both cases it rejects matching actions with `No workers exist`
+before they reach the queue-depth metric. After a scheduler start the
+generated query returns no data, so with KEDA 2.19 or later a pool at zero
+with an `autoscaling.fallback` starts its fallback workers once, and actions
+are accepted after the first one registers. After the queue is removed the query
+reads zero, and nothing wakes the pool.
 
 Add declarations to your **Buildbarn Helm values**, alongside the installed
 worker pools. This example covers size-class workers, Codex, Envoy,
@@ -264,13 +298,18 @@ kubectl -n hermetiq get pods -l app=worker -o wide
 kubectl -n hermetiq describe pod <pending-worker-pod>
 ```
 
+Don't add an init container that waits for every storage shard before
+`bb_worker` starts. `bb_worker` connects to storage only when an action needs a
+blob, and only the actions that touch a missing shard fail. A wait for every
+shard makes each new worker depend on all of them, so one missing shard also
+stops scale-up.
+
 FUSE-backed pools get `spec.storage.fuse.cleanupOnTermination: true` by default.
 The worker operator renders a Kubernetes-native sidecar that terminates after
 the worker and runner and lazily unmounts `/worker/build`, preventing dead FUSE
 mounts from blocking kubelet Pod cleanup. Pools without `spec.storage.fuse` get
 no cleanup sidecar; a FUSE pool can explicitly opt out with
-`cleanupOnTermination: false`. This requires bb-worker-operator v0.3.3 or newer
-and Kubernetes 1.29 or newer.
+`cleanupOnTermination: false`. The sidecar requires Kubernetes 1.29 or newer.
 
 ## Worker and runner memory
 
@@ -284,9 +323,14 @@ again: the node reports a high major page-fault rate (for example, the
 node-exporter `NodeMemoryMajorPagesFaults` alert), and the worker container
 reads several times more from disk than it writes.
 
-The examples give the worker container 9Gi, or 4Gi for Ubuntu 24.04 and the
-Testcontainers pools, alongside each runner's separate memory budget. When you
-resize a pool:
+The examples give every worker container 9Gi, alongside each runner's separate
+memory budget. With the CDC chart, bb_worker also holds the chunk cache
+(`config.contentAddressableStorage.chunkCache` in the buildbarn chart), which
+every pool shares and which is sized by entry count: a full cache of 2,048
+entries measured about 0.9 GiB of heap on a Chromium worker, and the worst case
+is the entry count times twice `minChunkSizeBytes` (under 512 KiB per entry).
+Size it for the smallest worker container; see
+[Worker Chunk Cache](../../docs/buildbarn-storage-model.md#worker-chunk-cache). When you resize a pool:
 
 - Lower the runner only after comparing its peak working set
   (`container_memory_working_set_bytes{container="runner"}`) with its limit.
@@ -296,6 +340,82 @@ resize a pool:
 - If the worker container keeps reading more from disk than it writes
   (`container_fs_reads_bytes_total` and `container_fs_writes_bytes_total` with
   `container="worker"`), its cache does not fit in its limit.
+
+## CPU per action
+
+Each worker runs up to `spec.config.generated.concurrency` actions at once,
+one per slot, and Buildbarn does no CPU or memory accounting per action. Every
+action on a worker shares the runner container's CPU and memory limits. The
+slot count therefore has to come from what the actions use.
+
+Workers export per-pool histograms of each action's running time, CPU time
+and peak memory, labelled with the `RbeWorker` name in `kubernetes_service`:
+
+- `buildbarn_builder_build_executor_duration_seconds`, with
+  `stage="Running"` for the action itself
+- `buildbarn_builder_build_executor_posix_user_time` and
+  `buildbarn_builder_build_executor_posix_system_time`
+- `buildbarn_builder_build_executor_posix_maximum_resident_set_size`, in
+  bytes
+
+The average number of cores an action uses is its CPU time divided by its
+running time:
+
+```text
+sum by (kubernetes_service) (
+    increase(buildbarn_builder_build_executor_posix_user_time_sum{namespace="hermetiq"}[1d])
+  + increase(buildbarn_builder_build_executor_posix_system_time_sum{namespace="hermetiq"}[1d]))
+/
+sum by (kubernetes_service) (
+  increase(buildbarn_builder_build_executor_duration_seconds_sum{namespace="hermetiq", stage="Running"}[1d]))
+```
+
+Slots are then about the runner's CPU limit divided by cores per action. For
+example, if actions on a 32-CPU runner use 4 cores each, the runner carries
+about 8 of them at full speed, not 16. Size memory the same way from the peak
+resident set size, and leave the runner's limit room for several actions at
+their peak together.
+
+- **Tell each JVM its share.** A JVM sizes itself from the container it runs
+  in. Every test JVM on a worker sees the runner's whole CPU limit and sizes
+  its garbage collector, compiler and common thread pools for it, and by
+  default takes a quarter of the runner's memory limit as its maximum heap. On
+  cgroup v2 nodes, Kubernetes 1.28 and later kill every process in a container
+  that runs out of memory, so one JVM's spike fails every action on the
+  worker. Set `-XX:ActiveProcessorCount` and `-Xmx`, or
+  `-XX:MaxRAMPercentage`, to one slot's share, for example through
+  `jvm_flags` on the test rules. These flags are part of the action, so
+  changing them costs one cache miss per test.
+- **Give heavy tests their own pool.** If one group of tests needs much more
+  than the rest, run it on a pool with fewer slots and route those targets to
+  it with an extra platform property in `exec_properties`.
+- **Check the worker container too.** `bb_worker` serves the FUSE file system
+  to every action on the Pod and downloads inputs and uploads outputs, so a
+  throttled worker container slows every action. Check its share of throttled
+  periods at busy times; if it is well above zero, raise the worker's CPU
+  limit and take the CPU from the runner:
+
+  ```text
+  sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{namespace="hermetiq", container="worker"}[5m]))
+  /
+  sum by (pod) (rate(container_cpu_cfs_periods_total{namespace="hermetiq", container="worker"}[5m]))
+  ```
+
+The size-class analyzer does not adjust for load; see
+[What the analyzer learns](../../docs/iscc-size-classes.md#what-the-analyzer-learns).
+
+## Draining on scale-down
+
+Every pool sets `spec.pod.terminationGracePeriodSeconds: 1860`. When KEDA
+scales a pool down, a rollout replaces its Pods, or a node drains, each
+removed worker stops taking work and finishes the actions it is running;
+Kubernetes kills it only when the grace period runs out. 1860 seconds covers
+the scheduler's 1800-second default execution timeout. Raise it if your
+actions run longer, for example tests with an `eternal` timeout, and check
+that Karpenter NodePools for workers allow as much. Idle workers exit within
+seconds, so the long grace period only keeps Pods that are still running
+something. Changing it rolls the pool. See
+[Draining actions on termination](../../charts/bb-worker-operator/README.md#draining-actions-on-termination).
 
 ## FUSE kernel tuning
 

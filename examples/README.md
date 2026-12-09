@@ -8,7 +8,9 @@ container-dependent workflows.
 ## Table of Contents
 
 - [Chromium (Siso)](#chromium-siso)
+- [macOS Workers](#macos-workers)
 - [Testcontainers](#testcontainers)
+- [rules_itest](#rules_itest)
 - [Sysbox Runner Image](#sysbox-runner-image)
 - [Drake Runner Image](#drake-runner-image)
 - [abseil-cpp](#abseil-cpp)
@@ -26,6 +28,15 @@ Buildbarn values they need, the client configuration, and the build times to
 expect.
 
 - [chromium-siso/README.md](chromium-siso/README.md)
+
+## macOS Workers
+
+`macos-workers/` runs Buildbarn workers on Apple Silicon Macs outside the
+cluster so actions needing macOS or Xcode execute remotely. It includes the
+Gateway route and policy for the scheduler's worker API, SSH install scripts,
+and a Bazel smoke and isolation test workspace.
+
+- [macos-workers/README.md](macos-workers/README.md)
 
 ## Testcontainers
 
@@ -45,6 +56,24 @@ Start here when validating that Docker-capable Buildbarn workers are wired
 end-to-end:
 
 - [testcontainers/README.md](testcontainers/README.md)
+
+## rules_itest
+
+`rules_itest/` runs integration tests with
+[rules_itest](https://github.com/hermeticbuild/rules_itest) through Buildbarn
+remote execution on FUSE-backed `RbeWorker` pools, with no Docker daemon. Each
+test starts its own Redis, PostgreSQL and first-party Go service as child
+processes of one remote test action, and its result is cacheable.
+
+It includes:
+
+- Redis built from source with a hermetic LLVM toolchain.
+- A throwaway PostgreSQL cluster with a schema task, and a Go HTTP service
+  that depends on both stores.
+- What the FUSE virtual build directory changes for services that keep state
+  in `TEST_TMPDIR`, and how the tests behave under concurrency and timeouts.
+
+- [rules_itest/README.md](rules_itest/README.md)
 
 ## Sysbox Runner Image
 
@@ -88,7 +117,8 @@ toolchain before they are remote-execution friendly.
 
 `codex.md` documents a tested Hermetiq configuration for
 `github.com/openai/codex`, including BEP upload, remote cache, remote execution,
-and the expected `bazel test //...` validation command.
+and the expected `bazel test //...` validation command. It also covers building
+the Codex CLI on the macOS workers example.
 
 - [codex.md](codex.md)
 

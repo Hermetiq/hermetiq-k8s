@@ -6,17 +6,30 @@ home: https://www.hermetiq.com
 icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
-version: 0.9.8
-appVersion: "0.9.8"
+version: 1.0.4
+appVersion: "1.0.4"
 annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/links: |
     - name: Hermetiq Software License Agreement
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
-  # Keep track 0.9.9 changes here (we'll bump the chart version in the release PR when we're ready to release 0.9.9)
   artifacthub.io/changes: |
-    - kind: fixed
-      description: "Bound worker-pool CPU and memory queries during pod churn"
+    - kind: changed
+      description: "Update Hermetiq application images to v1.0.4"
+    - kind: added
+      description: "Add optional BigQuery analytics with freshness monitoring"
+    - kind: added
+      description: "Add Microsoft Entra ID authentication for Bazel and MCP clients"
+    - kind: added
+      description: "Add kgateway support for Gateway API deployments"
+    - kind: added
+      description: "Add CI pipeline and job filters to Trends"
+    - kind: changed
+      description: "Improve performance across build, target, and cache analytics"
+    - kind: changed
+      description: "Improve test log readability and target drill-down"
+    - kind: changed
+      description: "Expand Barn Owl guidance for remote execution efficiency"
 keywords:
   - hermetiq
   - MCP

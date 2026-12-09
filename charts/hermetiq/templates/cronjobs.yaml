@@ -1,9 +1,25 @@
+{{- /* With CDC on, retention waits until every Datastream slot reading a
+     table is active and caught up, so a stalled stream can't lose rows the
+     warehouse hasn't copied yet. The guard holds back only the drops: dbadmin
+     creates future partitions first, whatever the slots say. dbadmin turns the
+     guard on by itself only when QUERY_OLAP_MODE=on, which these Jobs don't
+     get (validate.yaml refuses it in their env) and which an API rollback to
+     Postgres would clear, so it follows olap.cdc instead. The guard waits on
+     both publications' slots, so validate.yaml refuses
+     olap.cdc.cacheStream=false while partitionMaintenance is on.
+     public.progresses isn't replicated, so its CronJob never gets the guard:
+     BigQuery analytics leaves it exactly as it is. */}}
+{{- $cdc := (.Values.olap | default dict).cdc | default dict }}
+{{- $cdcGuard := list }}
+{{- if $cdc.publicationPrefix }}
+{{- $cdcGuard = list "--require-cdc-caught-up" (printf "--cdc-publication-prefix=%s" $cdc.publicationPrefix) }}
+{{- end }}
 {{- if .Values.partitionMaintenance.enabled }}
 {{/* No --retention-days here: run-maintenance reads retention from
      public.part_config, and dbadmin logs a WARNING and ignores the flag.
      bootstrap.retentionDays only seeds retention on first bootstrap; change it
      later with an UPDATE on public.part_config. */ -}}
-{{ include "hermetiq-core.dbadminCronJob" (dict "root" . "name" (include "hermetiq-core.partitionMaintenanceName" .) "schedule" .Values.partitionMaintenance.schedule "workload" .Values.partitionMaintenance "args" (list "run-maintenance")) }}
+{{ include "hermetiq-core.dbadminCronJob" (dict "root" . "name" (include "hermetiq-core.partitionMaintenanceName" .) "schedule" .Values.partitionMaintenance.schedule "workload" .Values.partitionMaintenance "args" (concat (list "run-maintenance") $cdcGuard)) }}
 ---
 {{- end }}
 {{- if .Values.progressesPartitionMaintenance.enabled }}
@@ -12,8 +28,10 @@
 {{- end }}
 {{- if .Values.targetTrendsRefresh.enabled }}
 {{- $root := . }}
-{{- range $job := list (dict "name" (include "hermetiq-core.targetTrendsShortName" $root) "schedule" $root.Values.targetTrendsRefresh.shortSchedule "windows" "3d,7d") (dict "name" (include "hermetiq-core.targetTrendsLongName" $root) "schedule" $root.Values.targetTrendsRefresh.longSchedule "windows" "15d,30d") }}
-{{ include "hermetiq-core.dbadminCronJob" (dict "root" $root "name" $job.name "schedule" $job.schedule "workload" $root.Values.targetTrendsRefresh "args" (list "refresh-target-trends" (printf "--windows=%s" $job.windows | quote) "--concurrently")) }}
+{{- range $job := list (dict "name" (include "hermetiq-core.targetTrendsShortName" $root) "schedule" $root.Values.targetTrendsRefresh.shortSchedule) (dict "name" (include "hermetiq-core.targetTrendsLongName" $root) "schedule" $root.Values.targetTrendsRefresh.longSchedule) }}
+{{- if $job.schedule }}
+{{ include "hermetiq-core.dbadminCronJob" (dict "root" $root "name" $job.name "schedule" $job.schedule "workload" $root.Values.targetTrendsRefresh "args" (list "refresh-target-trends" (printf "--statement-timeout=%s" $root.Values.targetTrendsRefresh.statementTimeout | quote))) }}
 ---
+{{- end }}
 {{- end }}
 {{- end }}

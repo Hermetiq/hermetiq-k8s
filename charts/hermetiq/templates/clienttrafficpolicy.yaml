@@ -1,5 +1,5 @@
 {{- $provider := include "hermetiq-core.routingProvider" . -}}
-{{- if eq $provider "gateway" -}}
+{{- if and (eq $provider "gateway") (eq (include "hermetiq-core.gatewayPolicies" .) "envoyGateway") -}}
 {{- with .Values.gateway.clientTrafficPolicy }}
 {{- if .enabled }}
 apiVersion: gateway.envoyproxy.io/v1alpha1

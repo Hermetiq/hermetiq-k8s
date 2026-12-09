@@ -53,3 +53,53 @@ The following command should succeed provided that the configuration above is ap
 ```
 bazel test //...
 ```
+
+## macOS Workers
+
+Codex also builds with every action running on the
+[macOS workers](macos-workers/README.md) example, from a Mac client.
+
+- latest tested revision: d67d903b613126ac331b3e2ed27e9fb0b8d12fcd
+- target: `//codex-rs/cli:codex`
+
+Use the configuration above with two changes. Remove `--config=remote`, which
+selects Codex's Linux `//:rbe` execution platform, and add:
+
+```
+--remote_default_exec_properties=OSFamily=Darwin
+--remote_default_exec_properties=Arch=arm64
+```
+
+Codex's host platform carries no execution properties, so these send every
+remote action to the macOS workers.
+
+```
+bazel build //codex-rs/cli:codex
+```
+
+The result is a debug `codex` binary (Mach-O arm64) that runs on the client.
+
+Measured with one worker (8 vCPU, 14 GB) and a 4 vCPU Mac client, on an earlier
+version of the macOS workers example:
+
+| Run | Wall time | Actions |
+| --- | --- | --- |
+| From zero (empty worker cache) | 26m 34s | 3,859 executed remotely |
+| After `bazel clean` | 42s | 3,858 remote cache hits |
+| No-op rebuild | 0.6s | none |
+| Edit in `codex-rs/cli` | 36s | 1 executed remotely |
+| Edit in `codex-rs/core` | 9m 28s | 21 executed remotely |
+
+The build from zero spends 25m 55s of its 26m 34s on the critical path, so more
+workers would not make it much faster.
+
+Worker requirements for this build:
+
+- The NFSv4 build directory, which the example uses. With the native build
+  directory, macOS can resolve a hard-linked executable's path to any of its
+  links, so `rustc`'s `@executable_path` library lookup fails with
+  `Library not loaded: @rpath/libLLVM.dylib`.
+- At least 28 GB of memory. On a 14 GB worker, the final link of the 984 MB
+  debug binary slowed to about 14 minutes once memory filled.
+- Spotlight indexing off, which `install.sh` does. Indexing the build churn
+  used about two cores.

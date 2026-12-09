@@ -19,31 +19,38 @@ standardLabels:
   appVersion: false
 
 images:
+  # The API, publisher, schema bootstrap, dashboard and auth-proxy images must
+  # come from the same release. Images older than v1.0.0 do not implement
+  # project authorization and are rejected at render time.
+  # Digests are empty here and are resolved when the chart is published, so
+  # the packaged chart pulls by digest. When overriding a tag, set its digest
+  # as well or leave the digest empty; a non-empty digest wins over the tag.
+  # See README: Application images.
   bepNats:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bep-nats
     pullPolicy: IfNotPresent
-    apiTag: "v0.9.8"
-    apiDigest: "sha256:b10a3d3208eb81804d6daf3260ff049324b6d7b37cc26ebd0cfc2c25d91c9118"
-    pubTag: "v0.9.8"
-    pubDigest: "sha256:b10a3d3208eb81804d6daf3260ff049324b6d7b37cc26ebd0cfc2c25d91c9118"
-    subTag: "v0.9.8"
-    subDigest: "sha256:b10a3d3208eb81804d6daf3260ff049324b6d7b37cc26ebd0cfc2c25d91c9118"
-    bootstrapTag: "v0.9.8"
-    bootstrapDigest: "sha256:b10a3d3208eb81804d6daf3260ff049324b6d7b37cc26ebd0cfc2c25d91c9118"
+    apiTag: "v1.0.4"
+    apiDigest: ""
+    pubTag: "v1.0.4"
+    pubDigest: ""
+    subTag: "v1.0.4"
+    subDigest: ""
+    bootstrapTag: "v1.0.4"
+    bootstrapDigest: ""
   authProxy:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/grpc-auth-proxy
-    tag: "v0.9.8"
-    digest: "sha256:8555a0160ab6adc41a02c029f0eca5a6c3277a7c00c167bff7f73c1459e769dc"
+    tag: "v1.0.4"
+    digest: ""
     pullPolicy: IfNotPresent
   dashboard:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/hermetiq-web-ui
-    tag: "v0.9.8"
-    digest: "sha256:8154cc722cb7cec11b27913a49f6be660f1e9ff3aba68e93c31404fe20c4ca97"
+    tag: "v1.0.4"
+    digest: ""
     pullPolicy: IfNotPresent
   promptRuntime:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/prompt-runtime
-    tag: "v0.9.8"
-    digest: "sha256:edcfa745b7f551c72ad0b8d701119a168659f96e4660e2b5034e263779023a42"
+    tag: "v1.0.4"
+    digest: ""
     pullPolicy: IfNotPresent
   oauth2Proxy:
     # Mirrored from quay.io/oauth2-proxy/oauth2-proxy into Hermetiq's public
@@ -65,6 +72,57 @@ bootstrap:
   # User-facing overview dashboard URL. Empty defaults to
   # https://<hosts.grafana or grafana.domainBase>/d/hermetiq-demo.
   namespaceDashboardUrl: ""
+
+  # Optional automation, disabled by default and not needed for initial install.
+  # Leave configMap.name empty to configure Project Settings manually in the UI.
+  # To automate that configuration, keep project and managed-namespace settings
+  # in a JSON file, in a ConfigMap you create. The bootstrap Job applies
+  # the file on every install and upgrade, and Project Settings becomes read-only
+  # for the projects and namespaces it declares. Needs bootstrap.hook.enabled=true.
+  # See "Declared project settings" in the chart README for the file format and
+  # the adoption steps.
+  projectSettings:
+    configMap:
+      # ConfigMap holding the settings file. Create it, and any referenced Secret,
+      # before upgrading. Empty leaves the feature off.
+      name: ""
+      key: project-settings.json
+      # sha256 of the file (sha256sum project-settings.json). Required with
+      # name: the Job refuses any other content, so update both together.
+      sha256: ""
+    # Optional Secret holding the credentials the file references as
+    # {"secretKey": "<key>"}. Mounted only into the bootstrap Job.
+    existingSecret: ""
+    # Log the changes the file would make and apply nothing (no settings, no locks).
+    dryRun: false
+
+  # Optional static installation-admin roster, reconciled through the existing
+  # SCIM API after install/upgrade/rollback. Configure api.scim and an explicit
+  # authorization.administratorGroups binding for groupId before enabling.
+  # This group must have a single writer. An empty subjects list removes every
+  # member of this group; disabling the Job alone does not revoke memberships.
+  administratorRoster:
+    enabled: false
+    groupId: hermetiq-helm-admin
+    # Stable JWT subjects (Google sub), not emails. Quote numeric subjects.
+    subjects: []
+    # Total API rollout + reconciliation deadline; Helm's timeout must allow it.
+    timeoutSeconds: 240
+    image:
+      repository: python
+      tag: 3.13-slim-bookworm
+      digest: "sha256:a5a7017efc5969e00ae2b91c8eb0631049a569652aa4ffc4501769049ae45c72"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 128Mi
+    nodeSelector: null
+    tolerations: null
+
   retentionDays: 30
   premake: 30
   partitionInterval: 6 hour
@@ -113,8 +171,9 @@ app:
   # and CrashLoopBackOffs.
   grpcAuthUserProvider: jwks
   environment: prod
-  # Emails that should receive the Hermetiq admin role. Rendered as the
-  # comma-delimited ADMIN_EMAIL_ALLOWLIST env var for the API and publisher workloads.
+  # Retained application metadata; configure trusted administrator groups under
+  # authorization instead. Email allowlists do not grant admin authority.
+  # Rendered as ADMIN_EMAIL_ALLOWLIST for the API and publisher workloads.
   adminEmails: []
   # How invocation rows are driven. "build_tool" (the chart default) creates
   # invocations from BEP build-tool events and provisions NO BEP_LIFECYCLE
@@ -208,6 +267,76 @@ postgres:
   readReplica:
     host: ""
     port: ""
+
+# Optional BigQuery analytics store. Off by default: analytics use PostgreSQL.
+# Provision the store with the OpenTofu module in
+# iac/gcp-analytics, then copy its outputs here. See iac/gcp-analytics/README.md.
+olap:
+  bigquery:
+    # Serve supported analytics queries from BigQuery; see README for coverage.
+    # Turn it on after the module's views and refresh jobs exist, with images
+    # 1.0.4 or later, which understand the module's contract 1.1.0. Needs
+    # olap.cdc.publicationPrefix while partitionMaintenance is enabled. The
+    # API's identity (gcpWorkloadIdentity.serviceAccount) needs READER on the
+    # analytics dataset and roles/bigquery.jobUser. If gcpWorkloadIdentity is
+    # already set for object storage, keep it and pass it to the module as
+    # existing_service_accounts.reader; see the module README.
+    enabled: false
+    # The module's bep_nats_env output: QUERY_OLAP_BQ_PROJECT, _DATASET, _LOCATION.
+    project: ""
+    dataset: ""
+    location: ""
+    # Only when the module output sets them: QUERY_OLAP_BQ_LANDING_DATASET
+    # (defaults to dataset with _analytics replaced by _landing) and
+    # QUERY_OLAP_BQ_LANDING_TABLE_PREFIX (defaults to public_).
+    landingDataset: ""
+    landingTablePrefix: ""
+    # A VictoriaMetrics VMRule that alerts when the Targets or Test Analytics
+    # refresh marker isn't fresh, is missing, or stops being reported, so the
+    # API refuses those reads. Rendered only with olap.bigquery.enabled.
+    # Needs the VictoriaMetrics operator CRDs, the API's OTLP
+    # metrics reaching that VictoriaMetrics (otel.endpoint), and application
+    # images that report hermetiq_olap_publication_status (v1.0.4 or later).
+    alerts:
+      enabled: false
+      # Labels added to by (family) when several installs share one metrics
+      # store; they must be on the exported series, or one install's fresh
+      # marker hides another's stale one. With OTLP resource attributes that
+      # is e.g. [k8s.cluster.uid, k8s.namespace.name]. Not family or status.
+      groupBy: []
+      # Defaults to the chart namespace.
+      namespaceOverride: ""
+      labels: {}
+  cdc:
+    # The module's publication_prefix. When set, the schema Job's
+    # `dbadmin migrate` creates and checks the <prefix>_core and <prefix>_cache
+    # publications and the role's SELECT grants on the replicated tables, and
+    # partition maintenance waits for the streams before it drops old
+    # partitions. It doesn't create the replication slots; replicationSlots
+    # below does. Empty leaves CDC untouched.
+    publicationPrefix: ""
+    # PostgreSQL role that Datastream connects as (the module's source_user).
+    # Create it yourself, with LOGIN and REPLICATION, before setting
+    # publicationPrefix. Use a role that does nothing else: migrate fails if
+    # it can read tables that aren't replicated.
+    role: datastream_user
+    # The module's cache_stream_enabled. Keep it true: partition maintenance
+    # waits on both slots before it drops old partitions, so false (no cache
+    # slot) fails rendering while partitionMaintenance is enabled.
+    cacheStream: true
+    # Create the <prefix>_core and <prefix>_cache logical replication slots in
+    # the schema Job, right after migrate, connecting as role (creating a slot
+    # needs REPLICATION). Existing slots are checked, never dropped, and a
+    # missing one is created on every upgrade. A slot retains WAL until its
+    # stream reads it, so enable this just before the streams start, and turn
+    # it off whenever you drop a slot. Needs application images 1.0.4 or
+    # later (`dbadmin ensure-cdc-slots`).
+    replicationSlots:
+      enabled: false
+      password:
+        # Secret holding role's password.
+        existingSecret: ""
+        existingSecretKey: password
 
 redis:
   host: ""
@@ -327,13 +456,14 @@ oidc:
 
 # gRPC authentication, performed by the bep-nats core process itself.
 #
-# Authentication moved out of the grpc-auth-proxy sidecar and into the core,
-# which reads the GRPC_AUTH_* environment family. The legacy JWKS_* variables
-# were removed from the application outright — there are no aliases — so these
-# settings, together with api.jwt.* / publisher.jwks.*, are the only thing
-# configuring gRPC and MCP authentication now. The api pods keep the sidecar,
-# but only for gRPC-web framing and CORS; its JWT_* settings no longer decide
-# who gets in.
+# Authentication runs in the core, which reads the GRPC_AUTH_* environment
+# family. The legacy JWKS_* variables were removed from the application
+# outright — there are no aliases — so these settings, together with
+# api.jwt.* / publisher.jwks.*, configure gRPC and MCP authentication. The api
+# pods keep the grpc-auth-proxy sidecar for gRPC-web framing and CORS; in
+# single-issuer mode it still verifies JWTs against JWT_* before forwarding,
+# while in api.jwt.profiles mode it runs in forward-only mode and delegates all
+# verification to the core.
 
 hosts:
   domainBase: ""
@@ -351,7 +481,7 @@ hosts:
 # VictoriaMetrics chart. When enabled, the chart's Grafana route targets this
 # proxy instead of the upstream Grafana service. Reuses the shared
 # oauth2-proxy-config-web-ui ConfigMap and oauth2-proxy-client Secret, so it
-# shares an SSO session with the dashboard and buildbarn browser.
+# shares an SSO session with the dashboard.
 #
 # Requires Grafana to trust the proxy headers — set auth.proxy.enabled=true
 # and the related auth.proxy.* values in the VictoriaMetrics chart's grafana
@@ -366,6 +496,12 @@ hosts:
 #         headers: "Email:X-Forwarded-Email Groups:X-Forwarded-Groups"
 #         auto_sign_up: true
 #         enable_login_token: true
+#       users:
+#         allow_sign_up: false
+#         auto_assign_org_role: Viewer
+# Protect the Grafana backend with NetworkPolicy or a proxy IP whitelist;
+# ClusterIP alone does not prevent callers from forging identity headers.
+# The starter VictoriaMetrics values include the backend NetworkPolicy.
 #
 # Also register https://grafana.<domainBase>/oauth2/callback as an allowed
 # callback URL with your IdP.
@@ -422,6 +558,29 @@ gateway:
   enabled: true
   name: ""
   namespace: ""
+  # The Gateway API implementation whose policies the chart renders beside the
+  # standard routes, with routing.provider=gateway:
+  # - envoyGateway: Envoy Gateway (gateway.envoyproxy.io) BackendTrafficPolicy
+  #   timeouts and health checks, the CORS SecurityPolicy, the
+  #   ClientTrafficPolicy and the dashboard EnvoyPatchPolicy.
+  # - kgateway: kgateway 2.3 or later (gateway.kgateway.dev). One TrafficPolicy
+  #   per route carries the route timeouts below and the CORS rules.
+  # - none: standard routes only. Apply your Gateway's own policies; without
+  #   them, Envoy-based Gateways end every request after 15 seconds.
+  policies: envoyGateway
+  # Preserve gRPC-web through the dashboard's oauth2-proxy and nginx BFF.
+  # Envoy's listener-wide translator would otherwise send native gRPC over
+  # the BFF's HTTP/1.1 upstream and produce HTTP 505 before authentication.
+  # Renders a dashboard-only EnvoyPatchPolicy in routing.provider=gateway.
+  # Requires extensionApis.enableEnvoyPatchPolicy=true in Envoy Gateway's
+  # controller configuration. Disable for other Gateway implementations.
+  dashboardGrpcWeb:
+    enabled: true
+    # Per-Gateway HTTPS listeners serving the dashboard host. Both Envoy
+    # naming schemes use <gateway namespace>/<gateway name>/<listener> for
+    # their RouteConfiguration. See README for HTTP V2 or merged Gateways.
+    listenerNames:
+      - https
   routes:
     bepGrpcName: bep-cloud-grpc
     apiGrpcName: api-cloud-grpc
@@ -448,14 +607,15 @@ gateway:
     backendPolicy:
       enabled: true
       namePrefix: bp
-      # Backend service timeout in seconds for gRPC backends.
+      # Backend service timeout in seconds for the gRPC backends and the
+      # dashboard Service, which carries the dashboard's own API calls.
       timeoutSec: 300
   healthChecks:
     # Render Envoy Gateway BackendTrafficPolicy resources in gateway mode so
     # active health checks use unauthenticated readiness endpoints instead of
     # default /healthz or grpc.health.v1 checks on auth-sensitive backends.
     enabled: true
-  # Envoy Gateway stream timeouts for the chart's gRPC routes
+  # Envoy Gateway stream timeouts for the chart's gRPC and HTTP routes
   # (routing.provider=gateway only). Without these, Envoy applies its default
   # 15s route timeout — the only routing provider this chart supports that
   # leaves the gRPC routes uncapped-by-omission. Contour already sets
@@ -512,10 +672,17 @@ gateway:
       requestTimeout: "0s"
       maxStreamDuration: "0s"
       connectionIdleTimeout: "1h"
-    # The dashboard's REST/gRPC-web traffic. The same unary analytics queries
-    # that reach apiGrpc arrive over this route too, so it gets the same 300s
-    # bound rather than Envoy Gateway's 15s default.
+    # External REST/gRPC-web API traffic gets the same 300s bound as apiGrpc.
     apiWeb:
+      requestTimeout: "300s"
+      maxStreamDuration: ""
+      connectionIdleTimeout: "1h"
+    # Same-origin browser REST and gRPC-web calls pass through the dashboard
+    # BFF. Give these queries the same headroom as the external API. With the
+    # assistant enabled, request and stream limits are raised to at least
+    # assistant.streamTimeoutSeconds, even if timeouts.enabled is false.
+    # This policy adds no active health checks to the authenticated dashboard.
+    dashboard:
       requestTimeout: "300s"
       maxStreamDuration: ""
       connectionIdleTimeout: "1h"
@@ -630,6 +797,8 @@ contour:
   ingressClassName: contour
   httpProxy:
     loadBalancerPolicy: Cookie
+    # Response timeout of the gRPC routes and of the dashboard route, which
+    # carries the dashboard's own API calls.
     responseTimeout: "300s"
   ingress:
     proxyBodySize: "50m"
@@ -700,6 +869,8 @@ ingress:
   enabled: true
   className: nginx
   proxyBodySize: "50m"
+  # Read and send timeouts of the gRPC routes and of the dashboard route,
+  # which carries the dashboard's own API calls.
   grpc:
     proxyReadTimeoutSeconds: "300"
     proxySendTimeoutSeconds: "300"
@@ -803,14 +974,17 @@ progressesPartitionMaintenance:
 targetTrendsRefresh:
   enabled: true
   shortSchedule: "5 * * * *"
-  longSchedule: "20 0 * * *"
+  # All windows share one hourly refresh; enable only for an extra legacy schedule.
+  longSchedule: ""
+  statementTimeout: 5m
+  backoffLimit: 0
   # Additional environment variables for target trends refresh CronJobs.
   env: {}
   # Set to true/false to override serviceAccount.automountServiceAccountToken
   # for these CronJobs. Defaults to false (CIS 5.1.6).
   automountServiceAccountToken: false
   startingDeadlineSeconds: 600
-  activeDeadlineSeconds: 21600
+  activeDeadlineSeconds: 2700
   resources:
     requests:
       cpu: 100m
@@ -835,6 +1009,23 @@ azureWorkloadIdentity:
 gcpWorkloadIdentity:
   enabled: false
   serviceAccount: ""
+
+# S3-compatible storage for progress logs (the "S3-compatible" provider in
+# Project Settings). On EKS, IRSA (serviceAccount.annotations
+# eks.amazonaws.com/role-arn) and EKS Pod Identity need nothing here. For stores
+# that only accept access keys (OCI Object Storage Customer Secret Keys, MinIO,
+# Ceph), name a Secret holding the pair: the api, publisher and subscriber pods
+# then read AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY from it. A name already
+# set in api.env, publisher.env or subscriber.env takes precedence.
+artifactStorage:
+  s3:
+    # Secret with the access key pair. Empty sets no keys.
+    existingSecret: ""
+    accessKeyIdKey: AWS_ACCESS_KEY_ID
+    secretAccessKeyKey: AWS_SECRET_ACCESS_KEY
+    # AWS_REGION for projects whose S3 settings leave the region empty, for
+    # example eu-central-1. EKS Pod Identity does not set a region.
+    region: ""
 
 rbac:
   enabled: true
@@ -1000,6 +1191,13 @@ api:
   replicas: 4
   # Additional environment variables for the API deployment.
   env: {}
+  grpc:
+    # Maximum serialized response size in bytes (20 MiB by default).
+    # Requires an API image supporting GRPC_MAX_SEND_MESSAGE_BYTES. Older API
+    # images with a hardcoded 10 MiB limit ignore this setting.
+    # The auth proxy relays at most 64 MiB per message.
+    # api.env.GRPC_MAX_SEND_MESSAGE_BYTES takes precedence when set.
+    maxSendMessageBytes: 20971520
   # Set to true/false to override serviceAccount.automountServiceAccountToken
   # for the API pod. null preserves the ServiceAccount default.
   automountServiceAccountToken: null
@@ -1056,15 +1254,44 @@ api:
     # Leave empty when CORS is handled upstream (Envoy Gateway SecurityPolicy
     # via gateway.cors.* or Contour CorsPolicy via contour.cors.*).
     corsAllowedOrigins: ""
-  # JWT/JWKS settings for the api pod. These now feed BOTH the api core
-  # (GRPC_AUTH_*, which authenticates the gRPC API and the MCP endpoint) and
-  # the grpc-auth-proxy sidecar (JWT_*, which only frames gRPC-web and answers
-  # CORS). `enabled` does not switch authentication off — see app.grpcAuthUserProvider.
-  # Keep it true for chart-managed JWKS settings. Set it false only when api.env
-  # supplies exactly one GRPC_AUTH_JWKS_{URL,FILE,INLINE} plus
-  # GRPC_AUTH_ISSUER and GRPC_AUTH_AUDIENCE.
+  # JWT/JWKS settings for the api pod. In single-issuer mode these feed BOTH
+  # the api core (GRPC_AUTH_*, which authenticates the gRPC API and the MCP
+  # endpoint) and the grpc-auth-proxy sidecar (JWT_*, which still verifies
+  # tokens before forwarding alongside gRPC-web framing and CORS). In
+  # api.jwt.profiles mode the sidecar runs in forward-only mode and delegates
+  # all verification to the core. `enabled` does not switch authentication off
+  # — see app.grpcAuthUserProvider. Keep it true for chart-managed JWKS
+  # settings. Set it false only when api.env supplies exactly one
+  # GRPC_AUTH_JWKS_{URL,FILE,INLINE} plus GRPC_AUTH_ISSUER and
+  # GRPC_AUTH_AUDIENCE.
+  # Optional directory provisioning for the enforced project authorization policy.
+  # userName must match the verified stable subject; never map it from email.
+  scim:
+    enabled: false
+    issuer: ""
+    userIdPrefix: ""
+    existingSecret: ""
+    existingSecretKey: token
+    # Nonsecret marker: change after rotating the token Secret to restart API pods.
+    rolloutVersion: ""
+    # Only these immutable directory group IDs can be provisioned.
+    groups: []
+    # - {id: engineering, displayName: Engineering}
+
   jwt:
+    # Optional independent issuer/audience profiles replace all legacy jwt settings.
+    # Each profile chooses jwksUrl, jwksInline, or existingSecret + existingSecretKey.
+    profiles: []
     enabled: true
+    # Classify this trusted credential profile explicitly; optional provider
+    # claims are not sufficient to distinguish humans from machines.
+    principalKind: human
+    # Positive Go durations. URL refresh preserves the verifier's existing timing.
+    refreshInterval: 1h
+    refreshRateLimit: 5m
+    refreshTimeout: 10s
+    # Once a mounted key file changes, reload within this interval (maximum 10s).
+    fileReloadInterval: 10s
     jwksUrl: ""
     issuer: ""
     # gRPC API token audience. Leave empty to reuse the dashboard oauth2-proxy
@@ -1086,6 +1313,28 @@ api:
   # explicitly only to point MCP clients at a different authorization server
   # than the JWT issuer.
   mcpAuthorizationServer: ""
+  # Where clients probing the MCP host for /.well-known/oauth-authorization-server
+  # or /.well-known/openid-configuration are redirected. Leave empty to redirect
+  # to mcpAuthorizationServer plus the probed path. Microsoft Entra ID serves
+  # neither path under its issuer; see docs/entra-id.md.
+  mcpAuthorizationServerMetadataUrl: ""
+  # Scopes advertised in the MCP protected-resource metadata and named in 401
+  # challenges. Leave empty to advertise openid, email and profile. For
+  # Microsoft Entra ID, the MCP API's full scope, <MCP URL>/mcp.access.
+  mcpScopesSupported: []
+  # Microsoft Entra ID for the generated Bazel credential helper. Setting any
+  # of these turns it on, and then tenantId, clientId and bepScope are
+  # required; the dashboard's Quickstart hands out a helper that signs
+  # developers in with Entra instead of issuing client secrets. None of these
+  # values are secret. See docs/entra-id.md.
+  credentialHelper:
+    entra:
+      tenantId: ""
+      # Public client application developers sign in through.
+      clientId: ""
+      # Full delegated scopes, for example api://<bep-app-id>/bep.publish.
+      bepScope: ""
+      buildbarnScope: ""
   mcpAuthDisabled: false
   # Expose developer identity metadata through MCP. Opaque identity fields are
   # the default; opt in only when this installation should expose identities.
@@ -1099,9 +1348,40 @@ api:
     enabled: true
     maxUnavailable: 1
 
+# Project authorization policy for API and publisher. Enforcement is enabled
+# by default; publisher.env.ENFORCE_PUB_AUTHZ controls publisher enforcement only.
+authorization:
+  # Authenticated humans may retain automatic Viewer access to every project.
+  # Service accounts receive only their explicit projectRoles.
+  # Roles: viewer, builder, admin (each includes the previous one).
+  defaultAccess: viewer
+  # Optional explicit installation-admin group trust; omit to retain the
+  # legacy verified admin group. Once set, only these issuer/source pairs apply.
+  # administratorGroups:
+  #   - {issuer: "https://idp.example.com/", group: admins, source: jwt}
+  groupBindings: []
+  # - projectId: my-project
+  #   issuer: https://idp.example.com/
+  #   group: engineering
+  #   roles: [builder]
+  serviceAccounts: []
+  # - issuer: https://ci.example.com/hermetiq
+  #   subject: buildkite-ci
+  #   projectRoles:
+  #     my-project: [builder]
+  instanceBindings: []
+  # - namespace: my-buildbarn-namespace
+  #   instancePrefix: my-instance
+  #   projectId: my-project
+
 publisher:
   replicas: 4
   # Additional environment variables for the publisher deployment.
+  # ENFORCE_PUB_AUTHZ defaults to "true". Set it to "false" to skip publisher
+  # project-role and credential-scope checks; authentication and signed project
+  # restrictions still apply. API and browser authorization remain enforced.
+  # env:
+  #   ENFORCE_PUB_AUTHZ: "false"
   env: {}
   # Set to true/false to override serviceAccount.automountServiceAccountToken
   # for the publisher pod. null preserves the ServiceAccount default.
@@ -1137,7 +1417,17 @@ publisher:
   trustedCalCidrs: ""
 
   jwks:
+    profiles: []
     enabled: true
+    principalKind: human
+    # auto keeps existing URL/global OIDC/local precedence. Explicit url,
+    # inline or secret selects only the corresponding publisher key source.
+    source: auto
+    refreshInterval: 1h
+    refreshRateLimit: 5m
+    refreshTimeout: 10s
+    # Maximum 10s; Kubernetes Secret projection latency is additional.
+    fileReloadInterval: 10s
     url: ""
     issuer: ""
     # BES/CAL token audience. Defaults to https://<hosts.bepGrpc> or
@@ -1195,6 +1485,11 @@ publisher:
 
 subscriber:
   replicas: 1
+  # Acknowledge and discard BB CAL actions immediately when their invocation
+  # is confirmed missing. Late BEP arrivals can then lose action analytics.
+  # Requires a service image supporting BBCAL_DROP_UNKNOWN_INVOCATIONS;
+  # the v1.0.2 image does not implement this option. Backend errors still retry.
+  dropUnknownInvocations: false
   # Additional environment variables for subscriber deployments.
   env: {}
   # Set to true/false to override serviceAccount.automountServiceAccountToken
@@ -1235,7 +1530,7 @@ dashboard:
   remoteCacheUrl: ""
   # Additional environment variables for the dashboard deployment.
   env:
-    REACT_APP_HERMETIQ_AI_PLUGIN_VERSION: "v0.9.12-beta"
+    REACT_APP_HERMETIQ_AI_PLUGIN_VERSION: "v1.0.0"
   prepareDashboardHtml:
     # Additional environment variables for the dashboard HTML preparation init container.
     env: {}
@@ -1289,9 +1584,21 @@ dashboard:
     # Additional environment variables for the oauth2-proxy sidecar.
     env: {}
     provider: oidc
+    # PKCE for the sign-in redirect: S256, or empty to leave it off. Microsoft
+    # Entra ID and most current providers support S256.
+    codeChallengeMethod: ""
     oidcIssuerUrl: ""
     scope: openid email profile offline_access
-    oidcGroupsClaim: groups
+    # Required browser admission policy, shared by the dashboard and Grafana.
+    # Set your organization domains, e.g. ["example.com"].
+    # ["*"] is accepted only together with a nonempty allowedGroups list.
+    emailDomains: []
+    # Optional additional restriction: a user must belong to at least one
+    # listed IdP group AND pass emailDomains. These groups do not grant roles.
+    allowedGroups: []
+    # Empty uses api.jwt.groupsClaim, then "groups". With JWT profiles, set
+    # this explicitly to the browser identity provider's groups claim.
+    oidcGroupsClaim: ""
     validateUrl: ""
     # IdP logout URL. When `/oauth2/sign_out` is called, oauth2-proxy clears
     # its cookie and then redirects the browser here so the IdP also ends
@@ -1304,7 +1611,7 @@ dashboard:
     #   https://<tenant>.auth0.com/v2/logout?client_id=<clientId>&returnTo=https://dashboard.<domainBase>
     #
     # This value is rendered into the shared `oauth2-proxy-config-web-ui`
-    # ConfigMap, so the buildbarn browser oauth2-proxy reuses it.
+    # ConfigMap, so the Grafana oauth2-proxy reuses it.
     backendLogoutUrl: ""
     passUserHeaders: true
     # Emit X-Auth-Request-* response headers, including groups, for ingress

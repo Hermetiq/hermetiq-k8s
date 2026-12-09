@@ -1,0 +1,1 @@
+SELECT `id`, `project`, `invocation_id`, `invocation_start_time`, `phase`, `configuration_id`, `aspect`, `labels`, `kinds`, `test_sizes`, `at_micros`, `project` AS `project_id` FROM `${project}.${landing_dataset}.${source_schema}_target_ledger`

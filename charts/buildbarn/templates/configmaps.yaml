@@ -18,13 +18,13 @@ metadata:
   labels:
     {{- include "buildbarn.labels" . | nindent 4 }}
 data:
-{{- if and .Values.scheduler.handover.enabled .Values.security.grpcMtls.enabled .Values.security.grpcMtls.certificateAuthorities }}
+{{- if and (include "buildbarn.fullDeployment" .) .Values.scheduler.handover.enabled .Values.security.grpcMtls.enabled .Values.security.grpcMtls.certificateAuthorities }}
   scheduler-coordinator-ca.pem: |-
 {{ .Values.security.grpcMtls.certificateAuthorities | nindent 4 }}
 {{- end }}
 {{- range $path, $_ := .Files.Glob "files/config/*" }}
 {{- $name := base $path -}}
-{{- if or (ne $name "scheduler-routing.libsonnet") $root.Values.scheduler.configurationReloadInterval }}
+{{- if and (or (include "buildbarn.fullDeployment" $root) (has $name (list "common.libsonnet" "storage.jsonnet"))) (or (ne $name "storage.jsonnet") (include "buildbarn.manageStorage" $root)) (or (ne $name "scheduler-routing.libsonnet") $root.Values.scheduler.configurationReloadInterval) }}
 {{- $override := index $configOverrides $name | default "" }}
   {{ $name }}: |-
 {{- if $override }}
@@ -34,6 +34,7 @@ data:
 {{- end }}
 {{- end }}
 {{- end }}
+{{- if include "buildbarn.fullDeployment" . }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -43,16 +44,12 @@ metadata:
   labels:
     {{- include "buildbarn.labels" . | nindent 4 }}
 data:
-{{- /* RbeWorker pods use the shared common.libsonnet; the operator generates
-       their worker and runner configs. Honor configOverrides so an override
-       propagates to both ConfigMaps consistently. */ -}}
-{{- $commonOverride := index $configOverrides "common.libsonnet" | default "" }}
+{{- /* The operator generates worker and runner configs from this common source.
+       Custom worker ConfigMaps can include the same helper. */}}
   common.libsonnet: |-
-{{- if $commonOverride }}
-{{ $commonOverride | nindent 4 }}
-{{- else }}
-{{ tpl (.Files.Get "files/config/common.libsonnet") . | nindent 4 }}
-{{- end }}
+{{ include "buildbarn.workerCommon" . | nindent 4 }}
+  workerImage: {{ include "buildbarn.image" (dict "root" . "name" "images.worker" "repository" .Values.images.worker.repository "tag" .Values.images.worker.tag "digest" .Values.images.worker.digest) | quote }}
+  runnerInstallerImage: {{ include "buildbarn.image" (dict "root" . "name" "images.runnerInstaller" "repository" .Values.images.runnerInstaller.repository "tag" .Values.images.runnerInstaller.tag "digest" .Values.images.runnerInstaller.digest) | quote }}
 {{- if and .Values.browser.oauth2Proxy.enabled (not .Values.browser.oauth2Proxy.existingConfigMap) }}
 ---
 apiVersion: v1
@@ -64,4 +61,6 @@ metadata:
     {{- include "buildbarn.labels" . | nindent 4 }}
 data:
 {{- include "buildbarn.oauth2ProxyConfigData" . | nindent 2 }}
+{{- end }}
+
 {{- end }}

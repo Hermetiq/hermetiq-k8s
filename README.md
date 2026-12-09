@@ -36,6 +36,7 @@ and supported deployment order.
 ## Contents
 
 - [What you get](#what-you-get)
+- [Migration guides](#migration-guides)
 - [Key features](#key-features)
   - [Hermetiq Helm chart](#hermetiq-helm-chart)
   - [Buildbarn Helm chart](#buildbarn-helm-chart)
@@ -55,11 +56,33 @@ and supported deployment order.
 - [Verify the stack](#verify-the-stack)
 - [Post-installation configuration](#post-installation-configuration)
 - [Examples and runbooks](#examples-and-runbooks)
+  - [Chromium (Siso)](examples/README.md#chromium-siso): Build Chromium remotely with Siso and report builds to Hermetiq.
+  - [Testcontainers](examples/README.md#testcontainers): Run Bazel/Go container tests on Docker-capable workers.
+  - [Sysbox Runner Image](examples/README.md#sysbox-runner-image): Run Docker inside a Buildbarn runner using Sysbox.
+  - [Drake Runner Image](examples/README.md#drake-runner-image): Ubuntu 24.04 runner with CMake, GCC, and Clang for Drake.
+  - [abseil-cpp](examples/README.md#abseil-cpp): Configure C++ remote builds with a hermetic toolchain.
+  - [bazel-examples](examples/README.md#bazel-examples): Remote execution setup notes for the Go and Rust tutorials.
+  - [codex](examples/README.md#codex): Bazel test, remote cache, and remote execution configuration for OpenAI Codex.
+  - [drake](examples/README.md#drake): Configure remote execution; full-build validation remains incomplete.
+  - [envoy](examples/README.md#envoy): Build Envoy with its remote execution platform and matching worker pool.
 - [Shared chart conventions](#shared-chart-conventions)
 - [Upgrading](#upgrading)
 - [Uninstalling](#uninstalling)
 - [Getting help](#getting-help)
 - [License](#license)
+
+## Migration guides
+
+> [!IMPORTANT]
+> **Upgrading an existing installation from a chart version earlier than 1.0.0?**
+> Start with the [migration overview](docs/migrate-to-1.0.0.md), then follow the
+> [Hermetiq](docs/migrate-to-1.0.0-hermetiq.md),
+> [Buildbarn](docs/migrate-to-1.0.0-buildbarn.md), and
+> [BB Worker Operator](docs/migrate-to-1.0.0-bb-worker-operator.md) migration guides
+> to coordinate the upgrade in one maintenance window.
+>
+> For staging replacement storage with Buildbarn chart 1.0.1, see the
+> [optional blue-green storage procedure](docs/migrate-to-1.0.0-buildbarn.md#optional-blue-green-storage-with-chart-101).
 
 ## Key features
 
@@ -149,6 +172,7 @@ CRD for defining and managing Buildbarn worker pools as Kubernetes resources.
 | [`custom-values/rbeworkers/`](custom-values/rbeworkers/) | Sample `RbeWorker` pools to apply after Buildbarn |
 | [`examples/`](examples/) | Bazel integrations, runner images, and validation projects |
 | [`tools/siso-bep/`](tools/siso-bep/) | Reports Siso (Chromium) builds to Hermetiq as Build Event Protocol events |
+| [`iac/gcp-analytics/`](iac/gcp-analytics/) | Optional OpenTofu module for the BigQuery analytics store, with its contract in [`iac/bundle/`](iac/bundle/). The bundle is generated with each Hermetiq release; don't edit it here |
 | [`docs/`](docs/) | Focused architecture and operational runbooks |
 
 The component READMEs are the canonical references for chart-specific values
@@ -160,11 +184,14 @@ and operations:
 
 ## Architecture
 
-![Hermetiq Kubernetes deployment](hermetiq-gke-deployment.png)
+Each diagram numbers the main path and explains every step underneath it.
+The SVG sources are in [`docs/diagrams/`](docs/diagrams/).
 
-![Hermetiq NATS and database ingest](hermetiq-nats-db-ingest.png)
+![Hermetiq platform: how build events get in and how people and AI assistants read them](hermetiq-gke-deployment.png)
 
-![Hermetiq Buildbarn deployment architecture](hermetiq-buildbarn-diagram.png)
+![BEP ingest: JetStream partitions, subscribers and time-partitioned PostgreSQL tables](hermetiq-nats-db-ingest.png)
+
+![Buildbarn remote execution: the path of one action from Bazel to a worker and back](hermetiq-buildbarn-diagram.png)
 
 | Component | Responsibility |
 |---|---|
@@ -220,13 +247,18 @@ change-control policies to every example.
 
 ## Supported chart bundle
 
-The following versions form the first tested bundle in this repository:
+The following versions are released and tested together:
 
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
-| Hermetiq |       `0.9.8` |             `0.9.8` |
-| Buildbarn |       `0.9.9` |  `20260908T142448Z` |
-| BB Worker Operator |      `0.3.12` |           `v0.3.13` |
+| Hermetiq |       `1.0.4` |             `1.0.4` |
+| Buildbarn |       `1.0.2` |  `20261118T120531Z` |
+| BB Worker Operator |       `1.0.1` |            `v1.0.1` |
+
+Run the three charts at these versions together. Hermetiq reads the
+configuration the Buildbarn chart renders, and the BB Worker Operator
+generates worker configuration for the same Buildbarn release, so mixing in
+another version of any one chart is not supported.
 
 The release PR updates the chart versions and README pins together. Tag the
 merged commit to publish the matching OCI packages. Maintenance PRs leave
@@ -241,10 +273,11 @@ Install in this order:
 1. Prepare the namespace, routing, DNS, TLS, and shared services below. Follow
    the [Hermetiq prerequisite guide](charts/hermetiq/README.md#install-prerequisites)
    to provision PostgreSQL, NATS JetStream, and DragonflyDB.
-2. Install Hermetiq. It creates the shared dashboard OAuth configuration used
-   by the optional Grafana and Buildbarn Browser proxies.
-3. Install the BB Worker Operator.
-4. Install Buildbarn.
+2. Install [Hermetiq](charts/hermetiq/README.md#contents). It creates the shared
+   dashboard OAuth configuration used by the optional Grafana and Buildbarn
+   Browser proxies.
+3. Install the [BB Worker Operator](charts/bb-worker-operator/README.md#contents).
+4. Install [Buildbarn](charts/buildbarn/README.md#contents).
 5. Apply the `RbeWorker` pools appropriate for the cluster, starting from the
    [sample worker pools](custom-values/rbeworkers/README.md).
 
@@ -327,8 +360,11 @@ namespace and should not be duplicated without explicit namespace scoping.
 #### Identity provider
 
 Use your organization's OIDC provider (such as Auth0, Okta, or Microsoft Entra
-ID) when available. For a test or evaluation deployment when a corporate IdP is
-not ready yet, create a free Auth0 developer tenant and follow the
+ID) when available. For Microsoft Entra ID, follow
+[Microsoft Entra ID](docs/entra-id.md): it covers the dashboard, builds, CI,
+Buildbarn and MCP clients, and replaces the two-application setup below. For a
+test or evaluation deployment when a corporate IdP is not ready yet, create a
+free Auth0 developer tenant and follow the
 [Auth0 setup runbook](docs/mcp-auth0-runbook.md).
 
 For authenticated Bazel traffic as well as browser sign-in, prepare two OIDC
@@ -419,7 +455,7 @@ steps.
 
 ### Install Buildbarn and worker pools
 
-Follow the [Buildbarn chart prerequisites checklist and install instructions](charts/buildbarn/README.md#install)
+Follow the [Buildbarn chart prerequisites checklist and install instructions](charts/buildbarn/README.md#install-prerequisites)
 (including [large-scale 10 TiB / 5–10 shard sizing](charts/buildbarn/README.md#large-scale-deployments-10-tib-cache--510-shards)
 and deciding on `iscc`/`fsac` before your first PVC-backed install), then follow
 the [RBE worker pool instructions](custom-values/rbeworkers/README.md)
@@ -472,9 +508,19 @@ Sign in as an administrator and review **Project Settings** for each project:
 - cloud object storage for progress logs and its lifecycle policy
 - CAS and bytestream endpoints, instance names, aliases, TLS, and metadata
 
-Project settings are stored by Hermetiq, not in Helm values. Review them after
-adding a Buildbarn namespace or changing public endpoints. Several settings
-depend on cluster configuration:
+Project settings are stored in Hermetiq's database. For most installs, configure
+them in the UI after installation. No `project-settings.json` file or settings
+ConfigMap is required for the initial install.
+
+If you want to automate this configuration instead of entering it manually in
+the UI, you can opt in to `bootstrap.projectSettings`. It applies a JSON file
+from a ConfigMap on each install and upgrade, and makes the declared settings
+read-only in the UI. This option is disabled by default; see
+[Declared project settings](charts/hermetiq/README.md#declared-project-settings)
+and the [optional starter JSON](custom-values/project-settings.json).
+
+Review settings after adding a Buildbarn namespace or changing public
+endpoints. Several settings depend on cluster configuration:
 
 - **Completed Action Log** only receives data when the publisher admits
   Buildbarn workers through `publisher.trustedCalCidrs`; see
@@ -487,7 +533,8 @@ depend on cluster configuration:
   [sidecar section](charts/buildbarn/README.md#hermetiq-grpc-cache-proxy-sidecar)
   of the Buildbarn reference.
 - **Store compressed invocation logs in cloud object storage** needs workload
-  identity for the subscriber pods and a bucket lifecycle rule you own; see
+  identity for the subscriber and API pods (or, for S3-compatible stores,
+  access keys from a Secret), egress from those pods to the storage endpoint, and a bucket lifecycle rule you own; see
   [progress log storage](charts/hermetiq/README.md#progress-log-storage).
 - **Bytestream URI Host Aliases** in the CAS and bytestream client settings
   must include the external Buildbarn frontend host, for example
@@ -499,15 +546,11 @@ For Bazel client examples, start with [`examples/README.md`](examples/README.md)
 
 ## Examples and runbooks
 
-The [Chromium on Buildbarn example](examples/chromium-siso/) builds Chromium
-`chrome` with Siso v1.6.7 and reports the build to Hermetiq. On 40 nodes, that
-example records a cold build at about 21 minutes when the large pool starts
-from zero, and about 16 minutes when both pools are already scaled up
-(Chromium 159.0.8128.0).
-
 | Document | Purpose |
 |---|---|
 | [`examples/README.md`](examples/README.md) | Bazel integration and runnable project examples |
+| [`docs/bazel-client-settings.md`](docs/bazel-client-settings.md) | Bazel retry, timeout, keepalive and build event upload flags, and what each one covers |
+| [`docs/sizing-guide.md`](docs/sizing-guide.md) | From workload numbers to starting values for storage, workers, ingest and PostgreSQL |
 | [`docs/buildbarn-storage-model.md`](docs/buildbarn-storage-model.md) | Storage sizing, sharding, and eviction model |
 | [`docs/buildbarn-storage-operations.md`](docs/buildbarn-storage-operations.md) | Buildbarn storage lifecycle and runbooks |
 | [`docs/buildbarn-block-storage.md`](docs/buildbarn-block-storage.md) | Raw block-device deployment guidance |
@@ -516,6 +559,7 @@ from zero, and about 16 minutes when both pools are already scaled up
 | [`docs/mcp-authentication.md`](docs/mcp-authentication.md) | MCP chart authentication, resource audiences, and IdP requirements |
 | [`docs/mcp-auth0-runbook.md`](docs/mcp-auth0-runbook.md) | Auth0 setup and MCP authentication troubleshooting |
 | [`docs/image-integrity.md`](docs/image-integrity.md) | Public signing keys and Cosign verification for charts and container images |
+| [`docs/migrate-to-1.0.0.md`](docs/migrate-to-1.0.0.md) | Moving an installation from an earlier release to the `1.0.0` chart bundle |
 
 ## Shared chart conventions
 
@@ -554,24 +598,31 @@ assume `global.imageRegistry` covers the entire stack.
 
 ## Upgrading
 
+An installation on a release older than `1.0.0` follows
+[Migrating to 1.0.0](docs/migrate-to-1.0.0.md) instead of this section.
+
 When a new chart version is released:
 
 1. Read the `Chart.yaml` release metadata and GitHub release notes.
 2. Compare the new defaults with the version currently deployed.
 3. Back up PostgreSQL and assess whether Buildbarn storage changes imply a cold
-   cache. Enabling a new PVC-backed store (`iscc`, `fsac`) or changing a
-   store's `size` or `backend` also requires recreating the storage
-   StatefulSet; see the
+   cache; see
+   [Changes That Flush the Cache](docs/buildbarn-storage-operations.md#changes-that-flush-the-cache).
+   Enabling or disabling a PVC-backed store (`iscc`, `fsac`) or changing a
+   store's `size`, `storageClassName` or `backend` requires recreating the
+   storage StatefulSet; see the
    [storage operations runbook](docs/buildbarn-storage-operations.md#recreate-the-storage-statefulset).
 4. Apply the BB Worker Operator CRD first, then upgrade the operator, Hermetiq,
    and Buildbarn using a tested version combination.
-5. Reuse the same custom values files and verify every rollout before continuing.
+5. Reuse the same custom values files, passed with `--values`, and verify
+   every rollout before continuing. Do not use `--reuse-values` to change
+   chart version: Helm then drops the new chart's defaults.
 
 Example defaults comparison:
 
 ```bash
 helm show values oci://ghcr.io/hermetiq/hermetiq \
-  --version 0.9.7 > /tmp/hermetiq-old-values.yaml
+  --version '<deployed-version>' > /tmp/hermetiq-old-values.yaml
 helm show values oci://ghcr.io/hermetiq/hermetiq \
   --version '<new-version>' > /tmp/hermetiq-new-values.yaml
 diff -u /tmp/hermetiq-old-values.yaml /tmp/hermetiq-new-values.yaml

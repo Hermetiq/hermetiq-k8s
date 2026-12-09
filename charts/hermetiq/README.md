@@ -24,6 +24,7 @@ How this README is organized:
 
 **Install**
 
+- [Migration guides](#migration-guides)
 - [What the chart installs](#what-the-chart-installs)
 - [Install prerequisites](#install-prerequisites): checklist, PostgreSQL, NATS
   JetStream, DragonflyDB, Secrets
@@ -35,15 +36,18 @@ How this README is organized:
 
 - [Licensing and trials](#licensing-and-trials)
 - [Hosts](#hosts)
-- [PostgreSQL and schema management](#postgresql-and-schema-management)
-- [Routing](#routing): providers, TLS, Envoy Gateway policies, timeouts
+- [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, optional declared project settings, partitions
+- [BigQuery analytics (optional)](#bigquery-analytics-optional): analytics coverage and the [BigQuery setup guide](../../iac/gcp-analytics/README.md)
+- [Routing](#routing): providers, TLS, gateway policies for Envoy Gateway,
+  kgateway and other implementations, timeouts
 - [Redis-compatible cache](#redis-compatible-cache)
-- [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration)
+- [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration):
+  partitions, stream configuration, build event backpressure
 - [Observability](#observability): OpenTelemetry, VictoriaMetrics, dashboards
 - [Workload identity](#workload-identity)
 - [Application settings](#application-settings)
 - [Authentication and SSO](#authentication-and-sso): OIDC, gRPC and MCP
-  authentication, CAL trust, sign-in
+  authentication, project access, CAL trust, sign-in
 - [Workload sizing, scheduling, and availability](#workload-sizing-scheduling-and-availability)
 - [Dashboard](#dashboard): feature flags, Quickstart
 - [ServiceAccount tokens and RBAC](#serviceaccount-tokens-and-rbac)
@@ -72,6 +76,14 @@ How this README is organized:
 
 - [Local chart development](#local-chart-development)
 - [License](#license)
+
+## Migration guides
+
+> [!IMPORTANT]
+> For upgrades from a chart version earlier than `1.0.0`, follow the
+> [Hermetiq migration guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/migrate-to-1.0.0-hermetiq.md)
+> before upgrading. It covers project authorization, dashboard authentication,
+> and the coordinated CDC upgrade with Buildbarn and the worker operator.
 
 ## What the chart installs
 
@@ -131,6 +143,8 @@ Required for every install:
   chart's [hosts](#hosts).
 - [ ] An OIDC identity provider.
   [Authentication and SSO](#authentication-and-sso) lists what to register.
+- [ ] Project grants for the Bazel and CI identities that publish builds; see
+  [Project access policy](#project-access-policy).
 - [ ] [PostgreSQL](#postgresql) 16 or newer with `pg_partman`.
 - [ ] [NATS JetStream](#nats-jetstream) with at least three servers, or a
   one-replica stream configuration for a single-server test cluster.
@@ -148,8 +162,9 @@ Required for some installs:
 - [ ] With Buildbarn in the cluster: its workers' pod CIDR and the
   VictoriaMetrics query URL; see
   [Co-installing with Buildbarn](#co-installing-with-buildbarn).
-- [ ] At high build volume: an object-storage bucket and workload identity for
-  build logs; see [Progress log storage](#progress-log-storage).
+- [ ] At high build volume: an object-storage bucket and workload identity, or
+  S3 access keys in a Secret, for build logs; see
+  [Progress log storage](#progress-log-storage).
 
 ### Shared services and routing
 
@@ -325,13 +340,14 @@ links to the section that explains the block.
 | `hosts` | `domainBase` | Rendering fails. Your DNS, TLS, and OIDC callbacks must cover the hosts derived from it. | [Hosts](#hosts) |
 | `bootstrap` | `retentionDays`, `partitionInterval` | The starter's 30 days and 6-hour partitions are seeded at first install and cannot be changed through values later. The chart creates a default project either way. | [Partition policy](#partition-policy), [Default project](#default-project) |
 | `postgres` | `host`, `database`, `user`, `password.existingSecret` | Rendering fails, or the bootstrap hook fails when the Secret is missing. | [PostgreSQL and schema management](#postgresql-and-schema-management) |
-| `routing`, `gateway` | `routing.provider`; `gateway.name` and, if needed, `gateway.namespace` | Rendering fails without `gateway.name`. On a controller other than Envoy Gateway, the starter's Envoy policy kinds fail to install. | [Routing](#routing) |
+| `routing`, `gateway` | `routing.provider`; `gateway.name` and, if needed, `gateway.namespace` | Rendering fails without `gateway.name`. On a controller other than Envoy Gateway, the starter's Envoy policy kinds fail to install; set `gateway.policies` to `kgateway` or `none` there. | [Routing](#routing), [Gateway policies](#gateway-policies) |
 | `redis` | `host`, `password.existingSecret` | Rendering fails. | [Redis-compatible cache](#redis-compatible-cache) |
 | `nats` | `url` | Rendering fails. Against a single-server NATS, no builds are ingested. | [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration) |
 | `otel` | `endpoint`, with scheme and port | Rendering fails. | [OpenTelemetry](#opentelemetry) |
 | `victoriaMetrics` | `baseUrl` to your vmselect read endpoint | Metrics-backed MCP tools and the RBE Infrastructure page have no data. | [Observability](#observability) |
 | `gcpWorkloadIdentity` | On GKE with an object-storage feature, the Google service account. Otherwise remove the block; the chart default is off. | Rendering fails when it is enabled without a service account. | [Workload identity](#workload-identity) |
-| `app` | `streamPartitionCount`, `adminEmails` | Without an admin email or admin group claim, nobody can open Project Settings. | [Stream partitions](#stream-partitions), [Admin access](#admin-access), [Application settings](#application-settings) |
+| `app` | `streamPartitionCount` | The chart partition count applies. | [Stream partitions](#stream-partitions), [Application settings](#application-settings) |
+| `authorization` | Trusted administrator groups and project grants for users and CI | Authenticated humans receive Viewer access by default; publishing requires Builder or Admin access. Email allowlists do not grant installation administration. | [Project access policy](#project-access-policy), [Admin access](#admin-access) |
 | `oidc` | `issuerUrl`, exactly as it appears in your tokens; keep a trailing slash only if the tokens have one | Rendering fails. | [OIDC provider](#oidc-provider) |
 | `api` | `replicas`, `resources` | The starter's small sizing applies. | [Replicas and resources](#replicas-and-resources) |
 | `publisher` | `trustedCalCidrs` when Buildbarn workers report here; `replicas`, `resources` | Every completed-action call is rejected with `UNAUTHENTICATED` and remote-execution action telemetry stops arriving. | [Completed Action Logger trust](#completed-action-logger-trust) |
@@ -389,6 +405,10 @@ When the Buildbarn chart runs in the same cluster:
 - If FUSE-based workers share the Hermetiq namespace, that namespace needs the
   `privileged` Pod Security level; see
   [Pod and container security context](#pod-and-container-security-context).
+- Run Hermetiq with the Buildbarn chart from the same
+  [supported chart bundle](https://github.com/Hermetiq/hermetiq-k8s#supported-chart-bundle).
+  Hermetiq reads and validates the Buildbarn configuration that chart
+  renders, and the two are upgraded together.
 
 ### Inspect the packaged defaults
 
@@ -396,8 +416,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/hermetiq --version 0.9.8
-helm show readme oci://ghcr.io/hermetiq/hermetiq --version 0.9.8
+helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.0.4
+helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.0.4
 ```
 
 ## Install
@@ -437,14 +457,20 @@ values where they differ from the starter.
    should list `vmpodscrapes`; if it prints nothing, install the metrics stack
    or disable the [pod scrapes](#dashboards-and-scrape-objects). The second
    matters for `routing.provider: gateway` and should list
-   `backendtrafficpolicies`, `securitypolicies`, and `clienttrafficpolicies`;
-   if it prints nothing, your controller is not Envoy Gateway, so disable the
-   [Envoy Gateway policies](#envoy-gateway-policies):
+   `backendtrafficpolicies`, `securitypolicies`, `clienttrafficpolicies`, and
+   `envoypatchpolicies`;
+   if it prints nothing, your controller is not Envoy Gateway, so set
+   `gateway.policies` to `kgateway` or `none`; see
+   [Gateway policies](#gateway-policies):
 
    ```bash
    kubectl api-resources --api-group=operator.victoriametrics.com
    kubectl api-resources --api-group=gateway.envoyproxy.io
    ```
+
+   Envoy Gateway must also enable its patch-policy extension and use the
+   configured dashboard listener names; see
+   [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding).
 
 5. Confirm the external pieces: the OIDC issuer's discovery document is
    reachable, the dashboard callback URL and BEP audience are registered, and
@@ -457,7 +483,7 @@ values where they differ from the starter.
 
    ```bash
    helm template hmq oci://ghcr.io/hermetiq/hermetiq \
-     --version 0.9.8 \
+     --version 1.0.4 \
      --namespace hermetiq \
      --values hermetiq-values.yaml > /dev/null
    ```
@@ -469,7 +495,7 @@ Install the pinned OCI release:
 ```bash
 helm upgrade --install --namespace hermetiq hmq \
   oci://ghcr.io/hermetiq/hermetiq \
-  --version 0.9.8 \
+  --version 1.0.4 \
   --values hermetiq-values.yaml
 ```
 
@@ -520,6 +546,7 @@ kubectl -n hermetiq get svc,endpoints grpc-api web-ui bep-nats-pub
 # routing.provider: gateway
 kubectl -n hermetiq get grpcroute,httproute
 kubectl -n hermetiq get backendtrafficpolicy   # Envoy Gateway only
+kubectl -n hermetiq get trafficpolicy          # kgateway only
 # routing.provider: gateway-httproute-only
 kubectl -n hermetiq get httproute,healthcheckpolicy,gcpbackendpolicy
 # routing.provider: contour
@@ -556,8 +583,9 @@ installation is healthy:
 3. Sign in to the dashboard as an administrator and review Project Settings;
    see
    [post-installation configuration](https://github.com/Hermetiq/hermetiq-k8s#post-installation-configuration).
-4. After the first builds arrive, confirm that the default partitions stay
-   empty; see [Inspect database partitions](#inspect-database-partitions).
+4. After the first scheduled `partition-maintenance` run, confirm that it
+   completed and that every table's partitions reach ahead of now; see
+   [Inspect database partitions](#inspect-database-partitions).
 
 Come back to the reference sections below when your environment needs them.
 
@@ -781,6 +809,235 @@ project creation, clear both `bootstrap.projectName` and
 | `bootstrap.projectNamespace` | release namespace | Namespace Buildbarn runs in. Set it when Buildbarn is installed elsewhere. The bundled Grafana dashboards use it for their initial Buildbarn metrics filter. |
 | `bootstrap.namespaceBrowserUrl`, `bootstrap.namespaceDashboardUrl` | derived from `hosts.domainBase` | Buildbarn Browser and Grafana links stored with the namespace; see [Hosts](#hosts) |
 
+These values only create the project. Configure its settings in the UI after
+installation. If you prefer to automate that configuration, such as the cache
+client and build-log bucket, see the optional
+[Declared project settings](#declared-project-settings) feature below.
+
+### Declared project settings
+
+**Optional and disabled by default.** This feature is not required for an
+initial install. Most users can leave `bootstrap.projectSettings` at its
+defaults and configure Project Settings manually in the UI after installing;
+no settings JSON file, ConfigMap or credential Secret is needed for this feature.
+
+Opt in when you want to automate Project Settings instead of entering them by
+hand. You keep a JSON file in a ConfigMap, and the bootstrap Job applies it on
+every install and upgrade, after the migrations. Projects and managed
+namespaces in the file become read-only in Project Settings, and the page
+names the file. If the database is rebuilt, the next `helm upgrade` restores
+them.
+
+Requirements only when enabling this option:
+
+- The chart's default application images for the bootstrap Job, the API,
+  publisher and subscribers, and the dashboard. If you pin images, use the same
+  release for all of them.
+- `bootstrap.hook.enabled: true`, the default. Only the pre-upgrade hook applies
+  the file before the Pods start; rendering fails otherwise.
+- The ConfigMap, and the Secret if any, exist before the upgrade starts, like
+  `postgres.password.existingSecret`. Under Argo CD, create them in an earlier
+  sync wave or a separate application, not in the same sync as this chart.
+
+| Value | Default | Purpose |
+|---|---|---|
+| `bootstrap.projectSettings.configMap.name` | `""` | ConfigMap holding the file. Empty leaves the feature off. |
+| `bootstrap.projectSettings.configMap.key` | `project-settings.json` | Key of the file in the ConfigMap |
+| `bootstrap.projectSettings.configMap.sha256` | `""` | Required with `name`: the file's sha256 (`sha256sum project-settings.json`). The Job refuses any other content, so update the ConfigMap and this value together. |
+| `bootstrap.projectSettings.existingSecret` | `""` | Secret holding the credentials the file references. Mounted only into the bootstrap Job. |
+| `bootstrap.projectSettings.dryRun` | `false` | Log what the file would change and apply nothing: no settings and no locks |
+
+#### The settings file
+
+If you choose to enable this option for a **new install**, copy and customize
+[`custom-values/project-settings.json`](../../custom-values/project-settings.json).
+It declares project `0` and the `hermetiq` namespace, matching the installation
+guide's namespace and the chart's default project. Replace the `example.com`
+URLs and adjust both namespace references if Buildbarn runs elsewhere; also
+set `bootstrap.projectNamespace` to that namespace. Its namespace CAS client
+uses the Buildbarn chart's default internal frontend Service at
+`frontend-internal.hermetiq.svc.cluster.local:8980`, with plaintext in-cluster
+gRPC and ByteStream support. Adjust the address if the Service name or
+namespace differs. The starter contains no credentials or artifact storage;
+add those settings if your installation needs them. Create the ConfigMap
+from your customized file and use its sha256
+in `bootstrap.projectSettings.configMap.sha256`.
+
+If you choose to enable it for an **existing install**, follow
+[Adopting on an existing install](#adopting-on-an-existing-install) to export
+the saved settings first. Applying the starter would reset omitted fields.
+
+The following example adds a CAS client with TLS and Secret references, plus
+an artifact bucket. It uses a separate `buildbarn` namespace, so it also needs
+`bootstrap.projectNamespace: buildbarn`. Replace the example addresses,
+certificate, bucket and Secret key with your installation's values:
+
+```json
+{
+  "managedNamespaces": {
+    "buildbarn": {
+      "browserUrl": "https://browser.example.com",
+      "casClient": {
+        "address": "frontend.buildbarn.svc.cluster.local:8980",
+        "instanceName": "main",
+        "serverCertificateAuthorities": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n",
+        "metadata": [{"key": "authorization", "secretKey": "buildbarn-cas-authorization"}],
+        "supportsBytestream": true
+      }
+    }
+  },
+  "projects": {
+    "0": {
+      "name": "build-analytics",
+      "namespace": "buildbarn",
+      "artifactStorage": {"provider": "gcs", "bucket": "acme-build-logs",
+                          "traceProfilesEnabled": true, "compressedLogsEnabled": true}
+    }
+  }
+}
+```
+
+- **Each entry is complete.** An omitted field gets the value a new project
+  gets, not what was set in the UI. Write `""`, `[]` or `{}` to declare a field
+  empty. This includes the Browser and Grafana URLs that
+  `bootstrap.namespaceBrowserUrl` and `bootstrap.namespaceDashboardUrl` seed:
+  a declared namespace that omits `browserUrl` or `dashboardUrl` clears them.
+  An export captures them.
+- **The file is self-contained.** Every project's `namespace` must also appear
+  under `managedNamespaces` (`{}` if it has no settings). If the file declares
+  the project from `bootstrap.projectId`, its namespace must be the chart's
+  Buildbarn namespace, which the Grafana dashboards use.
+- **Values are stored as written, or rejected.** Instance names are kept as
+  written. Unknown fields are errors. A value Hermetiq would store differently,
+  such as a build ID mode in lower case, is rejected with the expected form.
+- **Credentials are never in the file.** A client's `clientKeyPair.privateKey`,
+  `oauth2ClientCredentials.clientSecret`, and headers that carry credentials
+  take `{"secretKey": "<key>"}`, a key of `bootstrap.projectSettings.existingSecret`.
+  Store header values and client secrets without a trailing newline, for
+  example with `kubectl create secret --from-literal`.
+
+**Project fields** (`projects.<project-id>`):
+
+| Field | Purpose |
+|---|---|
+| `name` | Project name |
+| `namespace` | Managed Buildbarn namespace, also declared under `managedNamespaces` |
+| `description` | Project description |
+| `browserUrl` | Buildbarn Browser URL |
+| `dashboardUrl` | Grafana dashboard URL |
+| `storeSuccessfulActionsFromBepEnabled` | Store successful actions from BEP; default `false` |
+| `completedActionLogEnabled` | Enable completed-action logs; default `true` |
+| `cacheEventsEnabled` | Enable cache events; default `true` |
+| `outputFilesEnabled` | Enable output files; default `false` |
+| `mcpEnabled` | Enable MCP access; default `true` |
+| `artifactStorage` | Artifact storage configuration; see the fields below |
+| `casClient` | CAS client configuration; see Client fields below |
+| `bytestreamClient` | ByteStream client configuration; see Client fields below |
+| `buildIdMode` | Build ID mode |
+| `buildUrlBuildIdRegex` | Regular expression for extracting the build ID from a build URL |
+| `metadata` | Project metadata key-value pairs |
+| `promotedMetadataKeys` | Metadata keys to promote |
+| `leaderboardBotExclusions` | Bot identities to exclude from leaderboards |
+| `cacheDetailIncludePatterns` | Patterns to include in cache detail |
+| `cacheDetailExcludePatterns` | Patterns to exclude from cache detail |
+| `forwardBepEndpoints` | BEP forwarding endpoints |
+
+**Artifact storage fields** (`projects.<project-id>.artifactStorage`):
+
+| Field | Purpose |
+|---|---|
+| `provider` | Object storage provider |
+| `bucket` | Storage bucket or Azure container |
+| `prefix` | Object key prefix |
+| `azureStorageAccount` | Azure storage account |
+| `traceProfilesEnabled` | Enable trace profile storage |
+| `compressedLogsEnabled` | Enable compressed log storage |
+| `targetGraphEnabled` | Enable target graph storage |
+| `s3` | S3-specific storage options |
+
+**Managed namespace fields** (`managedNamespaces.<namespace>`):
+
+| Field | Purpose |
+|---|---|
+| `description` | Managed namespace description |
+| `metadata` | Namespace metadata key-value pairs |
+| `browserUrl` | Buildbarn Browser URL |
+| `dashboardUrl` | Grafana dashboard URL |
+| `casClient` | CAS client configuration; see Client fields below |
+| `bytestreamClient` | ByteStream client configuration; see Client fields below |
+
+**Client fields** (within any `casClient` or `bytestreamClient`):
+
+| Field | Purpose |
+|---|---|
+| `address` | gRPC server address |
+| `instanceName` | Buildbarn instance name, stored as written |
+| `insecure` | Connect without TLS |
+| `serverCertificateAuthorities` | Trusted server CA certificates in PEM format |
+| `clientKeyPair` | Client TLS certificate and private key; the private key must reference a Secret key |
+| `maxMsgSizeBytes` | Maximum gRPC message size in bytes |
+| `metadata` | gRPC metadata headers; credential values must reference Secret keys |
+| `supportsBytestream` | Whether the client supports ByteStream |
+| `bytestreamUriHostAliases` | Host aliases recognized in ByteStream URIs |
+| `oauth2ClientCredentials` | OAuth 2 client-credentials configuration; the client secret must reference a Secret key |
+
+The file never changes the default project, the Access tab's group bindings
+(use `authorization.groupBindings`; see [Project access policy](#project-access-policy)), dashboard
+customizations, the Config Editor link, or the cache full-capture window. The
+whole Project Settings page is read-only for a declared project, so the
+full-capture window cannot be set there either.
+
+#### Adopting on an existing install
+
+Export the settings you already have, so the first apply changes nothing.
+`dbadmin` ships in the API image:
+
+```bash
+kubectl -n hermetiq exec deploy/grpc-api -c api -- \
+  /app/dbadmin export-project-settings --project 0 > project-settings.json
+kubectl -n hermetiq exec deploy/grpc-api -c api -- \
+  /app/dbadmin export-project-settings --project 0 \
+  --secret-manifest hermetiq-project-settings > project-settings-secret.yaml
+kubectl -n hermetiq create configmap hermetiq-project-settings \
+  --from-file=project-settings.json=project-settings.json
+kubectl -n hermetiq apply -f project-settings-secret.yaml
+rm project-settings-secret.yaml
+```
+
+`--project` brings the project's managed namespace with it; with no
+`--project` or `--namespace`, everything is exported. The first command prints
+the file's sha256. The Secret manifest holds live credentials, so delete it once
+applied.
+
+Then set `bootstrap.projectSettings.configMap.name`,
+`bootstrap.projectSettings.configMap.sha256`,
+`bootstrap.projectSettings.existingSecret` and
+`bootstrap.projectSettings.dryRun: true`, and run `helm upgrade`. The bootstrap
+Job's log must report `0 change(s)`. Set
+`bootstrap.projectSettings.dryRun: false` and upgrade again to apply and lock.
+
+To check a file before you commit it, run
+`dbadmin apply-project-settings --file project-settings.json --check` (add
+`--secrets-dir` to check credentials too). It needs no database.
+
+#### Operating
+
+- **Change a setting:** edit the file, update the ConfigMap and
+  `bootstrap.projectSettings.configMap.sha256`, and run `helm upgrade`. Running
+  Pods pick up the change within about 15 seconds; nothing restarts.
+- **Rotate a credential:** update the Secret and run `helm upgrade`.
+- **Roll back:** settings roll forward only. `helm rollback` runs no
+  pre-upgrade hook, so the database keeps the last applied file. To revert a
+  setting, upgrade with the previous file.
+- **Unlock:** remove the project or namespace from the file, or apply `{}`, and
+  upgrade. It keeps its last values and becomes editable. Removing
+  `bootstrap.projectSettings.configMap.name` alone does not unlock anything.
+- **Rebuild:** after the database is recreated, run `helm upgrade`. The Job
+  recreates the schema and the bootstrap project, then reapplies the file.
+- **Failure:** an invalid file, a sha256 mismatch or a missing Secret key fails
+  the Job before anything changes, and Helm stops the upgrade before any Pod
+  rolls.
+
 ### Partition policy
 
 The first successful bootstrap creates time-based partitions for the analytics
@@ -814,13 +1071,257 @@ has the partition arithmetic for long retention windows.
 |---|---|---|---|
 | `partition-maintenance` | `partitionMaintenance` | `0 1 * * *` | `pg_partman` maintenance for the analytics tables |
 | `progresses-partition-maintenance` | `progressesPartitionMaintenance` | `15 * * * *` | The same for `public.progresses` |
-| `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Refreshes target trends for the 3- and 7-day windows |
-| `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | `20 0 * * *` | Refreshes target trends for the 15- and 30-day windows |
+| `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Refreshes the hourly rollups shared by every target-trends window |
+| `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | Disabled (`""`) | Optional extra legacy schedule; repeats the same all-window refresh |
 
-Watch their most recent Jobs. Default partitions must stay empty: rows
-accumulating in a `*_default` table mean a partition is missing or maintenance
-is failing. [Inspect database partitions](#inspect-database-partitions) has
-the queries and the commands to run maintenance by hand.
+Target refresh uses a five-minute per-statement limit, a 45-minute Kubernetes
+active deadline, and no immediate failed-Job retries. The hourly schedule tries
+again on its next tick. `statementTimeout`, `activeDeadlineSeconds` and
+`backoffLimit` can be overridden under `targetTrendsRefresh`.
+
+The newest-first refresh order, per-bucket commits and 40-minute refresh-pass
+budget require a BEP image containing the refreshed `dbadmin` implementation;
+updating the chart alone does not change the command inside an older image.
+The chart passes only the existing `--statement-timeout` flag so images without
+the new optional `--run-timeout` flag still start. Those images remain bounded
+by Kubernetes' 45-minute active deadline; the updated image also applies its
+40-minute command default. A scheduled refresh can continue remaining history
+on subsequent runs.
+
+Watch their most recent Jobs. The partitioned tables have no default
+partition: the schema bootstrap Job (`dbadmin migrate`) and the maintenance
+Jobs drop every `*_default` table, rows included, and a row whose time falls
+outside every partition fails its own insert. Each table's partitions reach
+about `premake` intervals ahead of now, and that reach shrinks for as long as
+maintenance keeps failing.
+[Inspect database partitions](#inspect-database-partitions) has the queries
+and the commands to run maintenance by hand.
+
+## BigQuery analytics (optional)
+
+**Values:** `olap.bigquery`, `olap.cdc`, `gcpWorkloadIdentity`. Off by
+default.
+
+BigQuery analytics moves the dashboard's trend and analytics queries, and the
+matching MCP tools, from PostgreSQL to a BigQuery store in your own Google
+Cloud project. Datastream replicates a fixed list of PostgreSQL tables into
+BigQuery, and the API queries views and prepared tables there. BigQuery keeps
+rows after PostgreSQL's partition retention drops them, so analytics history
+can reach back further than `bootstrap.retentionDays`.
+
+| Reads BigQuery when enabled | Stays on PostgreSQL |
+|---|---|
+| Build and project trends | Ingestion and application state |
+| Cache and remote execution analytics | Build lists and individual build details |
+| Target and test analytics | Profile and change-impact trends |
+| Critical paths and build metrics | |
+| Failed and flaky action trends | |
+
+Build History charts combine BigQuery history with the most recent data from
+PostgreSQL.
+
+The store is provisioned outside the chart, by the OpenTofu module in
+`iac/gcp-analytics`. Follow its
+[setup guide](../../iac/gcp-analytics/README.md): it has the prerequisites,
+the order of the applies and a check for each one. The module builds the same
+tables and views as Hermetiq Cloud's store. It needs a GKE cluster with
+Workload Identity and application images 1.0.4 or later.
+
+### Chart steps
+
+Two steps of the guide's
+[apply order](../../iac/gcp-analytics/README.md#apply-order) are chart
+upgrades.
+
+1. **Publications and replication slots** (guide step 3), after the module's
+   first apply. Your DBA creates the PostgreSQL role Datastream connects as
+   before this upgrade; the guide has the SQL. Create a Secret with that
+   role's password, then set `olap.cdc` and upgrade:
+
+   ```bash
+   kubectl -n hermetiq create secret generic postgres-datastream \
+     --from-literal=password='<password>'
+   ```
+
+   ```yaml
+   olap:
+     cdc:
+       publicationPrefix: hermetiq_analytics   # the module's publication_prefix
+       role: datastream_user                    # the module's source_user
+       replicationSlots:
+         enabled: true
+         password:
+           existingSecret: postgres-datastream
+   ```
+
+   The schema Job's `dbadmin migrate` creates the `<prefix>_core` and
+   `<prefix>_cache` publications and grants the role `SELECT` on the
+   replicated tables. With `replicationSlots.enabled`, the same Job then
+   creates the two replication slots, connecting as the role. If the role
+   doesn't exist, or can read tables that aren't replicated, the Job fails
+   and Helm stops the upgrade.
+
+   Do this upgrade just before the module's `streams_enabled` apply. A slot
+   holds WAL from the moment it exists until its stream reads it.
+2. **Turning it on** (guide step 7), after the module's views and refresh
+   jobs exist. Copy the module's `bep_nats_env` output into `olap.bigquery`,
+   keep `olap.cdc` as it is, and upgrade:
+
+   ```yaml
+   olap:
+     bigquery:
+       enabled: true
+       project: acme-analytics       # QUERY_OLAP_BQ_PROJECT
+       dataset: hermetiq_analytics   # QUERY_OLAP_BQ_DATASET
+       location: europe-west1        # QUERY_OLAP_BQ_LOCATION
+       # Only if the output has them:
+       # landingDataset: ...         # QUERY_OLAP_BQ_LANDING_DATASET
+       # landingTablePrefix: ...     # QUERY_OLAP_BQ_LANDING_TABLE_PREFIX
+     cdc:
+       publicationPrefix: hermetiq_analytics
+       replicationSlots:
+         enabled: true
+         password:
+           existingSecret: postgres-datastream
+   # Only on an install that doesn't set gcpWorkloadIdentity yet:
+   gcpWorkloadIdentity:
+     enabled: true
+     serviceAccount: hermetiq-olap-reader@acme-analytics.iam.gserviceaccount.com   # reader_service_account
+   ```
+
+   Targets and Test Analytics report analytics as unavailable until their
+   first refresh publishes, about 15 minutes after the module's views apply.
+   That is expected; the guide's
+   [What to expect after turning it on](../../iac/gcp-analytics/README.md#what-to-expect-after-turning-it-on)
+   explains it.
+
+| Value | Default | Meaning |
+|---|---|---|
+| `olap.cdc.publicationPrefix` | empty | The module's `publication_prefix`. When set, the schema Job creates and checks the publications and grants, and partition maintenance waits for the streams |
+| `olap.cdc.role` | `datastream_user` | PostgreSQL role Datastream connects as, the module's `source_user`. You create it, with `REPLICATION` |
+| `olap.cdc.replicationSlots.enabled` | `false` | Create the two replication slots in the schema Job. A missing slot is created on every upgrade; existing slots are checked and never dropped |
+| `olap.cdc.replicationSlots.password.existingSecret`, `.existingSecretKey` | empty, `password` | Secret holding the role's password |
+| `olap.cdc.cacheStream` | `true` | The module's `cache_stream_enabled`. Keep it `true` |
+| `olap.bigquery.enabled` | `false` | Serve the analytics in the table above from BigQuery |
+| `olap.bigquery.project`, `.dataset`, `.location` | empty | From the module's `bep_nats_env` output |
+| `olap.bigquery.landingDataset`, `.landingTablePrefix` | empty | Set only when `bep_nats_env` has them |
+| `olap.bigquery.alerts` | off | [Freshness alerts](#freshness-alerts) |
+
+A `QUERY_OLAP_*` variable set in `api.env` overrides the value the chart
+derives from `olap.bigquery`.
+
+### Partition retention with replication
+
+Setting `olap.cdc.publicationPrefix` changes how the `partition-maintenance`
+CronJob expires data. Before it drops a replicated table's expired
+partitions, it requires both replication slots to be active and within 4 GiB
+of the current WAL position (`run-maintenance --require-cdc-caught-up`). That
+way PostgreSQL never drops rows BigQuery hasn't copied yet.
+
+- **Future partitions are not affected.** Every run creates them first,
+  whatever the slots say, so ingestion continues.
+- **A paused, stalled or not yet started stream stops the drops.** The
+  CronJob fails and the replicated tables keep growing until the stream
+  catches up. Watch the CronJob's Jobs and PostgreSQL's disk while a stream
+  is down. This includes the time between chart step 1 and the module's
+  streams apply.
+- **The guard follows `olap.cdc.publicationPrefix`, not
+  `olap.bigquery.enabled`.** It stays on while the API reads PostgreSQL, for
+  as long as the streams exist.
+- **`progresses-partition-maintenance` is unchanged,** because
+  `public.progresses` isn't replicated.
+
+Whenever you drop a replication slot, turn `olap.cdc.replicationSlots` off in
+the same change. Otherwise the next upgrade creates the slot again, nothing
+reads it, and PostgreSQL keeps WAL for it until the disk fills. If the stream
+is gone for good, remove `olap.cdc.publicationPrefix` too, or partition
+maintenance waits for a slot that will never catch up.
+
+### API identity
+
+The API reads BigQuery as the Google account in
+`gcpWorkloadIdentity.serviceAccount`, which the chart puts on its Kubernetes
+service account as the `iam.gke.io/gcp-service-account` annotation. Every
+Hermetiq Pod runs as that Kubernetes service account, and it maps to one
+Google account. That account needs READER on the analytics dataset and
+`roles/bigquery.jobUser` on the analytics project.
+
+- **If `gcpWorkloadIdentity` is already set**, for example for
+  [progress log storage](#progress-log-storage), trace profiles or output
+  files in Cloud Storage, keep it. Replacing it with the module's new reader
+  takes that storage access away from every Hermetiq Pod. Pass the account to
+  the module as `existing_service_accounts.reader`: the module grants it
+  READER, and you grant it `roles/bigquery.jobUser` on the analytics project.
+- **Otherwise**, let the module create the reader, with `reader_ksa` set to
+  this chart's service account (`bep-nats` in the release namespace by
+  default). The module grants both roles and the Workload Identity binding.
+  Then set `gcpWorkloadIdentity.serviceAccount` to the module's
+  `reader_service_account` output.
+
+### Rendering checks
+
+The chart refuses these combinations at `helm template` and `helm upgrade`,
+and the message names the value:
+
+- `olap.bigquery.enabled` without `project`, `dataset` and `location`.
+- `olap.bigquery.enabled` without `olap.cdc.publicationPrefix` while
+  `partitionMaintenance` is enabled. Retention would not wait for the
+  streams.
+- `olap.bigquery.enabled` with `images.bepNats.apiTag` older than 1.0.4. The
+  module's contract 1.1.0 holds back a project whose prepared history is far
+  behind, and an older API would show that project's partial data as
+  complete.
+- `olap.cdc.replicationSlots.enabled` without the prefix or the password
+  Secret, or with `images.bepNats.bootstrapTag` older than 1.0.4.
+- `olap.cdc.cacheStream: false` while `partitionMaintenance` is enabled. The
+  guard waits on both slots, so keep the module's cache stream on
+  (`cache_stream_enabled = true`).
+- `QUERY_OLAP_MODE` in `partitionMaintenance.env` or
+  `progressesPartitionMaintenance.env`. It changes how `run-maintenance`
+  treats the guard.
+
+The image checks read release-version tags only. With a custom tag, confirm
+yourself that the image is 1.0.4 or later.
+
+### Turning it off
+
+Set `olap.bigquery.enabled: false` and upgrade. The API reads PostgreSQL
+again, with PostgreSQL's retention as the limit on history, and the store is
+untouched. Leave `olap.cdc` as it is while the streams exist. To remove the
+store, follow
+[Removing the store](../../iac/gcp-analytics/README.md#operations) in the
+guide: the slots, `olap.cdc` and the streams have to go in the right order.
+
+### Freshness alerts
+
+With `olap.bigquery.enabled`, `olap.bigquery.alerts.enabled` renders a
+VictoriaMetrics VMRule, `hermetiq-olap-publication`, from the API's
+`hermetiq_olap_publication_status` metric. The metric reports the marker each
+refresh publishes, for the `target_trends` and `test_facts` families:
+
+| Alert | Fires when | Severity |
+|---|---|---|
+| `OLAPPublicationNotFresh` | A family's marker has been stale, invalid or unreadable for 15m, or missing after having been stale, so the API refuses its reads | critical |
+| `OLAPPublicationMissing` | No marker for 1h and none stale in 7d, as before a new install's first refresh | warning |
+| `OLAPPublicationStatusAbsent` | No API pod has reported the metric for 30m, so the other two can't fire. | warning |
+
+It needs the VictoriaMetrics operator CRDs, the API's OTLP metrics
+(`otel.endpoint`) reaching that VictoriaMetrics, and application images 1.0.4
+or later.
+
+The rules group `by (family)`. When several installs share one metrics store,
+add the labels that tell them apart with `olap.bigquery.alerts.groupBy`, or
+one install's fresh marker hides another's stale one. Use labels that are on
+the exported series, such as the OTLP resource attributes
+`[k8s.cluster.uid, k8s.namespace.name]` when your collector sets them; labels
+with dots are quoted in the rules. `family` and `status` can't be used.
+
+`olap.bigquery.alerts.namespaceOverride` and `.labels` place the VMRule where
+your operator picks it up.
+
+These alerts cover a refresh that stops publishing. The module's own Cloud
+Monitoring alert covers a refresh that fails; see
+[Alerting](../../iac/gcp-analytics/README.md#alerting) in the guide.
 
 ## Routing
 
@@ -833,7 +1334,7 @@ selects `routing.provider: gateway` and names the Gateway.
 
 | `routing.provider` | Use with | Renders |
 |---|---|---|
-| `gateway` | Envoy Gateway, or another Gateway API controller that supports `GRPCRoute` | `GRPCRoute` for BEP and the gRPC API; `HTTPRoute` for the web API, dashboard, MCP, and Grafana; the [Envoy Gateway policies](#envoy-gateway-policies) |
+| `gateway` | Envoy Gateway, [kgateway](#kgateway), or another Gateway API controller that supports `GRPCRoute` | `GRPCRoute` for BEP and the gRPC API; `HTTPRoute` for the web API, dashboard, MCP, and Grafana; the policies that [`gateway.policies`](#gateway-policies) selects |
 | `gateway-httproute-only` | GKE Gateway, which supports `HTTPRoute` but not `GRPCRoute` | `HTTPRoute` for every host; a GKE `HealthCheckPolicy` and `GCPBackendPolicy` |
 | `contour` | Contour | `HTTPProxy` for every host |
 | `ingress` | ingress-nginx | `Ingress` for every host, with the class from `ingress.className` (default `nginx`) |
@@ -892,6 +1393,25 @@ Options 2 and 3 need cert-manager in the cluster, and `tls.secretName` cannot
 be combined with `tls.certificate.enabled`. Without cert-manager, provide the
 TLS Secrets that the routes reference yourself.
 
+### Gateway policies
+
+**Values:** `gateway.policies`.
+
+With `routing.provider: gateway`, the chart renders policies next to the
+standard routes for the Gateway API implementation that `gateway.policies`
+names:
+
+| `gateway.policies` | Use with | Renders |
+|---|---|---|
+| `envoyGateway` (default) | Envoy Gateway | The [Envoy Gateway policies](#envoy-gateway-policies) |
+| `kgateway` | kgateway 2.3 or later | A `TrafficPolicy` per route with the same timeouts and CORS; see [kgateway](#kgateway) |
+| `none` | Any other Gateway API implementation | No policies; see [Other Gateway API implementations](#other-gateway-api-implementations) |
+
+The policy kinds exist only where their implementation is installed, so a
+mismatch fails the install on unknown kinds. With `kgateway` or `none`, the
+chart renders no Envoy Gateway kind, including the timeout policies that
+`assistant.enabled` adds.
+
 ### Envoy Gateway policies
 
 With `routing.provider: gateway`, the chart renders Envoy Gateway
@@ -899,15 +1419,19 @@ With `routing.provider: gateway`, the chart renders Envoy Gateway
 
 | Kind | Purpose | Toggle |
 |---|---|---|
-| `BackendTrafficPolicy` | Active health checks and route timeouts for the BEP, gRPC API, `bbcal`, web API, and MCP routes, one policy each | `gateway.healthChecks.enabled`, `gateway.timeouts.enabled` |
-| `SecurityPolicy` | CORS for the Gateway and for the MCP route | `gateway.cors.enabled` |
+| `BackendTrafficPolicy` | Active health checks and route timeouts for the BEP, gRPC API, `bbcal`, web API, and MCP routes; timeouts for the dashboard BFF | `gateway.healthChecks.enabled`, `gateway.timeouts.enabled` |
+| `SecurityPolicy` | CORS for the BEP gRPC, API gRPC, API web, and MCP routes | `gateway.cors.enabled` |
 | `ClientTrafficPolicy` | [Client connection tuning](#client-connection-tuning-for-high-rtt-clients) | `gateway.clientTrafficPolicy.enabled`, off by default |
+| `EnvoyPatchPolicy` | Preserve gRPC-web on the dashboard's same-origin API path | `gateway.dashboardGrpcWeb.enabled`, on by default |
 
 Health checks probe gRPC routes over TCP and HTTP routes on unauthenticated
-readiness or metadata endpoints. The dashboard and Grafana routes get no
-`BackendTrafficPolicy`. The Gateway-wide CORS policy (`gateway-cors-policy`)
-and the `ClientTrafficPolicy` are created in the Gateway's namespace, because
-a policy must live beside the Gateway it targets.
+readiness or metadata endpoints. The dashboard gets a timeout-only policy,
+`<dashboard-route>-timeouts`, without active health checks. Grafana gets no
+`BackendTrafficPolicy`. The CORS policies (`gateway-cors-policy` for BEP gRPC,
+API gRPC, and API web; `mcp-cors-policy` for MCP) live in the release namespace
+beside the routes they target; `ClientTrafficPolicy` and `EnvoyPatchPolicy` are
+created in the Gateway's namespace, because a Gateway-scoped policy must live
+beside the Gateway it targets.
 
 Health checks and timeouts for a route share one `BackendTrafficPolicy`, named
 `<route>-health-check`. Envoy Gateway does not merge policies of the same kind
@@ -915,35 +1439,179 @@ that target the same route at the same level: it applies the oldest and marks
 the rest `Overridden=True`. Keep that in mind before adding policies of your
 own.
 
-On a `GRPCRoute`-capable controller that is not Envoy Gateway, these kinds do
-not exist and the install fails on unknown kinds. Disable them:
+These kinds render only while `gateway.policies` is `envoyGateway`, the
+default; see [Gateway policies](#gateway-policies). The toggles in the table
+turn single policies off. They do not remove the API gRPC and dashboard
+timeout policies while the assistant is on, because those carry the
+assistant's streaming timeout.
+
+### kgateway
+
+```yaml
+routing:
+  provider: gateway
+gateway:
+  policies: kgateway
+```
+
+kgateway 2.3 or later is needed; earlier releases cannot attach a
+`TrafficPolicy` to a `GRPCRoute`. The chart renders one `TrafficPolicy` per
+route, named `<route>-traffic`, from the values it uses on Envoy Gateway:
+
+| Route | `timeouts.request` by default | CORS |
+|---|---|---|
+| `bep-cloud-grpc` | `0s` | The dashboard host, with credentials |
+| `api-cloud-grpc` | `300s` | The dashboard host, with credentials |
+| `api-web` | `300s` | The dashboard host, with credentials |
+| `dashboard` | `300s` | None; the dashboard calls its own host |
+| `mcp` | `300s` | Any `https://` origin, without credentials |
+| `bbcal-grpc`, when `gateway.routes.bbcalGrpcEnabled` is true | `0s` | None |
+
+The request timeouts come from `gateway.timeouts.<route>.requestTimeout`, and
+with `assistant.enabled: true` the API gRPC and dashboard routes get at least
+`assistant.streamTimeoutSeconds`, as on Envoy Gateway; see
+[Route timeouts](#route-timeouts). The CORS rules come from `gateway.cors`,
+with `maxAge` in whole seconds. Without these policies, kgateway's Envoy ends
+each request 15 seconds after the client finishes sending. On the BES route
+that cuts the end of each upload, where Bazel waits for the publisher to
+acknowledge the last events, and on the API routes it cuts long queries.
+
+Some Envoy Gateway settings have no kgateway counterpart in the chart, and
+none is needed:
+
+- **Health checks** (`gateway.healthChecks`). Envoy sends traffic only to
+  Pods whose readiness probes pass.
+- **`maxStreamDuration` and `connectionIdleTimeout`.** Envoy's defaults
+  apply: no stream limit and a one-hour idle timeout.
+- **Dashboard gRPC-web exception** (`gateway.dashboardGrpcWeb`). kgateway
+  adds no gRPC-web filter, so the dashboard's gRPC-web calls reach it
+  unchanged; see
+  [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding).
+- **HTTP/2 to the backends.** kgateway uses HTTP/2 to a backend when the
+  Service port declares it, and the chart's gRPC Services set
+  `appProtocol: kubernetes.io/h2c`.
+- **Client connection tuning** (`gateway.clientTrafficPolicy`). kgateway
+  keeps Envoy's default buffers and HTTP/2 windows unless a `ListenerPolicy`
+  sets them. Consider one only if large uploads fail; see
+  [Client connection tuning](#client-connection-tuning-for-high-rtt-clients).
+
+After the install, check that kgateway accepted each policy: the `Accepted`
+and `Attached` conditions under `status.ancestors` should be `True`.
+
+```bash
+kubectl -n hermetiq get trafficpolicies
+kubectl -n hermetiq describe trafficpolicy bep-cloud-grpc-traffic
+```
+
+With the BES route's timeout removed, Bazel's `--bes_timeout` bounds the
+upload; see
+[Bazel client settings](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bazel-client-settings.md).
+Set `gateway.policies: kgateway` in the Buildbarn chart too; it also renders
+the frontend circuit breaker. See its
+[kgateway](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/README.md#kgateway)
+section.
+
+### Other Gateway API implementations
+
+On a Gateway API implementation other than Envoy Gateway or kgateway, set
+`gateway.policies: none`. The chart then renders only `GRPCRoute` and
+`HTTPRoute` resources. Give the routes the same limits with that
+implementation's own policies:
+
+- **Route timeouts.** Envoy-based implementations apply a 15-second timeout
+  to a route that sets none. Remove the timeout on `bep-cloud-grpc`, and give
+  `api-cloud-grpc`, `api-web`, `dashboard` and `mcp` 300 seconds, or at least
+  `assistant.streamTimeoutSeconds` with the assistant on.
+  [Route timeouts](#route-timeouts) explains each value.
+- **CORS** on `bep-cloud-grpc`, `api-cloud-grpc` and `api-web` for the
+  dashboard host, and on `mcp` for any HTTPS origin without credentials, with
+  the methods and headers in `gateway.cors`.
+- **gRPC-web.** If the implementation translates gRPC-web to gRPC, it must
+  not do so on the dashboard host; see
+  [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding).
+- **Client buffers and HTTP/2 windows.** The optional `ClientTrafficPolicy`
+  exists because Envoy Gateway's defaults are small. Other implementations
+  have their own defaults; check them if large requests fail.
+
+### Dashboard gRPC-web forwarding
+
+The dashboard's `/grpc/` calls pass through oauth2-proxy and nginx before reaching
+the API's gRPC-web adapter. They must keep their gRPC-web framing along this
+HTTP/1.1 path. Envoy Gateway's shared gRPC-web filter otherwise translates them
+to native gRPC too early, producing HTTP 505 even though `/auth/me` succeeds.
+
+With `routing.provider: gateway`, the chart's `EnvoyPatchPolicy` disables that
+translation only for the configured dashboard hostname. The API and Buildbarn
+hosts keep their existing translation, and other virtual-host filters are
+preserved. The policy is not rendered for Contour, ingress-nginx, or GKE's
+`gateway-httproute-only` provider.
+
+> **Contour is not verified for the dashboard in this release.** Contour's
+> Envoy enables the same gRPC-web translation on every route and has no
+> per-route setting to turn it off, so dashboard queries under
+> `routing.provider: contour` are expected to return HTTP 505 while sign-in
+> works. The API, MCP and BEP hosts are not affected. The install notes repeat
+> this warning. Verify a dashboard query after installing, or use
+> `routing.provider: gateway` with Envoy Gateway or kgateway, or `ingress`.
+> kgateway, ingress-nginx and GKE's load balancer do not translate gRPC-web
+> and need no exception.
+
+Enable patch policies in the Envoy Gateway controller before installing Hermetiq.
+For the controller's Helm chart, merge this into its existing values:
+
+```yaml
+config:
+  envoyGateway:
+    extensionApis:
+      enableEnvoyPatchPolicy: true
+```
+
+Restart the controller after updating its configuration. See the
+[Envoy Gateway patch-policy guide](https://gateway.envoyproxy.io/v1.7/tasks/extensibility/envoy-patch-policy/)
+for the controller setup. This controller setting is separate from the Hermetiq
+chart's values:
 
 ```yaml
 gateway:
-  cors:
-    enabled: false
-  timeouts:
-    enabled: false
-  healthChecks:
-    enabled: false
-  clientTrafficPolicy:
-    enabled: false
+  dashboardGrpcWeb:
+    enabled: true
+    listenerNames: [https]
 ```
 
-Two caveats apply. With `assistant.enabled: true` the chart still renders the
-API gRPC route's `BackendTrafficPolicy`, because it carries the assistant's
-streaming timeout. And without the timeout policies, whatever default route
-timeout your controller applies governs long-lived gRPC streams; check that it
-does not truncate BES uploads.
+Set `listenerNames` to every HTTPS listener serving the dashboard. The default
+is `https`; the chart supports per-Gateway HTTPS listeners and derives each
+route-configuration name as `<Gateway namespace>/<Gateway name>/<listener>`.
+This HTTPS format is unchanged by Envoy Gateway's `XDSNameSchemeV2`; the policy
+has been verified with v1.7.2. See the
+[xDS naming reference](https://gateway.envoyproxy.io/v1.8/tasks/extensibility/envoy-patch-policy/#xds-name-scheme-v2).
+
+For plaintext HTTP listeners with `XDSNameSchemeV2`, route-configuration names
+use `http-<port>`. With `mergeGateways`, Envoy Gateway requires the patch policy
+to target the GatewayClass. For either layout, install an operator-managed
+dashboard exception using the actual xDS names and target, then set
+`gateway.dashboardGrpcWeb.enabled: false` to avoid rendering this chart's
+per-Gateway policy. The exception must preserve gRPC-web on the dashboard host;
+disabling the chart policy alone does not correct the transport.
+
+Confirm the applicable `EnvoyPatchPolicy` reports `Programmed=True` after the
+upgrade, and verify a dashboard gRPC call as well as sign-in. A policy that
+names a missing listener cannot protect that route. On another Gateway
+implementation, `gateway.policies: kgateway` or `none` leaves the policy out.
 
 ### Route timeouts
 
 `gateway.timeouts` sets Envoy Gateway timeouts on the chart's gRPC, web API,
-and MCP routes. It applies to `routing.provider: gateway` only and is on by
-default. Without it, Envoy applies its 15-second default route timeout. The
-other providers already bound the same backends: Contour through
-`contour.httpProxy.responseTimeout` and GKE through
-`gateway.gke.backendPolicy.timeoutSec`, both 300 seconds.
+dashboard, and MCP routes. It applies to `routing.provider: gateway` only
+and is on by default. With `gateway.policies: kgateway`, the request timeouts
+go into kgateway `TrafficPolicy` resources instead; see [kgateway](#kgateway). Without it, Envoy applies its 15-second default route timeout. The
+other providers bound the gRPC routes and the dashboard route with one
+setting each, 300 seconds by default: Contour through
+`contour.httpProxy.responseTimeout`, nginx Ingress through
+`ingress.grpc.proxyReadTimeoutSeconds` and `proxySendTimeoutSeconds`, and GKE
+through `gateway.gke.backendPolicy.timeoutSec`. The dashboard route is
+included because the dashboard's own API calls arrive on it. With the
+assistant enabled, the API and dashboard bounds are raised to at least
+`assistant.streamTimeoutSeconds` on every provider.
 
 | Route | `requestTimeout` | `maxStreamDuration` |
 |---|---|---|
@@ -951,12 +1619,13 @@ other providers already bound the same backends: Contour through
 | `apiGrpc` | `300s` | not set |
 | `bbcalGrpc` | `0s` | `0s` |
 | `apiWeb` | `300s` | not set |
+| `dashboard` | `300s` | not set |
 | `mcp` | `300s` | `0s` |
 
 `"0s"` disables a timeout; it does not mean "immediate". A value that is not
 set is omitted, which leaves Envoy's own default in place. Each of these
-routes also sets `connectionIdleTimeout: 1h`. The dashboard and Grafana routes
-have no chart-managed timeouts.
+routes also sets `connectionIdleTimeout: 1h`. Grafana has no chart-managed
+timeouts.
 
 Envoy measures a route timeout from the end of the downstream request (the
 client's half-close) to the completed upstream response. It therefore does not
@@ -985,23 +1654,27 @@ clients half-close immediately. That explains the defaults:
   worst case: the client half-closes immediately, so a 15-second cap covers
   the entire blob download. The defaults mirror the Buildbarn chart's frontend
   timeouts.
-- `apiWeb`: the dashboard's REST and gRPC-web traffic. The same analytics
-  queries that reach `apiGrpc` arrive over this route, so it gets the same
-  bound.
+- `apiWeb`: REST and gRPC-web traffic on the external API hostname. Analytics
+  queries receive the same bound as `apiGrpc`.
+- `dashboard`: same-origin browser REST and gRPC-web calls through the
+  authenticated dashboard BFF, with the same bound as the external API.
+  Assistant streams also use this route, so enabling the assistant raises its
+  request and stream limits to at least `assistant.streamTimeoutSeconds`.
 - `mcp`: streamable-HTTP MCP traffic. A tool call can run a wide-time-range
   analytics query while the response stream stays open, so it needs the same
   headroom as `apiGrpc`.
 
 Set `gateway.timeouts.enabled: false` to drop the chart-managed timeouts and
-keep the health checks. With `assistant.enabled: true`, the API gRPC route's
-request and stream limits are raised to at least
+keep the health checks. With `assistant.enabled: true`, the API gRPC and
+dashboard routes retain timeout policies even when ordinary timeouts are
+disabled, and their request and stream limits are raised to at least
 `assistant.streamTimeoutSeconds`; see [Streaming timeout](#streaming-timeout).
 
 ### Client connection tuning for high-RTT clients
 
 `gateway.clientTrafficPolicy.enabled: true` renders an Envoy Gateway
 `ClientTrafficPolicy` for the client-to-Envoy leg. It applies to
-`routing.provider: gateway` only. The chart default is off and the starter
+`routing.provider: gateway` with `gateway.policies: envoyGateway` only. The chart default is off and the starter
 values turn it on; enable it when Bazel clients are far from the cluster.
 
 Envoy Gateway's own defaults are conservative for build traffic. The chart's
@@ -1070,8 +1743,9 @@ installing the cache itself.
 
 ## NATS ingest and stream configuration
 
-**Values:** `nats`, `app.streamPartitionCount`. The starter sets `nats.url`
-and a partition count of 4.
+**Values:** `nats`, `app.streamPartitionCount`,
+`subscriber.dropUnknownInvocations`. The starter sets `nats.url` and a
+partition count of 4.
 
 `nats.url` is the NATS client endpoint and is required. Hermetiq creates its
 own streams there. [NATS JetStream](#nats-jetstream) under the prerequisites
@@ -1125,9 +1799,15 @@ Each of the first four has a dead-letter stream (`BEP_DLQ_STREAM`,
 24 hours, or 6 hours for actions.
 
 Only the build-tool stream is replicated, because the whole ingest path
-depends on it; that is why [NATS needs three servers](#nats-jetstream). An
-existing stream keeps the settings it was created with. To change the
-configuration, copy the packaged file, edit it, and point
+depends on it; that is why [NATS needs three servers](#nats-jetstream). At
+startup, Hermetiq updates managed streams' `maxAge` and any configured
+positive `maxBytes` limit in place. It also repairs the action dead-letter
+stream's subjects to accept current and legacy publishers. Other subjects, storage,
+replicas and retention policy keep their live values; changing the JSON alone
+does not update them. The
+[BB CAL dead-letter repair](#repair-the-bb-cal-dead-letter-stream) below
+covers streams created with the older subject pattern. To change the
+configuration file, copy the packaged file, edit it, and point
 `nats.streamConfig.existingConfigMap` at your own ConfigMap:
 
 ```yaml
@@ -1158,6 +1838,62 @@ server does not cap the pipeline first. `storeBatchMaxEvents`,
 `storeBatchMaxWait`, and `storeBatchParallelism` control how database calls
 are coalesced. These are advanced settings. Start with the packaged file and
 change them only with ingest, NATS, and database telemetry in view.
+
+### Actions without a known invocation
+
+`subscriber.dropUnknownInvocations` defaults to `false`, preserving the
+normal retry and dead-letter behavior for Bazel actions and actions without
+a tool name whose invocation is not yet known. Unknown invocations explicitly
+attributed to non-Bazel tools are already dropped. To discard unknown-invocation
+actions from every tool immediately:
+
+```yaml
+subscriber:
+  dropUnknownInvocations: true
+```
+
+This sets `BBCAL_DROP_UNKNOWN_INVOCATIONS=true` on every subscriber.
+
+When enabled, the subscriber acknowledges and drops an action as soon as
+the invocation lookup confirms it is missing, including on the first
+delivery. These actions do not enter the DLQ. Database and lookup failures
+still retry; they are not treated as a missing invocation. Dropped actions
+are counted by
+`hermetiq_remote_actions_dropped_total{reason="unknown_invocation"}`
+without a per-action log line.
+
+Enable this only when actions without ingested BEP invocations are expected
+and their analytics are not needed. An action can arrive before its BEP
+invocation: dropping on the first miss loses that action's analytics even
+if the invocation arrives later. Changing the value rolls the subscriber
+Deployments. Configure this through the value above, rather than duplicating
+the variable in `subscriber.env`.
+
+### Build event backpressure
+
+Bazel streams build events to the publisher, `bep-nats-pub`, which stores
+each one in its partition's `BEP_BUILD_TOOL_<i>` stream and acknowledges it to
+Bazel once JetStream has stored it. The publisher caps how many stores can
+wait on JetStream at once and retries a failed store a few times. When
+JetStream stays slow, for example while a NATS server restarts or its disk is
+busy, the publisher logs and returns one of these errors, and Bazel retries:
+
+- `UNAVAILABLE: failed to publish to JetStream subject '...': nats: timeout waiting for ack`
+- `RESOURCE_EXHAUSTED: JetStream async publish capacity unavailable for subject '...'`
+
+At the end of the build, Bazel waits for the publisher to acknowledge every
+event, for at most `--bes_timeout`. If that runs out, Bazel exits with code 38
+although the build succeeded. To ride out a few minutes of backpressure:
+
+- Set `--bes_timeout` to 300–600 seconds on the clients; see
+  [Bazel client settings](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bazel-client-settings.md#build-event-upload).
+- Leave the BES route without a Gateway timeout, so that `--bes_timeout` is
+  the only limit; see [Route timeouts](#route-timeouts) and
+  [Other Gateway API implementations](#other-gateway-api-implementations).
+- Size NATS rather than the publisher. More publisher replicas don't help,
+  because the wait is on JetStream. Run three NATS servers with the CPU,
+  memory and low-latency disk in
+  [Large-scale deployments](#large-scale-deployments-and-high-throughput-ingest).
 
 ## Observability
 
@@ -1240,11 +1976,9 @@ through their ReplicaSet and Deployment owners, excluding pods created before
 the current Deployment. The ownership selection is fixed at the requested
 window end; query length does not grow with pod churn. Custom overrides of
 `rbeContainerCpuRequestPercent` and `rbeContainerMemoryRequestPercent` must
-use the `${poolPods}` expression in both usage and request sums, replacing
-the former `${pods}` name-list matcher. Exact prior packaged defaults are
-upgraded automatically by the API; refresh customized legacy keys from the
-packaged file when upgrading an external ConfigMap. Override `rbePoolPods` too if your
-installation renames the Kubernetes ownership metrics or labels.
+use the `${poolPods}` expression in both usage and request sums. Override
+`rbePoolPods` too if your installation renames the Kubernetes ownership
+metrics or labels.
 
 The templates load at API startup. After changing an external ConfigMap,
 change `promqlQueries.rolloutChecksum` or restart the API; see
@@ -1317,7 +2051,8 @@ chart default is off.
 Workload identity gives the Hermetiq Pods a cloud identity without stored
 keys. Only the features that read or write object storage need it:
 [progress log storage](#progress-log-storage), trace profiles, and output
-files. Those features support Google Cloud Storage and Azure Blob Storage.
+files. All three support Google Cloud Storage and Azure Blob Storage; progress
+log storage also supports [S3-compatible stores](#s3-compatible-storage).
 Remove the starter's block outside GKE, and on GKE if you use none of them.
 
 ```yaml
@@ -1353,21 +2088,39 @@ ServiceAccount and to the API, publisher, subscriber, bootstrap, and
 maintenance Pods, but not to the dashboard or the Grafana proxy, and it adds
 the `azure.workload.identity/client-id` annotation to the ServiceAccount.
 
-For another identity mechanism, set `serviceAccount.annotations`. Grant the
-resulting identity only the object-storage permissions that the enabled
-features need: progress-log storage needs read and write access for the
-subscribers, and trace and output-file features may need additional read
-access.
+For another identity mechanism, set `serviceAccount.annotations`. On EKS, for
+example, IRSA is the role annotation below; EKS Pod Identity needs no chart
+value, only a Pod Identity association for the `bep-nats` ServiceAccount.
+
+```yaml
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::<account>:role/<role>
+```
+
+Pods pick up a new identity only when they start. After adding the
+annotation or a Pod Identity association, restart the API, publisher and
+subscriber Deployments:
+
+```bash
+kubectl -n hermetiq rollout restart deployment \
+  -l 'app.kubernetes.io/component in (api,publisher,subscriber)'
+```
+
+Grant the resulting identity only the object-storage permissions that the
+enabled features need: progress-log storage needs read and write access for
+the subscribers and API Pods, and trace and output-file features may need
+additional read access.
 
 ## Application settings
 
-**Values:** `app`. The starter sets the partition count, the admin emails,
-cache-event queries, and repository URL normalization.
+**Values:** `app`. The starter sets the partition count, cache-event queries,
+and repository URL normalization. Configure administrator groups under
+`authorization`; see [Admin access](#admin-access).
 
 | Value | Chart default | Starter | Purpose |
 |---|---|---|---|
 | `app.streamPartitionCount` | `9` | `4` | Number of ingest partitions; see [Stream partitions](#stream-partitions) |
-| `app.adminEmails` | `[]` | `[]` | Users granted the admin role; see [Admin access](#admin-access) |
 | `app.cacheEventsEnabled` | `false` | `true` | Cache-event queries and MCP tools; see [Cache-event analytics](#cache-event-analytics) |
 | `app.normalizeRepoUrls` | `false` | `true` | Stores the SSH, HTTPS, and scp-style forms of one git remote under a single host/owner/repo key, so per-repository analytics group together |
 | `app.grpcAuthUserProvider` | `jwks` | | Identity provider type for the API and publisher; see [gRPC authentication](#grpc-authentication) |
@@ -1384,8 +2137,23 @@ their chart defaults in the starter.
 ## Authentication and SSO
 
 **Values:** `oidc`, `api.jwt`, `publisher.jwks`, `publisher.trustedCalCidrs`,
-`app.adminEmails`, `dashboard.oauth2Proxy`, `grafana.oauth2Proxy`. The starter
-sets the issuer and the OAuth client Secret.
+`authorization`, `api.scim`, `bootstrap.administratorRoster`, `dashboard.oauth2Proxy`,
+`grafana.oauth2Proxy`. The starter sets the issuer and the OAuth client Secret;
+configure project grants and administrator groups for your installation.
+
+These controls answer different questions:
+
+| Control | What it decides |
+|---|---|
+| `dashboard.oauth2Proxy.emailDomains` and `allowedGroups` | Who may sign in through the shared UI proxies. Passing this gate grants no Hermetiq or Grafana role. |
+| `api.jwt.groupsClaim`, `publisher.jwks.groupsClaim` | Which verified JWT claim contains group names. These fields name a claim; they do not grant a role. |
+| `authorization.administratorGroups` or the default verified admin group | Who administers the Hermetiq installation. See [Admin access](#admin-access). |
+| `bootstrap.administratorRoster` | Optionally maintains the members of one dedicated SCIM administrator group from Helm values. See [Administrator roster](#optional-helm-managed-administrator-roster). |
+| `authorization.defaultAccess`, project memberships, `groupBindings`, and `serviceAccounts` | Which projects a principal may access and whether they have Viewer, Builder, or project Admin permissions. |
+| Grafana's own organization roles | What a signed-in user may do in Grafana. Hermetiq project and installation roles do not assign Grafana roles. |
+
+The [dashboard BFF](#browser-authorization-and-independent-jwt-profiles) transports
+the signed-in user's token to the API; the API makes the permission decisions.
 
 Three kinds of caller reach Hermetiq: browsers, which sign in through
 oauth2-proxy; clients of the gRPC API, BEP ingest, and MCP endpoints, which
@@ -1401,6 +2169,10 @@ step covers the IdP side.
 | Machine-to-machine client | Audience `https://bep.<domainBase>`, with the client authorized for it | Bazel's BEP token (`--bes_backend`) |
 | MCP resource | Identifier `https://mcp.<domainBase>/mcp`, with Dynamic Client Registration | MCP clients such as Claude Code, Cursor, and Codex |
 
+Microsoft Entra ID needs a different set of registrations and has no Dynamic
+Client Registration; see the
+[Microsoft Entra ID guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/entra-id.md).
+
 ### OIDC provider
 
 Set the issuer once and the chart wires it into every consumer:
@@ -1413,8 +2185,9 @@ oidc:
 The value feeds `api.jwt.issuer`, `api.jwt.jwksUrl`, `publisher.jwks.issuer`,
 `publisher.jwks.url`, and `dashboard.oauth2Proxy.oidcIssuerUrl`. The JWKS URL
 defaults to `/.well-known/jwks.json` under the issuer; set `oidc.jwksUrl` if
-your provider publishes its keys elsewhere. A value set on an individual
-component still wins. Use the exact issuer string that appears in your tokens,
+your provider publishes its keys elsewhere. An issuer or URL set on an individual
+component still wins. Select an explicit `publisher.jwks.source` to use independent
+publisher keys, as described below. Use the exact issuer string that appears in your tokens,
 including a trailing slash if there is one.
 
 The issuer cannot supply the token audiences or the Buildbarn trust boundary.
@@ -1426,9 +2199,12 @@ The API and the publisher run the same application process, `bep-nats`, and
 that process verifies bearer tokens itself: for the gRPC API and the MCP
 endpoint in the API Pods, and for BEP ingest in the publisher Pods. It is
 configured through `GRPC_AUTH_*` environment variables; `JWKS_*` variables
-are not recognized. The API Pods keep a `grpc-auth-proxy` sidecar only for
-gRPC-web framing and CORS. The process strips caller-supplied identity
-headers, including `X-Forwarded-User`, before it authenticates.
+are not recognized. The API Pods keep a `grpc-auth-proxy` sidecar for gRPC-web
+framing and CORS; in single-issuer mode it still verifies JWTs against `JWT_*`
+and rejects invalid tokens before forwarding, while in `api.jwt.profiles` mode
+it runs in forward-only mode and delegates all verification to the core. The
+core strips caller-supplied identity headers, including `X-Forwarded-User`,
+before it authenticates.
 
 `app.grpcAuthUserProvider` (default `jwks`) selects the verifier and is
 required; the process refuses to start without it. There is no "off" setting:
@@ -1445,7 +2221,10 @@ publisher, choose one configuration mode each.
    | API | `api.jwt.audience` | The dashboard's oauth2-proxy client ID, read from the client Secret. The chart always adds the MCP resource URLs to it. If the dashboard oauth2-proxy is disabled, set this value; the chart refuses to render otherwise. |
 
    Group membership is read from the claim named by `api.jwt.groupsClaim` and
-   `publisher.jwks.groupsClaim`, both `hermetiq/roles` by default.
+   `publisher.jwks.groupsClaim`, both `hermetiq/roles` by default. For example,
+   `groupsClaim: hermetiq/roles` reads the array in `"hermetiq/roles":
+   ["engineering"]`; it does not assign the engineering group any project role.
+   Assign that group's permissions through the policy below.
 
 2. Custom environment. Set the component's `enabled: false` and put a
    complete contract in `api.env` or `publisher.env`: exactly one non-empty
@@ -1463,6 +2242,313 @@ because that would produce duplicate or conflicting entries.
 
 Buildbarn's completed-action calls carry no token. They are admitted only
 through `publisher.trustedCalCidrs`, described next.
+
+### Independent publisher signing keys and rotation
+
+`publisher.jwks.source` selects the publisher's public key source while leaving
+dashboard/API OIDC configuration intact:
+
+| Source | Required publisher value | Behavior |
+|---|---|---|
+| `auto` (default) | Any of the values below | Use the publisher URL, then the inherited OIDC URL, then the Secret or inline JSON. Helm notes identify local keys shadowed by the inherited URL. |
+| `url` | `publisher.jwks.url` | Fetch only this URL; do not inherit the global OIDC URL. |
+| `inline` | `publisher.jwks.json` | Render a Secret containing this public JWK set and mount it as a file. A keyset change rolls the publisher Pods. |
+| `secret` | `publisher.jwks.existingSecret` | Mount this Secret, which must contain `jwks.json`, as a projected directory without `subPath`. |
+
+Explicit modes require `publisher.jwks.enabled=true` and reject other nonempty
+publisher key-source values. Global `oidc` values may remain set. In `auto`, a
+local keyset shadowed by a URL is not trusted; select `inline` or `secret` to
+use it. `enabled=false` still means the custom-environment configuration
+mode above, not disabled token validation.
+
+For CI signing its own RS256 JWTs while dashboard users log in through Okta:
+
+```yaml
+publisher:
+  jwks:
+    source: inline
+    issuer: https://ci.example.com/hermetiq
+    audience: hermetiq-bep
+    # Use service only when this entire trusted profile represents machines.
+    principalKind: service
+    json: |
+      {"keys":[{"kty":"RSA","use":"sig","alg":"RS256","kid":"ci-1","n":"REPLACE_WITH_PUBLIC_MODULUS","e":"AQAB"}]}
+```
+
+Keep the private signing key with the issuer. Match `iss`, `aud` and the JWT header's
+`kid`; use a stable `sub` such as `buildkite-ci`. This configures BEP authentication;
+configure Buildbarn's issuer/audience/keys separately for cache or execution traffic.
+
+Both `publisher.jwks` and `api.jwt` expose `refreshInterval` (default `1h`),
+`refreshRateLimit` (`5m`), `refreshTimeout` (`10s`) and `fileReloadInterval` (`10s`).
+They render the corresponding `GRPC_AUTH_JWKS_*` durations. The verifier validates
+positive durations and limits the file reload interval to ten seconds. URL-backed
+verification also refreshes on an unknown `kid`, subject to the refresh rate limit.
+Mounted file reload starts once Kubernetes projects the update; projection latency
+is additional. Inline updates roll Pods; existing-Secret updates do not require a
+chart upgrade.
+
+With single-issuer authentication, `api.env` and `publisher.env` can also set
+`GRPC_AUTH_PRINCIPAL_KIND` and the four `GRPC_AUTH_JWKS_*` refresh/reload
+settings. Each explicit environment override takes precedence over the
+corresponding `api.jwt` or `publisher.jwks` field and is rendered once.
+Independent JWT profiles require these settings inside each profile instead.
+
+Publish overlapping old/new keys before switching signing keys, then replace
+credentials and retire the old key deliberately. Multi-key overlap requires JWTs
+to carry `kid`. Removing a key invalidates new requests using it, including requests
+with still-unexpired long-lived JWTs. A credential helper forwards the JWT and does
+not perform key rotation itself.
+
+`principalKind` defaults to `human` and can be `service` for a
+machine-only credential profile. It renders `GRPC_AUTH_PRINCIPAL_KIND`; the verifier
+does not assume a provider's optional `idtyp` claim is present. Explicit service
+registrations in the project policy identify registered machines even when they
+share a profile with humans.
+
+### Project access policy
+
+The chart enforces project authorization for the API and dashboard. Publisher
+authorization is enabled by default (`ENFORCE_PUB_AUTHZ=true`): the publisher
+requires `write:bep` permission for the selected project. By default, the API and
+publisher share the `authorization` policy through `PROJECT_AUTHORIZATION_CONFIG`.
+Configure grants and access defaults through the typed `authorization` values;
+workload environment maps cannot replace that policy.
+
+For on-prem installations where all authenticated users may publish BEP to all
+projects, set this override in your installation values (supported from chart
+`1.0.1`):
+
+```yaml
+publisher:
+  env:
+    ENFORCE_PUB_AUTHZ: "false"
+```
+
+Boolean `false` also works, as does
+`--set publisher.env.ENFORCE_PUB_AUTHZ=false`. The chart emits exactly one entry.
+Remove the override or set it to `"true"` to restore publisher enforcement.
+
+With `false`, the publisher skips project-role and credential-scope permission
+checks, so authenticated callers do not need a Builder grant to publish.
+Authentication, JWT verification, and any signed project restrictions remain in
+effect: a credential bound to one project still cannot publish to another.
+Project authorization remains `enforced` in both the API and publisher, so
+query/project RPCs and dashboard access retain their project checks. Turning
+publisher enforcement back on requires appropriate project grants for publishing
+callers.
+
+**Publisher image compatibility:** the `v1.0.0` application rejects
+`ENFORCE_PUB_AUTHZ=false` with an enforced policy at startup. Disabling publisher
+enforcement requires a publisher image that supports this combination; select
+its tag and matching digest with `images.bepNats.pubTag` and
+`images.bepNats.pubDigest`. The chart keeps the policy enforced rather than
+switching the publisher to legacy authorization, which would also relax its
+query/project RPCs.
+
+Before installing, prepare memberships and issuer-qualified group and
+service-account grants. For example:
+
+```yaml
+authorization:
+  defaultAccess: viewer
+  groupBindings:
+    - projectId: my-project
+      issuer: https://idp.example.com/
+      group: engineering
+      roles: [builder]
+  serviceAccounts:
+    - issuer: https://ci.example.com/hermetiq
+      subject: buildkite-ci
+      projectRoles:
+        my-project: [builder]
+  instanceBindings:
+    - namespace: my-buildbarn-namespace
+      instancePrefix: my-instance
+      projectId: my-project
+```
+
+`defaultAccess: viewer` is the default and grants automatic Viewer access to all
+projects for authenticated humans. Select `none` when access must come from
+explicit membership or group grants. Service accounts receive their explicit
+project roles instead of the human baseline. Roles are `viewer` (read builds and
+the cache, run remote execution), `builder` (also publish builds, write the cache, edit ConfigSets and
+issue build credentials) and `admin` (everything, including project
+administration); each includes the one before it. The API and publisher cache
+access decisions for 30 seconds, so membership changes and
+suspensions take effect within that window.
+
+In the dashboard, **Users** shows direct project memberships in a table. Project
+administrators can use **Manage** to change a member's role or remove their direct
+membership, and **Add member** to assign a role to an existing principal.
+**Project Settings → Access** contains group bindings, effective access details,
+and the role-permission reference. Installation-managed grants remain in the
+Helm `authorization` values. A person admitted through a group or the default
+Viewer policy does not automatically appear as a direct member; removing a
+direct membership does not revoke access from those other sources.
+
+Issuing Hermetiq build credentials requires direct membership or SCIM-backed
+grants. A Builder role obtained only through JWT groups can publish builds with
+an issuer-provided credential helper, but cannot issue Hermetiq build credentials.
+
+Use the project's actual saved managed namespace and instance mapping; an empty
+`instancePrefix` is an explicit mapping choice, not an inferred default. Defining
+these mappings does not automatically configure Buildbarn's listeners or trust.
+With `api.mcpAuthDisabled=true`, MCP callers share its synthetic administrator
+identity and cannot receive individual user revocation semantics.
+
+### Application images
+
+The API, publisher, schema bootstrap job, dashboard, and `grpc-auth-proxy`
+enforce the policy together, so their images must come from the same
+application release. The chart's default images are the `v1.0.4` release.
+
+| Workload | Tag setting | Digest setting |
+|---|---|---|
+| API | `images.bepNats.apiTag` | `images.bepNats.apiDigest` |
+| Publisher | `images.bepNats.pubTag` | `images.bepNats.pubDigest` |
+| Subscribers | `images.bepNats.subTag` | `images.bepNats.subDigest` |
+| Schema bootstrap and maintenance | `images.bepNats.bootstrapTag` | `images.bepNats.bootstrapDigest` |
+| Dashboard and its init container | `images.dashboard.tag` | `images.dashboard.digest` |
+| API auth proxy | `images.authProxy.tag` | `images.authProxy.digest` |
+
+A nonempty digest takes precedence over the tag. When selecting another tag,
+set its matching digest from that release or explicitly clear the digest with
+`""`; changing only the tag keeps running the pinned image. JWT profile mode
+needs an auth-proxy image that supports `GRPC_AUTH_PROXY_FORWARD_ONLY`, so
+override the auth proxy together with the API and dashboard.
+
+The chart refuses to render with images older than `v1.0.0`, which cannot
+enforce the authorization policy or the browser flow. Custom tags and digests
+are not recognised by that check; verify them against the same application
+release before a staged rollout.
+
+### External Auth0 credential helpers
+
+An Auth0 helper using `grant_type: client_credentials` authenticates the
+application named by the token's `sub`, commonly `<client-id>@clients`. It does
+not inherit the user identity or installation-admin groups of the person who
+created the application, owns its secret, or is signed in to the dashboard.
+Browser email-domain admission does not apply to the BEP endpoint.
+
+With the default publisher enforcement enabled, grant the helper's exact
+verified `iss` and `sub` Builder access to each required project.
+For a token with issuer `https://idp.example.com/` and subject
+`example-build-client@clients`:
+
+```yaml
+authorization:
+  serviceAccounts:
+    - issuer: https://idp.example.com/
+      subject: example-build-client@clients
+      projectRoles:
+        my-project: [builder]
+```
+
+Replace these example values with the token's issuer and subject and the project
+selected by Bazel's `--bes_instance_name`. Preserve the issuer's trailing slash
+and quote numeric project IDs as YAML keys, for example `"0": [builder]`.
+Merge the entry with existing grants, then apply the values with
+`helm upgrade` and wait for the API and publisher rollouts. This registers that application as a service
+principal even when humans share the same JWT trust profile; changing the whole
+profile to `principalKind: service` is unnecessary in that case.
+
+Verify the helper sends its JWT in `Authorization: Bearer <token>` for the
+BEP hostname, with the audience accepted by `publisher.jwks.audience`, then run
+a build with the matching project selected. Auth0 token scopes alone do not
+create a Hermetiq project grant.
+
+For diagnosis, gRPC `Unauthenticated` (code 16) means authentication failed;
+check the credential, signature, issuer, audience, and expiry. A verified token
+that lacks `write:bep` receives `PermissionDenied` (code 7) when publisher
+enforcement is enabled; check the exact
+principal's project grants. Successful token exchange or browser admin access
+does not by itself establish permission for the helper's application token.
+
+### Browser authorization and independent JWT profiles
+
+The chart requires the dashboard's backend-for-frontend (BFF): an nginx reverse
+proxy that sends browser API requests through the dashboard's own origin and
+authenticated session. Browser calls to `/grpc/` and `/api/v1/` reach the API
+through this proxy; `/auth/me` reads the API's authoritative identity and access
+decision. The BFF forwards the ID token provided by oauth2-proxy, so the IdP must
+include the configured groups claim in that ID token when using group grants.
+Putting groups only in an access token does not supply them to this browser flow.
+
+The BFF carries credentials; it does not grant permissions. API authorization,
+the BFF, and dashboard oauth2-proxy are required by this chart. Publisher
+enforcement defaults to enabled and can be disabled independently through
+`publisher.env.ENFORCE_PUB_AUTHZ`; see [Project access policy](#project-access-policy).
+Shared cookies and `authorization.defaultAccess` remain configurable. In Gateway
+mode the browser uses the existing dashboard `HTTPRoute`; no dashboard
+`GRPCRoute` is added. Envoy must preserve gRPC-web through the HTTP/1.1 proxy
+chain; see [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding).
+HTTP 505 on `/grpc/` while `/auth/me` succeeds indicates the transport problem
+described there, not evidence that an administrator lost their group grant.
+
+Use API, publisher, dashboard, and auth-proxy images from one release, as
+described in [Application images](#application-images).
+
+Grafana uses its own oauth2-proxy with the shared login-admission settings, then
+applies its own organization roles. It does not use Hermetiq project
+authorization; see [Grafana SSO](#grafana-sso).
+
+`api.jwt.profiles` and `publisher.jwks.profiles` optionally replace the
+single-issuer settings. Each entry supplies `name`, `issuer`, `audiences`,
+`principalKind: human|service`, `credentialUse: browser|build`, and exactly one
+of `jwksUrl`, `jwksInline` (JSON string), or `existingSecret` with optional
+`existingSecretKey` (default `jwks.json`). Optional `userIdClaim`, `userIdPrefix`,
+`groupsClaim`, `allowedAlgs` and refresh durations apply independently. Preserve
+existing IDs; reserve separate nonempty prefixes for distinct issuers. Project
+and groups claims are optional for CI credentials; current project grants still
+control authorization. The API sidecar delegates verification to the core in
+profile mode and strips asserted identity/XFCC. Secret directory mounts permit
+key rotation; inline keys require a rollout. See `ci-values/ci.yaml` for a
+render-only fixture; its image tags and credentials are not for deployment.
+
+### Optional SCIM provisioning
+
+SCIM is disabled by default. Configure provisioning only on the API workload.
+Setting a SCIM user `active: false`, or deleting it, suspends that person in
+every project:
+
+```yaml
+api:
+  scim:
+    enabled: true
+    issuer: https://idp.example.com/
+    userIdPrefix: "" # Must match this issuer's verified JWT identity mapping.
+    existingSecret: hermetiq-scim
+    existingSecretKey: token
+    rolloutVersion: "1"
+    groups:
+      - {id: engineering, displayName: Engineering}
+authorization:
+  groupBindings:
+    - projectId: my-project
+      issuer: https://idp.example.com/
+      group: engineering
+      source: scim
+      roles: [builder]
+```
+
+Create `hermetiq-scim` separately in the release namespace with a `token` key
+containing a random provisioning credential (32–4096 non-whitespace bytes).
+The chart mounts the Secret read-only into the API container and, when enabled,
+the [administrator roster Job](#optional-helm-managed-administrator-roster).
+The token is never placed in values, policy JSON, environment variables, or
+publisher/subscriber pods.
+Point the IdP at `https://<API host>/api/v1/scim/v2`, using that bearer token.
+The SCIM `userName` must equal the issuer's stable JWT subject (or configured stable
+ID claim), never an email alias; `userIdPrefix` must match the JWT trust profile.
+Only the configured immutable group IDs are accepted. Each principal is limited to 128 SCIM group IDs and 6 KiB of serialized group IDs; an oversized mutation fails atomically with HTTP 413. `source: scim` bindings use
+current directory membership, while JWT bindings continue to use signed claims.
+Removing a group grant cannot remove access still provided by `defaultAccess: viewer`.
+
+The API reads its provisioning token at startup. To rotate it, update the Secret,
+change the nonsecret `api.scim.rolloutVersion` marker, complete the API rollout,
+and update the IdP's provisioning credential. Plan for provisioning retries during
+that transition. Normal user JWT/JWKS rotation is independent of this token.
 
 ### Completed Action Logger trust
 
@@ -1503,7 +2589,18 @@ resource.
 Leave `api.mcpResourceUrl` unset unless the public MCP origin differs from
 `https://mcp.<domainBase>`. It is the origin only; the chart refuses a value
 with a path. The related values are `api.mcpAuthorizationServer`,
+`api.mcpAuthorizationServerMetadataUrl` (where well-known authorization-server
+probes on the MCP host are redirected), `api.mcpScopesSupported` (the scopes
+advertised in the protected-resource metadata and 401 challenges),
 `api.mcpAuthDisabled`, and `api.mcpExposeUserIdentities`.
+
+`api.credentialHelper.entra` makes the dashboard's Quickstart hand out a
+credential helper that signs developers in with Microsoft Entra ID.
+`dashboard.oauth2Proxy.codeChallengeMethod: S256` turns on PKCE for dashboard
+sign-in. JWT profiles accept `credentialUse: mcp` and, for Entra
+access tokens, `classification: entra` with `delegatedScope` and
+`applicationRole`; see the
+[Microsoft Entra ID guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/entra-id.md).
 
 The
 [MCP authentication guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/mcp-authentication.md)
@@ -1514,21 +2611,143 @@ is a worked IdP example.
 
 ### Admin access
 
-A user has the Hermetiq admin role, which opens Project Settings and user
-management, in either of two ways:
+Installation administrators manage access across Hermetiq. With the default
+single-issuer configuration and no `authorization.administratorGroups` override,
+the verified `hermetiq-admin` group grants this access. For example, the browser's
+verified ID token would include:
 
-- Their email is listed in `app.adminEmails`. The chart joins the list into
-  the comma-delimited `ADMIN_EMAIL_ALLOWLIST` variable.
-- Their token's groups claim (`api.jwt.groupsClaim`, default
-  `hermetiq/roles`) contains `publisher.hermetiqAdminGroup` (default
-  `hermetiq-admin`).
+```json
+{
+  "iss": "https://idp.example.com/",
+  "hermetiq/roles": ["hermetiq-admin"]
+}
+```
+
+Here `api.jwt.groupsClaim: hermetiq/roles` selects the claim, while
+`publisher.hermetiqAdminGroup: hermetiq-admin` selects the administrator group
+for both the API and publisher. These are the chart defaults. The token must
+also satisfy the configured issuer, audience, signature, and lifetime checks.
+
+To explicitly restrict administrator trust to an issuer and group, configure:
 
 ```yaml
-app:
-  adminEmails:
-    - admin@example.com
-    - ops@example.com
+authorization:
+  administratorGroups:
+    - issuer: https://idp.example.com/
+      group: hermetiq-admin
+      source: jwt
 ```
+
+The issuer and group must match verified token claims. `api.jwt.groupsClaim` and
+`publisher.jwks.groupsClaim` default to `hermetiq/roles`; independent JWT profiles
+set their own `groupsClaim`. Use `source: scim` for an authoritative provisioned
+group when SCIM is enabled. Explicit `administratorGroups` replace the default
+verified admin-group trust. When omitted, the verified admin group remains
+available (`publisher.hermetiqAdminGroup`, default `hermetiq-admin` for the
+single-issuer configuration).
+
+`app.adminEmails` has no effect on installation administration; grant it
+through a trusted group as above. Direct project Admin memberships grant
+administration of those projects, not installation-wide administration.
+
+### Optional Helm-managed administrator roster
+
+`bootstrap.administratorRoster` is disabled by default. Enable it when you want
+to keep a small, explicit list of installation administrators in Helm values,
+without adding group claims to their login tokens. It uses the existing SCIM
+API to manage one dedicated group; ordinary JWT verification and the
+issuer-qualified administrator policy still decide access.
+
+Use stable JWT subjects, quoted as strings even when they contain only digits.
+Do not use email addresses or prepend the internal user ID prefix. Set the
+SCIM issuer and `userIdPrefix` to the same values used by that issuer's verified
+JWT identity mapping. The group must appear in `api.scim.groups` and in an
+explicit `authorization.administratorGroups` entry with `source: scim`:
+
+```yaml
+bootstrap:
+  administratorRoster:
+    enabled: true
+    groupId: hermetiq-helm-admin
+    subjects:
+      - "109876543210987654321"
+      - "101234567890123456789"
+    timeoutSeconds: 240
+
+api:
+  scim:
+    enabled: true
+    issuer: https://idp.example.com/
+    userIdPrefix: "" # Match the verified JWT identity mapping.
+    existingSecret: hermetiq-scim
+    existingSecretKey: token
+    groups:
+      - id: hermetiq-helm-admin
+        displayName: Helm administrators
+
+authorization:
+  administratorGroups:
+    - issuer: https://idp.example.com/
+      group: hermetiq-helm-admin
+      source: scim
+```
+
+Merge these blocks into your full values file, preserving existing SCIM groups
+and any other explicit administrator groups. An explicit administrator group
+list replaces the chart's default JWT administrator-group trust; include that
+JWT grant too if you intend to retain it. Pre-create the provisioning Secret as
+described in [Optional SCIM provisioning](#optional-scim-provisioning). The
+roster Job mounts that same Secret; its token does not belong in Helm values.
+
+| Value under `bootstrap.administratorRoster` | Default | Purpose |
+|---|---|---|
+| `enabled` | `false` | Reconcile the dedicated administrator group during Helm install, upgrade and rollback |
+| `groupId` | `hermetiq-helm-admin` | Dedicated, allowlisted SCIM group trusted by the administrator policy |
+| `subjects` | `[]` | Exact desired member list, using quoted stable JWT subjects; an empty list removes all members from this group |
+| `timeoutSeconds` | `240` | Total deadline for waiting for the API rollout and reconciling the roster |
+| `image.repository`, `image.tag` | `python`, `3.13-slim-bookworm` | Python runtime for the hook; use the chart-pinned digest or mirror it to your registry |
+| `image.digest` | chart-pinned sha256 | Immutable runtime image; a nonempty digest takes precedence over the tag |
+| `image.pullPolicy` | `IfNotPresent` | Image pull policy |
+| `resources` | 50m CPU / 64Mi memory requested; 250m CPU / 128Mi limited | Hook container resources |
+| `nodeSelector`, `tolerations` | `null` | Optional scheduling overrides; otherwise inherit the chart's scheduling settings |
+
+The chart runs `<release>-admin-roster` as a `post-install`, `post-upgrade`
+and `post-rollback` hook. It waits for the complete API Deployment rollout,
+including the expected SCIM and authorization configuration, ensures the
+desired users exist through SCIM, then replaces the dedicated group's
+membership with the exact roster. Its Kubernetes permissions allow only
+`get` on that named Deployment, with no Secret-read permission. The token is
+provided by the mounted Secret.
+
+SCIM requests go to `http://grpc-api.<namespace>.svc/api/v1/scim/v2`.
+There is no external endpoint override.
+With `networkPolicy.enabled`, the chart permits the same release's roster Pod
+to reach API port 8008. Custom egress policies must also permit DNS, the
+Kubernetes API and that internal API Service. Set Helm's timeout to cover
+rollout and roster work; `timeoutSeconds` bounds both within the hook, and
+does not extend Helm's timeout. The Job's hard deadline adds 30 seconds to
+that limit.
+
+The Job leaves existing user records unchanged. An inactive desired user fails
+the run instead of being reactivated. A subject absent from SCIM is created;
+under the existing SCIM API, this can reprovision a previously deleted user
+with the same issuer and subject. Removing someone from the roster only
+removes this group's membership: it does not delete or suspend the user, or
+revoke access granted by another administrator group.
+
+Use the dedicated group only for this roster. An external directory sync or
+another writer would compete with Helm's exact membership replacement. There
+is no scheduled sync: changes take effect when the Helm hook runs. To retire
+the feature, apply `subjects: []` while it is still enabled, then disable it
+on a later upgrade. Disabling it alone leaves stored memberships intact.
+
+A rollback reconciles the target revision's roster only when that revision
+has the feature enabled. Rolling back to an older or disabled revision does
+not undo already stored group membership. The completed hook Job remains
+available until the next hook run. For release `hmq` in namespace `hermetiq`,
+inspect its result with `kubectl -n hermetiq logs job/hmq-admin-roster`.
+For a Google Workspace deployment,
+see [Assessing a Google Workspace administrator roster](../../docs/google-workspace-admin-roster.md).
 
 ### Dashboard sign-in
 
@@ -1552,18 +2771,47 @@ The Secret's keys must be `OAUTH2_PROXY_CLIENT_ID`,
 The chart renders the provider and session settings into a reusable ConfigMap,
 `oauth2-proxy-config-web-ui`. Values specific to one deployment, such as
 `OAUTH2_PROXY_REDIRECT_URL` and `OAUTH2_PROXY_UPSTREAMS`, are set on the
-dashboard sidecar itself, so the Grafana proxy and the Buildbarn Browser proxy
-can reuse the ConfigMap and the Secret and share one sign-in session.
+dashboard sidecar itself, so the Grafana proxy can reuse the ConfigMap and the
+Secret and share one sign-in session.
 
 | Value under `dashboard.oauth2Proxy` | Default | Purpose |
 |---|---|---|
 | `scope` | `openid email profile offline_access` | Scopes requested from the IdP |
-| `oidcGroupsClaim` | `groups` | Claim oauth2-proxy reads groups from |
+| `emailDomains` | `[]` (required) | Email domains permitted to sign in to all proxies sharing the ConfigMap. `['*']` requires nonempty `allowedGroups`. |
+| `allowedGroups` | `[]` | Additional admission restriction: membership in at least one listed IdP group is required. Does not grant application roles. |
+| `oidcGroupsClaim` | empty | Claim oauth2-proxy reads groups from; falls back to `api.jwt.groupsClaim`, then `groups`. Set it explicitly with multiple JWT profiles. |
 | `whitelistDomains` | `[]` | Extra domains allowed as redirect targets (`OAUTH2_PROXY_WHITELIST_DOMAINS`). `.<hosts.domainBase>` is added automatically, so redirects to the dashboard, Browser, and Grafana work without configuration. |
 | `backendLogoutUrl` | empty | IdP logout URL to chain after oauth2-proxy clears its cookie |
 | `cookieExpire`, `cookieRefresh` | oauth2-proxy defaults | Session lifetime and refresh interval. Keep the refresh below the IdP's access-token lifetime for silent refresh. |
 | `cookieDomains` | `[]` | Share a session across subdomains, for example `[".example.com"]` |
 | `env` | `{}` | Any other oauth2-proxy variable |
+
+Configure admission explicitly. For one organization, set
+`dashboard.oauth2Proxy.emailDomains: [example.com]` to your permitted email
+domains. For an identity provider serving multiple organizations, use an
+explicit group gate:
+
+```yaml
+dashboard:
+  oauth2Proxy:
+    emailDomains: ["*"]
+    allowedGroups: [hermetiq-users]
+    oidcGroupsClaim: hermetiq/roles
+```
+
+With both domain and group restrictions, users must satisfy both. The settings
+are shared by the dashboard and Grafana; overriding
+`OAUTH2_PROXY_EMAIL_DOMAINS`, `OAUTH2_PROXY_ALLOWED_GROUPS` or
+`OAUTH2_PROXY_OIDC_GROUPS_CLAIM` in a workload's `env` is rejected; set them
+through these shared values. Keep email verification enabled. Hermetiq
+project roles and installation administrator groups remain separate from this
+sign-in gate, as do Grafana roles.
+
+Manage account registration at the identity provider. For Auth0 database
+connections, configure whether signup is allowed on the connection; this chart
+does not change tenant or connection settings. Directory-managed identities or
+an intentionally shared tenant may need registration enabled, with admission
+restricted by verified email domains or groups as above.
 
 Without `dashboard.oauth2Proxy.backendLogoutUrl`, signing out clears only the
 local cookie and the still-active IdP session silently signs the user back in.
@@ -1584,7 +2832,7 @@ dashboard:
 ```
 
 Add the `returnTo` host to Auth0's "Allowed Logout URLs" application setting
-first. Because the Buildbarn Browser proxy reuses the ConfigMap, logout chains
+first. Because the Grafana proxy reuses the ConfigMap, logout chains
 through the same IdP for both UIs. A `__Host-` cookie name cannot be combined
 with `cookieDomains`.
 
@@ -1608,7 +2856,9 @@ rename the Grafana release.
 If no Grafana runs beside this release, set
 `gateway.routes.grafanaEnabled: false` to drop both the route and the proxy.
 To expose Grafana without the proxy, set `grafana.oauth2Proxy.enabled: false`;
-the route then targets the Grafana Service directly.
+the route then targets the Grafana Service directly. First configure Grafana
+to authenticate callers itself and adjust its backend policy; a direct route
+must not trust caller-supplied authentication headers.
 
 Register `https://grafana.<domainBase>/oauth2/callback` with the IdP, and
 configure Grafana to trust the proxy headers in the VictoriaMetrics values:
@@ -1616,6 +2866,10 @@ configure Grafana to trust the proxy headers in the VictoriaMetrics values:
 ```yaml
 grafana:
   grafana.ini:
+    users:
+      allow_sign_up: false
+      auto_assign_org: true
+      auto_assign_org_role: Viewer
     auth.proxy:
       enabled: true
       header_name: X-Forwarded-User
@@ -1624,6 +2878,37 @@ grafana:
       auto_sign_up: true
       enable_login_token: true
 ```
+
+These settings belong to the **VictoriaMetrics/Grafana release**, not the
+Hermetiq release. Apply them by upgrading that release with its complete values
+and waiting for Grafana's rollout; upgrading Hermetiq alone does not change
+Grafana's configuration. Before rolling Grafana, verify that its database uses
+persistent storage or an external database. Restarting a pod whose database is
+on `emptyDir` discards its users, role assignments, and locally saved dashboards;
+preserve that data before applying configuration changes.
+
+The [starter VictoriaMetrics values](../../custom-values/victoriametrics-values.yaml)
+also create a Grafana backend NetworkPolicy through the Grafana chart's
+`extraObjects`. It permits only the same-namespace Hermetiq Grafana proxy and
+the VictoriaMetrics agent belonging to that metrics release. The metrics agent
+is also trusted: Grafana serves `/metrics` on the same port as header-based
+authentication, and a NetworkPolicy cannot restrict URL paths. Keep permission
+to create or relabel pods in that namespace limited to trusted operators.
+
+Use a CNI that enforces NetworkPolicy and check that other policies do not
+grant broader access to the Grafana pod. A ClusterIP Service alone does not
+isolate Grafana, and Hermetiq's `networkPolicy.enabled` protects its proxy, not
+this external backend. If the proxy or metrics agent runs in another namespace,
+adjust the policy selectors deliberately. `auth.proxy.whitelist` can provide
+additional protection when proxy source addresses are stable; a whole-cluster
+pod CIDR does not distinguish the proxy from other pods.
+
+`users.auto_assign_org_role: Viewer` applies to newly created users; it does not
+demote existing administrators. Review existing Grafana memberships separately.
+Passing `X-Forwarded-Groups` does not map groups to Grafana Admin, and Hermetiq's
+API administrator group does not grant Grafana privileges. Manage Grafana roles
+explicitly or configure a supported role mapping in Grafana's identity provider
+integration. See [Grafana's auth proxy configuration](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/auth-proxy/).
 
 ## Workload sizing, scheduling, and availability
 
@@ -1667,6 +2952,11 @@ Other settings to know:
   publisher (defaults: 3 to 10 replicas, 80% CPU and memory targets). The
   publisher is the only workload with one.
 - Keep `subscriber.replicas: 1`; see [Stream partitions](#stream-partitions).
+- Every partition has its own subscriber, and their memory use rises together
+  when many large builds finish at once. Set `subscriber.resources.requests.memory`
+  near the peak you observe, not far below the limit, so that the Kubernetes
+  scheduler reserves it; subscribers that all burst far above their requests
+  can run a node out of memory.
 - `api.downloadDirSizeLimit` (default `10Gi`) bounds the `emptyDir` where the
   API assembles a target's output files into an archive for download.
   Concurrent downloads share it, and exceeding it evicts the API Pod, so keep
@@ -1726,6 +3016,35 @@ drains.
 Every rendered budget sets `unhealthyPodEvictionPolicy: AlwaysAllow`, so a
 node drain can evict an unready Pod even when the healthy Pod budget is
 exhausted. Healthy Pods still follow `maxUnavailable`.
+
+### API gRPC response size
+
+`api.grpc.maxSendMessageBytes` sets the API server's maximum serialized gRPC
+response size in bytes. It defaults to `20971520` (20 MiB) and renders
+`GRPC_MAX_SEND_MESSAGE_BYTES` in the API container. For example, to allow
+responses up to 32 MiB:
+
+```yaml
+api:
+  grpc:
+    maxSendMessageBytes: 33554432
+```
+
+The chart's v1.0.4 API and dashboard images support this setting and bounded
+Build History list responses. The dashboard labels truncated lists as previews
+and retains the original pattern count. Older API images with a hardcoded
+10 MiB limit ignore this setting; upgrade the API and dashboard together.
+
+An API error such as `RESOURCE_EXHAUSTED: trying to send message larger than
+max (... vs. 20971520)` comes from this application limit, including when
+traffic uses kgateway. Route timeouts and request-body limits do not change
+it. The chart's auth proxy independently caps messages at 64 MiB
+(`67108864` bytes); keep this value at or below that limit for requests
+through the proxy, and ensure any external gRPC client accepts the intended
+response size. Larger limits increase memory needed for concurrent responses.
+
+An explicit `api.env.GRPC_MAX_SEND_MESSAGE_BYTES` takes precedence over
+`api.grpc.maxSendMessageBytes`.
 
 ### Additional environment variables
 
@@ -1964,12 +3283,14 @@ cacheTtl:
 ## Progress log storage
 
 Build stdout and stderr (BEP progress events) are stored in one of two places.
-The choice is made per project in Project Settings, not by a chart value.
+The choice is made per project in Project Settings, not by a chart value. To
+keep it in git, declare the project's `artifactStorage` in a
+[declared project settings](#declared-project-settings) file.
 
 | Mode | Where the logs live | How long a completed build's logs stay readable |
 |---|---|---|
 | PostgreSQL, the default | The partitioned `public.progresses` table: hourly partitions, maintained by `progressesPartitionMaintenance` | 2 days |
-| Cloud object storage | Compressed chunk objects in a Google Cloud Storage bucket or an Azure Blob container | Whatever age your bucket lifecycle rule sets |
+| Cloud object storage | Compressed chunk objects in a Google Cloud Storage bucket, an Azure Blob container, or an [S3-compatible](#s3-compatible-storage) bucket | Whatever age your bucket lifecycle rule sets |
 
 The default needs no configuration. To use object storage, enable *Store
 compressed invocation logs in cloud object storage* on the project and set its
@@ -1979,11 +3300,15 @@ high-volume installs.
 
 Object storage has two requirements on the cluster side:
 
-1. Bucket access for the subscriber Pods. Subscribers use the shared chart
-   ServiceAccount, so enabling [workload identity](#workload-identity) and
-   granting that identity read and write access to the bucket is all the
-   wiring needed. The subscriber Pods also need network egress to the storage
-   endpoint, which the PostgreSQL mode does not.
+1. Bucket access for the subscriber and API Pods. Subscribers write the
+   logs; the API Pods read them back and run the Project Settings
+   connectivity test. Both use the shared chart ServiceAccount, so enabling
+   [workload identity](#workload-identity) and granting that identity read
+   and write access to the bucket is all the wiring needed. S3-compatible
+   stores without workload identity use access keys from a Secret instead;
+   see [S3-compatible storage](#s3-compatible-storage). Both sets of Pods
+   also need network egress to the storage endpoint, which the PostgreSQL
+   mode does not.
 2. A lifecycle rule on the `progress/` prefix. Hermetiq never deletes these
    objects, so without a rule they accumulate indefinitely. Scope the rule to
    `<prefix>/progress/` in the bucket's own infrastructure code and choose the
@@ -2002,6 +3327,81 @@ keep ingesting by writing progress rows to PostgreSQL instead of dropping
 events. Watch `hermetiq_progress_chunk_flush_total{outcome="spilled"}` and
 treat a sustained rate as a storage problem to fix.
 
+### S3-compatible storage
+
+**Values:** `artifactStorage.s3`.
+
+The *S3-compatible* provider in Project Settings stores progress logs in AWS
+S3 or any S3-compatible store, such as OCI Object Storage or MinIO. Besides
+the bucket and prefix, each project sets:
+
+- **Endpoint**: the store's base URL, for example
+  `https://<namespace>.compat.objectstorage.<region>.oraclecloud.com`. Leave it
+  empty for AWS.
+- **Region**: the region requests are signed for, for example `eu-central-1`
+  or `us-ashburn-1`. Empty uses the Pods' `AWS_REGION`.
+- **Path-style addressing**: `endpoint/bucket` instead of `bucket.endpoint`.
+  OCI, MinIO and most S3-compatible stores need it.
+
+Credentials come from the Pods, never from Project Settings:
+
+- On EKS, use IRSA or EKS Pod Identity (see [workload identity](#workload-identity)).
+- For stores that only accept access keys, such as OCI Customer Secret Keys or
+  MinIO, put the key pair in a Secret and name it here. The API, publisher and
+  subscriber Pods then read `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`
+  from it.
+
+Create the Secret from files rather than literals, so the key stays out of
+shell history. The files must not end with a newline: `--from-file` keeps it,
+and the AWS SDK sends it as part of the key, so every request fails to sign.
+Write the files with `printf '%s'`, or strip an existing one with
+`tr -d '\r\n' < key > key.clean`.
+
+```bash
+kubectl -n hermetiq create secret generic hermetiq-s3-keys \
+  --from-file=AWS_ACCESS_KEY_ID=./access-key-id \
+  --from-file=AWS_SECRET_ACCESS_KEY=./secret-access-key
+```
+
+```yaml
+artifactStorage:
+  s3:
+    existingSecret: hermetiq-s3-keys
+    # Defaults; change them if the Secret uses other key names.
+    accessKeyIdKey: AWS_ACCESS_KEY_ID
+    secretAccessKeyKey: AWS_SECRET_ACCESS_KEY
+    # Optional AWS_REGION for projects that leave the region empty.
+    # EKS Pod Identity does not set one.
+    region: eu-central-1
+```
+
+A variable already set in `api.env`, `publisher.env` or `subscriber.env`
+takes precedence over these values. Don't set `AWS_SECRET_ACCESS_KEY` there:
+those values are stored in plain text in the Pod spec and the Helm release.
+
+Static keys take precedence over IRSA and EKS Pod Identity, so name a key
+Secret only where no workload identity is meant to apply. The chart doesn't
+watch the Secret: after rotating the keys, restart the API, publisher and
+subscriber Deployments with the `rollout restart` command in
+[workload identity](#workload-identity).
+
+The identity or key needs `s3:ListBucket` on the bucket
+(`arn:aws:s3:::<bucket>`) and `s3:GetObject`, `s3:PutObject` and
+`s3:DeleteObject` on its objects (`arn:aws:s3:::<bucket>/<prefix>/*`, or
+`arn:aws:s3:::<bucket>/*` with no prefix). Delete is only used by the Project
+Settings connectivity test. A bucket encrypted with a customer-managed KMS
+key also needs `kms:GenerateDataKey` and `kms:Decrypt` on that key.
+
+With an empty project prefix, the lifecycle rule's prefix is `progress/`, with
+no leading slash.
+
+Two limits apply to S3-compatible projects:
+
+- Only progress logs are stored. Trace profiles are not kept, and change
+  impact snapshots cannot be enabled.
+- OCI does not offer lifecycle rules through its S3 API. Create the
+  `<prefix>/progress/` expiry as an OCI Object Storage lifecycle policy.
+
 ### Retention and sizing
 
 For log retention beyond two days, either use object storage with the
@@ -2015,8 +3415,8 @@ WHERE parent_table = 'public.progresses';
 ```
 
 Progress rows are the highest-volume rows Hermetiq writes. Before increasing
-database retention, check database size, I/O, WAL, autovacuum, partition
-maintenance, and the default partitions.
+database retention, check database size, I/O, WAL, autovacuum, and partition
+maintenance.
 
 Three optional `subscriber.env` variables tune chunk sizing. Their defaults
 suit typical CI volumes and rarely need changing:
@@ -2059,7 +3459,16 @@ a `policyBucket` block to `cache` in your
 ```
 
 As with the streams, an existing bucket keeps its settings, and more than one
-replica needs a clustered NATS. The sidecar's own configuration, including
+replica needs a clustered NATS.
+
+Without the sidecar, nothing publishes cache events, but each partition's
+`CACHE_EVENTS_<i>` stream still reserves 128 MiB of JetStream memory, because
+the streams follow `cache.enabled` in the stream configuration, not
+`app.cacheEventsEnabled`. If you don't run the sidecar, set
+`"enabled": false` on `cache` in your
+[stream configuration](#stream-configuration) and leave
+`app.cacheEventsEnabled` off. This does not delete streams that already
+exist. The sidecar's own configuration, including
 per-invocation opt-in, is in the
 [Buildbarn chart reference](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/README.md#hermetiq-grpc-cache-proxy-sidecar).
 
@@ -2232,7 +3641,8 @@ the API Pods automatically; for an external policy, change `rolloutChecksum`.
 turn deadline plus headroom. It applies to the API gRPC route for Envoy
 Gateway, Contour, and ingress-nginx, and to the API Service's GKE backend
 policy. GKE shares that Service policy across the API ports, including REST
-and MCP. Publisher timeouts are unchanged.
+and MCP. Envoy Gateway also applies it to the dashboard route carrying
+same-origin browser gRPC-web streams. Publisher timeouts are unchanged.
 
 Raise the streaming timeout whenever you raise the assistant's turn deadline,
 and check the total response timeout of any external load balancer.
@@ -2357,6 +3767,8 @@ it; see [ServiceAccount tokens and RBAC](#serviceaccount-tokens-and-rbac).
 For high-concurrency Bazel and RBE environments (thousands of builds per day,
 5 to 10 or more Buildbarn storage shards, and large worker fleets), size the
 ingest path, NATS JetStream, and PostgreSQL across six areas before go-live.
+To work out the numbers from your own workload, start with the
+[sizing guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/sizing-guide.md).
 
 1. **Progress logs.** By default, build stdout and stderr chunks are written
    as `BYTEA` rows into `public.progresses`. Under heavy CI concurrency,
@@ -2406,11 +3818,14 @@ ingest path, NATS JetStream, and PostgreSQL across six areas before go-live.
      opens a PostgreSQL connection pool. With 12–16 subscribers, 4–10
      publishers, and 4–8 API Pods, total active connections exceed
      PostgreSQL's stock `max_connections = 100`. Configure `max_connections`
-     of 300–500 or more, with 8–16 vCPU, 32–64 GiB of memory, and SSD storage
-     with 10,000 or more write IOPS.
-   - Read replica. Point `postgres.readReplica.host` at a replica so that
-     dashboard Trends aggregations and MCP and Barn Owl analytical queries do
-     not contend with subscriber batch inserts on the primary.
+     of 300–500 or more.
+   - Instance size. A 16 vCPU, 64 GiB instance with SSD storage and 10,000 or
+     more write IOPS handles more than 500,000 builds a day when progress logs
+     are in object storage.
+   - Read replica. Optional, and you can add one later. Point
+     `postgres.readReplica.host` at a replica so that dashboard Trends
+     aggregations and MCP and Barn Owl analytical queries do not contend with
+     subscriber batch inserts on the primary.
 
 5. **Publisher and API.** Enable `autoscaling.publisher.enabled: true`, for
    example with `minReplicas: 4` and `maxReplicas: 12`, so that bursty CI BEP
@@ -2606,8 +4021,27 @@ FROM public.part_config
 ORDER BY parent_table;
 ```
 
-Default partitions should remain empty. If a `*_default` table grows, inspect
-the maintenance CronJobs immediately:
+Check how far ahead each table's partitions reach. `covered_until` is the end
+of the newest partition:
+
+```sql
+SELECT c.parent_table, c.partition_interval, c.premake,
+       max(substring(pg_get_expr(p.relpartbound, p.oid)
+                     FROM 'TO \(''([^'']+)''\)')::timestamptz) AS covered_until
+FROM public.part_config c
+JOIN pg_inherits i ON i.inhparent = to_regclass(c.parent_table)
+JOIN pg_class p ON p.oid = i.inhrelid
+WHERE pg_get_expr(p.relpartbound, p.oid) <> 'DEFAULT'
+GROUP BY c.parent_table, c.partition_interval, c.premake
+ORDER BY covered_until;
+```
+
+`covered_until` should be about `premake` times `partition_interval` after
+now. The tables have no default partition, so a row later than
+`covered_until` fails its insert. The BEP Ingest Performance dashboard's DB
+Partition Future Coverage panel plots the same measure for every partitioned
+table. If `covered_until` is close to now, or a maintenance Job failed,
+inspect the maintenance CronJobs immediately:
 
 ```bash
 kubectl -n hermetiq get cronjob,job | grep -E 'partition|target-trends'
@@ -2624,6 +4058,10 @@ kubectl -n hermetiq create job \
   "progresses-partition-maintenance-$(date +%s)" \
   --from=cronjob/progresses-partition-maintenance
 ```
+
+A `*_default` table that is still present after a maintenance run could not
+be dropped within its lock timeout. The Job log shows the sessions that held
+the lock, and the next run retries the drop.
 
 ### Inspect NATS and the dead-letter queue
 
@@ -2644,6 +4082,64 @@ rejected and confirming that they do not need to be replayed:
 kubectl -n hermetiq exec -it "$NATS_BOX" \
   -- nats stream purge BEP_DLQ_STREAM --force
 ```
+
+### Repair the BB CAL dead-letter stream
+
+Hermetiq v1.0.0 created `ACTION_DLQ_STREAM` with
+`bb_*.bbcal_dlq.>`, which does not match its published subjects such as
+`bb_3.bbcal_dlq.0`. In NATS, [`*` matches a whole subject token](https://docs.nats.io/nats-concepts/subjects),
+so it cannot match the partition suffix in `bb_*`. Failed DLQ publishes
+log `nats: no response from stream`.
+
+The v1.0.2 application fixes fresh stream creation: it publishes to
+`bb.bbcal_dlq.<partition>.<project>` and creates the stream with
+`bb.bbcal_dlq.>`. An upgrade to v1.0.2 preserves an existing stream's
+subjects, so an older stream still needs repair. A manual subject edit
+also survives subscriber restarts on v1.0.2; startup does not
+delete and recreate the stream.
+
+Hermetiq v1.0.3 repairs these subjects automatically at startup, preserving
+retained messages and unrelated subjects. Use the manual procedure below for
+older application images or to repair the stream before upgrading.
+
+Use explicit subjects to accept both versions during an upgrade:
+`bb.bbcal_dlq.>` plus `bb_0.bbcal_dlq.>` through
+`bb_15.bbcal_dlq.>` for 16 partitions. Adjust the prefix, stream name and
+partition count to the installation. Although `*.bbcal_dlq.>` matches both
+subject formats, it can overlap another installation's DLQ or be rejected
+by NATS for overlapping reserved JetStream API subjects. Keep the subjects
+scoped to this installation.
+
+Export the live configuration, remove the broken subject, and add the
+replacements while preserving other subject entries and settings. These
+commands use the `NATS_BOX` variable above, require local `jq`, and target
+the default stream and `bb` prefix with 16 partitions. Review the diff shown
+by `nats stream edit` before confirming it:
+
+```bash
+kubectl -n hermetiq exec "$NATS_BOX" \
+  -- nats stream info ACTION_DLQ_STREAM --json \
+  > ACTION_DLQ_STREAM.before.json
+jq '.config | .subjects |=
+  (map(select(. != "bb_*.bbcal_dlq.>")) + ["bb.bbcal_dlq.>"] +
+   [range(0; 16) | "bb_\(.).bbcal_dlq.>"] | unique)' \
+  ACTION_DLQ_STREAM.before.json > ACTION_DLQ_STREAM.config.json
+kubectl -n hermetiq exec -i "$NATS_BOX" \
+  -- sh -c 'cat > /tmp/action-dlq-config.json' \
+  < ACTION_DLQ_STREAM.config.json
+kubectl -n hermetiq exec -it "$NATS_BOX" \
+  -- nats stream edit ACTION_DLQ_STREAM --config /tmp/action-dlq-config.json
+kubectl -n hermetiq exec "$NATS_BOX" \
+  -- nats stream info ACTION_DLQ_STREAM
+```
+
+This updates the stream in place and preserves retained messages; no stream
+deletion is needed. Confirm its subjects and watch subscriber logs for new
+DLQ publish errors. Recovery of older failures depends on originals still
+being present in `ACTION_STREAM_<partition>`: the packaged defaults retain
+source action records for 30 minutes and DLQ records for 6 hours. Repairing
+the route does not restore expired records or automatically replay messages
+that have already exhausted their delivery attempts.
 
 ### Rotate Secrets
 
@@ -2722,7 +4218,10 @@ version. The repository guide's
 [Upgrading](https://github.com/Hermetiq/hermetiq-k8s#upgrading) section gives
 the order across charts and shows how to compare defaults between versions,
 and [Uninstalling](https://github.com/Hermetiq/hermetiq-k8s#uninstalling)
-lists what Helm leaves behind. Two points are specific to this chart:
+lists what Helm leaves behind. An installation on a chart older than `1.0.0`
+follows the
+[Hermetiq migration guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/migrate-to-1.0.0-hermetiq.md)
+instead. Two points are specific to this chart:
 
 - The schema bootstrap hook runs on every upgrade and applies migrations
   before the workloads roll. Back up PostgreSQL first.
@@ -2739,7 +4238,7 @@ README describes, by symptom.
 |---|---|---|
 | `helm template` or the install stops with a validation message | A required value is missing, or two settings conflict. The message names the value. | [Configure your values file](#configure-your-values-file) |
 | Install fails with `no matches for kind "VMPodScrape"` | The VictoriaMetrics operator CRDs are not installed | [Dashboards and scrape objects](#dashboards-and-scrape-objects) |
-| Install fails on unknown kinds such as `BackendTrafficPolicy` or `SecurityPolicy` | `routing.provider: gateway` on a controller that is not Envoy Gateway | [Envoy Gateway policies](#envoy-gateway-policies) |
+| Install fails on unknown kinds such as `BackendTrafficPolicy`, `SecurityPolicy` or `TrafficPolicy` | `gateway.policies` names an implementation that is not installed | Set `gateway.policies` to match your Gateway; see [Gateway policies](#gateway-policies) |
 | The schema bootstrap hook fails | The `postgres-db` Secret did not exist before the install, or the database prerequisites are not met | [PostgreSQL](#postgresql), [Bootstrap job](#bootstrap-job) |
 | Hermetiq Pods stay `Pending` | The default node selector requires amd64 Linux nodes | [Node scheduling](#node-scheduling) |
 | NATS Pods stay `Pending` | The JetStream PVCs are unbound because the StorageClass does not exist | [NATS JetStream](#nats-jetstream) |
@@ -2749,10 +4248,17 @@ README describes, by symptom.
 | `grpc-api` and `bep-nats-pub` report 0/N ready on the `license` check, and restarted Pods crash-loop | The license lapsed, or the Pods cannot reach the license services | [Status and expiry](#status-and-expiry) |
 | `helm upgrade --wait` never returns | Pods are unready, often for the license reason above | [Status and expiry](#status-and-expiry) |
 | A BES upload fails at the end of an otherwise successful build | A route timeout shorter than the publisher's drain | [Route timeouts](#route-timeouts) |
+| Bazel exits with code 38 after a successful build, and the publisher logs `timeout waiting for ack` or `JetStream async publish capacity unavailable` | JetStream is slow to store events, and `--bes_timeout` is shorter than the backlog | [Build event backpressure](#build-event-backpressure) |
+| Long BES uploads or API queries are cut after 15 seconds on a Gateway that is not Envoy Gateway | The implementation's default route timeout applies | [kgateway](#kgateway), [Other Gateway API implementations](#other-gateway-api-implementations) |
 | `413 request_payload_too_large` through Envoy Gateway | Buffer limit or HTTP/2 windows too small for the upload | [Client connection tuning](#client-connection-tuning-for-high-rtt-clients) |
+| Build History fails with `RESOURCE_EXHAUSTED: trying to send message larger than max` | The API response exceeds the application send limit | [API gRPC response size](#api-grpc-response-size) |
 | MCP clients are refused, for example with Auth0's `Service not found` | The IdP's resource identifier does not match `https://mcp.<domainBase>/mcp` exactly | [MCP authentication](#mcp-authentication) |
 | Signing out of the dashboard signs the user straight back in | `backendLogoutUrl` is not set | [Dashboard sign-in](#dashboard-sign-in) |
-| Rows accumulate in `*_default` tables | A partition is missing or maintenance is failing | [Inspect database partitions](#inspect-database-partitions) |
+| Dashboard API calls return HTTP 505 while `/auth/me` succeeds | Envoy translated gRPC-web before the dashboard's HTTP/1.1 BFF | [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding); verify the patch-policy extension, listener names, and `Programmed` status |
+| Subscriber logs show `no partition of relation "..." found for row` | No partition covers the row's time, usually because partition maintenance is failing and the premade partitions ran out | [Inspect database partitions](#inspect-database-partitions) |
+| The schema bootstrap hook fails after `olap.cdc` was set | The Datastream role doesn't exist, can read tables that aren't replicated, or its password Secret is missing | [BigQuery setup guide: Troubleshooting](../../iac/gcp-analytics/README.md#troubleshooting) |
+| `partition-maintenance` fails with `not caught up` or `has no replication slot` | A Datastream stream is paused, stalled, not started or removed while `olap.cdc.publicationPrefix` is set | [Partition retention with replication](#partition-retention-with-replication) |
+| Targets or Test Analytics report analytics as unavailable with BigQuery on | The refresh marker is missing or older than 45 minutes | [Freshness alerts](#freshness-alerts) |
 | Cache views are empty | Shard counts differ, Action Cache Hit Tracker is off, or `app.cacheEventsEnabled` is `false` | [Cache-event analytics](#cache-event-analytics) |
 | A completed build's logs are empty | The build is older than its project's log retention | [Progress log storage](#progress-log-storage) |
 | The RBE Infrastructure page is missing or has no fleet data | No access policy for the project, `rbac.rules.rbeFleet` is off, or metrics are not namespace-scoped | [RBE Infrastructure](#rbe-infrastructure) |

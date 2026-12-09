@@ -1,0 +1,214 @@
+suite: gateway.policies
+values:
+  - ../ci-values/ci.yaml
+templates:
+  - templates/gateway-routes.yaml
+  - templates/kgateway-policies.yaml
+  - templates/clienttrafficpolicy.yaml
+  - templates/dashboard-grpc-web-policy.yaml
+set:
+  routing.provider: gateway
+  gateway.name: test-gateway
+  gateway.clientTrafficPolicy.enabled: true
+  gateway.dashboardGrpcWeb.enabled: true
+tests:
+  - it: renders the Envoy Gateway policies by default
+    template: templates/gateway-routes.yaml
+    asserts:
+      - containsDocument:
+          apiVersion: gateway.envoyproxy.io/v1alpha1
+          kind: BackendTrafficPolicy
+          name: bep-cloud-grpc-health-check
+          any: true
+      - containsDocument:
+          apiVersion: gateway.envoyproxy.io/v1alpha1
+          kind: SecurityPolicy
+          name: gateway-cors-policy
+          any: true
+
+  - it: renders no kgateway policies by default
+    template: templates/kgateway-policies.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # kgateway and other implementations have no gateway.envoyproxy.io kinds, so
+  # one Envoy Gateway resource fails the whole install.
+  - it: renders only standard routes with none, even with the assistant on
+    template: templates/gateway-routes.yaml
+    set:
+      gateway.policies: none
+      gateway.routes.bbcalGrpcEnabled: true
+      assistant.enabled: true
+      assistant.anthropic.apiKey.existingSecret: llm-key
+    asserts:
+      - hasDocuments:
+          count: 7
+      - isAPIVersion:
+          of: gateway.networking.k8s.io/v1
+
+  - it: renders no client traffic or dashboard patch policy with none
+    templates:
+      - templates/clienttrafficpolicy.yaml
+      - templates/dashboard-grpc-web-policy.yaml
+      - templates/kgateway-policies.yaml
+    set:
+      gateway.policies: none
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders no Envoy Gateway kinds with kgateway
+    templates:
+      - templates/clienttrafficpolicy.yaml
+      - templates/dashboard-grpc-web-policy.yaml
+    set:
+      gateway.policies: kgateway
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders routes only from the routes template with kgateway
+    template: templates/gateway-routes.yaml
+    set:
+      gateway.policies: kgateway
+      assistant.enabled: true
+      assistant.anthropic.apiKey.existingSecret: llm-key
+    asserts:
+      - isAPIVersion:
+          of: gateway.networking.k8s.io/v1
+
+  - it: gives each route its Envoy Gateway request timeout on kgateway
+    template: templates/kgateway-policies.yaml
+    set:
+      gateway.policies: kgateway
+    asserts:
+      - hasDocuments:
+          count: 5
+      - isKind:
+          of: TrafficPolicy
+      - isAPIVersion:
+          of: gateway.kgateway.dev/v1alpha1
+      - equal:
+          path: spec.timeouts.request
+          value: "0s"
+        documentSelector:
+          path: metadata.name
+          value: bep-cloud-grpc-traffic
+      - equal:
+          path: spec.targetRefs[0]
+          value:
+            group: gateway.networking.k8s.io
+            kind: GRPCRoute
+            name: bep-cloud-grpc
+        documentSelector:
+          path: metadata.name
+          value: bep-cloud-grpc-traffic
+      - equal:
+          path: spec.timeouts.request
+          value: "300s"
+        documentSelector:
+          path: metadata.name
+          value: api-cloud-grpc-traffic
+      - equal:
+          path: spec.timeouts.request
+          value: "300s"
+        documentSelector:
+          path: metadata.name
+          value: dashboard-traffic
+      - notExists:
+          path: spec.cors
+        documentSelector:
+          path: metadata.name
+          value: dashboard-traffic
+
+  - it: raises the API and dashboard timeouts for the assistant on kgateway
+    template: templates/kgateway-policies.yaml
+    set:
+      gateway.policies: kgateway
+      assistant.enabled: true
+      assistant.anthropic.apiKey.existingSecret: llm-key
+      assistant.streamTimeoutSeconds: 720
+    asserts:
+      - equal:
+          path: spec.timeouts.request
+          value: "720s"
+        documentSelector:
+          path: metadata.name
+          value: api-cloud-grpc-traffic
+      - equal:
+          path: spec.timeouts.request
+          value: "720s"
+        documentSelector:
+          path: metadata.name
+          value: dashboard-traffic
+      - equal:
+          path: spec.timeouts.request
+          value: "300s"
+        documentSelector:
+          path: metadata.name
+          value: api-web-traffic
+
+  - it: carries the dashboard CORS rules with maxAge in seconds on kgateway
+    template: templates/kgateway-policies.yaml
+    set:
+      gateway.policies: kgateway
+      gateway.cors.allowOrigins: [https://dash.example.com]
+    asserts:
+      - equal:
+          path: spec.cors.allowOrigins
+          value: [https://dash.example.com]
+        documentSelector:
+          path: metadata.name
+          value: api-web-traffic
+      - equal:
+          path: spec.cors.allowCredentials
+          value: true
+        documentSelector:
+          path: metadata.name
+          value: api-web-traffic
+      - equal:
+          path: spec.cors.maxAge
+          value: 600
+        documentSelector:
+          path: metadata.name
+          value: api-web-traffic
+      - equal:
+          path: spec.cors.allowCredentials
+          value: false
+        documentSelector:
+          path: metadata.name
+          value: mcp-traffic
+      - contains:
+          path: spec.cors.allowHeaders
+          content: mcp-protocol-version
+        documentSelector:
+          path: metadata.name
+          value: mcp-traffic
+
+  - it: adds the bbcal route and drops CORS when it is off on kgateway
+    template: templates/kgateway-policies.yaml
+    set:
+      gateway.policies: kgateway
+      gateway.routes.bbcalGrpcEnabled: true
+      gateway.cors.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 6
+      - notExists:
+          path: spec.cors
+      - equal:
+          path: spec.timeouts.request
+          value: "0s"
+        documentSelector:
+          path: metadata.name
+          value: bbcal-grpc-traffic
+
+  - it: refuses a CORS maxAge under one second on kgateway
+    template: templates/kgateway-policies.yaml
+    set:
+      gateway.policies: kgateway
+      gateway.cors.maxAge: 0s
+    asserts:
+      - failedTemplate:
+          errorMessage: "gateway.cors.maxAge (0s) must be at least 1s with gateway.policies=kgateway"

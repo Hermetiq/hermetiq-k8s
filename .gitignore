@@ -10,6 +10,10 @@ my-custom-values/
 
 # Bazel output symlinks generated when running examples locally
 /examples/testcontainers/bazel-*
+/examples/rules_itest/bazel-*
+
+# Per-user remote execution settings for the rules_itest example
+/examples/rules_itest/user.bazelrc
 
 # OS / editor
 .DS_Store

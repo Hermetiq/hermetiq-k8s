@@ -1,0 +1,2818 @@
+{
+  "contract_version": "1.1.0",
+  "docs": "docs/olap-bigquery-provisioning.md",
+  "sources": {
+    "schema": [
+      {
+        "path": "bep-nats/dbschema/baseline/001_base_schema.sql",
+        "sha256": "175524f461e798ff224209e32e891ed92755cea750f36cfcfa10f37fe1169f4b"
+      },
+      {
+        "path": "bep-nats/dbschema/cdc_contract.json",
+        "sha256": "4cd4ad4359384991c2c44606c44a77959a1d72b70405f1215b3d27a63bb7d5ea"
+      }
+    ],
+    "templates": [
+      {
+        "path": "sql/landing/action_data.sql",
+        "sha256": "299d2d3ac8614fb3b1a057db359bd41252b666cf05fa838e1a5d6f2858fc3a64"
+      },
+      {
+        "path": "sql/landing/actions.sql",
+        "sha256": "0189b31c6d0d3284e421163ad784563f87cfbc2a7971b1e32f9e8d15c99cd676"
+      },
+      {
+        "path": "sql/landing/build_metrics.sql",
+        "sha256": "2cf3881b9b0b2dc59246577a6fb5e59a700f44893e2f224c419593cdfd4a098d"
+      },
+      {
+        "path": "sql/landing/cache_event_rollups.sql",
+        "sha256": "f75f3b9c7a802f7de076c845f68464e91d3bf82b8ad1b764e7460156f119a26a"
+      },
+      {
+        "path": "sql/landing/cache_events.sql",
+        "sha256": "425719c89e8bb4876c625fc6e9be8aa407c567d642ff858e4837cf23c80112d7"
+      },
+      {
+        "path": "sql/landing/cache_invocation_rollups.sql",
+        "sha256": "5dc991e8154cd6606d634958371385016f6b4023af11104bbeb55dc0a8da1370"
+      },
+      {
+        "path": "sql/landing/ci_contexts.sql",
+        "sha256": "41d8cfc9cd601a543ec19323ceaee92124c8aff04026d2570fdbed308444cf80"
+      },
+      {
+        "path": "sql/landing/critical_path_entries.sql",
+        "sha256": "6c9b96ad2ccdb869ecc5e5c49426162ac55b20d3c735ca1314f64d544e33e792"
+      },
+      {
+        "path": "sql/landing/invocations.sql",
+        "sha256": "3f58f6383373fe0fa04e31b9ce8617737eb2894980d7ae58bb2a82ae7484f687"
+      },
+      {
+        "path": "sql/landing/olap_heartbeat_cache.sql",
+        "sha256": "fa2bf8636008d2fdf980ef472cf97177474b4668e253a5afdef764608e54f8c4"
+      },
+      {
+        "path": "sql/landing/olap_heartbeat_core.sql",
+        "sha256": "7322489f557b515aaf824833a85548d4738593a24fc06a0e35da3e736b8304f1"
+      },
+      {
+        "path": "sql/landing/profile_invocation_metrics.sql",
+        "sha256": "0bff57864453b8c6951f4c277c80862dc395523ae40c48ebd6c6209234c2bcb5"
+      },
+      {
+        "path": "sql/landing/projects.sql",
+        "sha256": "8b7a270b2287d61bfdedb0f701a947fb37351df4e39bd087a334e5aa248df81c"
+      },
+      {
+        "path": "sql/landing/remote_actions.sql",
+        "sha256": "3463cdb1216f168adf0aa17d65628613f204e5295331b7259a07c58267a40a42"
+      },
+      {
+        "path": "sql/landing/tags.sql",
+        "sha256": "e0f2f0c21f4dbd04bb90ce292927efec546d2f58bc7426548e70fdbf26616b02"
+      },
+      {
+        "path": "sql/landing/target_ledger.sql",
+        "sha256": "93d26a362dd5d52bc8936344b7ce05878940fafe9d2a13801e3cf6cee5f0a2e9"
+      },
+      {
+        "path": "sql/landing/targets.sql",
+        "sha256": "1def476654d79791426e0b56fd78c0e873a60f0b2f8a4a2b6475b6d34365f162"
+      },
+      {
+        "path": "sql/landing/test_ledger.sql",
+        "sha256": "d844ed9d59bf8a81a44d82840c2b552daa5ecfd3f74e5d31d4f96c22e3f5dc38"
+      },
+      {
+        "path": "sql/landing/test_summaries.sql",
+        "sha256": "b5726c42b213f53e24c67b6e7d78918440ff600d3965fececdc2c3f4a0b40080"
+      },
+      {
+        "path": "sql/landing/tests.sql",
+        "sha256": "0029c1895f76196636fd5a9024d45711d64c407a3be40679c43c13267dddc4eb"
+      },
+      {
+        "path": "sql/landing/workers.sql",
+        "sha256": "8a55ea53925f4edc602b2c298443d435285208e0018d74f1f2548131f48a467e"
+      },
+      {
+        "path": "sql/refresh/target_trends.sql",
+        "sha256": "3e9b7869ca63532f13b86a915a6a33a49e1f4cedbf2370cc906dbc7cf9c08886"
+      },
+      {
+        "path": "sql/refresh/test_facts.sql",
+        "sha256": "3e44e7c214bfe21d06963c37cd8f4cb21d324e3198a6b2dd97b1ae220379847f"
+      },
+      {
+        "path": "sql/views/action_data.sql",
+        "sha256": "833d48edd1fd8a9f2aba6d98ff542cdd44f61051b8344e98e81581b94c5bdec3"
+      },
+      {
+        "path": "sql/views/actions.sql",
+        "sha256": "772e79c6f11b542bf94403d149083a53080e5856815e8443143ee38b8d2608e0"
+      },
+      {
+        "path": "sql/views/build_metrics.sql",
+        "sha256": "d99c4b466da28e6ebc8c89a388c31e92cd5fce381c38ba8b26d063d53bbb7c74"
+      },
+      {
+        "path": "sql/views/builds_daily.sql",
+        "sha256": "62af5129369fe9ff4c55d0a9fcab84239bb5504ebb37e5570c4ad3e3dc2d7ab0"
+      },
+      {
+        "path": "sql/views/cache_daily.sql",
+        "sha256": "a6db881cf541118def3e74e417978d7f1e324d49870421303107a51b49810554"
+      },
+      {
+        "path": "sql/views/cache_event_rollups.sql",
+        "sha256": "83dd242f6a5393d003c66e172bc385ee5d5e33038a9c5f87e2abb96af68a8cf4"
+      },
+      {
+        "path": "sql/views/cache_events.sql",
+        "sha256": "7a15f97acba5b7b3145b6a9ee1f5520f60bbdda1085fd809b762a473cd5cef07"
+      },
+      {
+        "path": "sql/views/cache_invocation_rollups.sql",
+        "sha256": "1019df8994cd1fe8e51739d9c631747bde26a4d03b491af2d764382f5e8b4980"
+      },
+      {
+        "path": "sql/views/ci_contexts.sql",
+        "sha256": "362f0e953b3e9fcbe8b2915c845477c2ac17589cbefe746731787ab12131253b"
+      },
+      {
+        "path": "sql/views/critical_path_entries.sql",
+        "sha256": "e175024a8f9258f6cc607c6f787387a3f6a3af2a601dbd75aa58bdd0692b81cf"
+      },
+      {
+        "path": "sql/views/invocation_action_cost.sql",
+        "sha256": "121cad1749fc4db6ce8c9821041ff7e27bb49b9a4db230a2c29d096839266daa"
+      },
+      {
+        "path": "sql/views/invocations.sql",
+        "sha256": "5b842acba6060651d5a836aea9821cd4c247f9b35d2d456b3fcb192a189f1cbb"
+      },
+      {
+        "path": "sql/views/olap_heartbeat_cache.sql",
+        "sha256": "b478870f50201f9160993f9352db65db67237426a52f186c307d27271ef35775"
+      },
+      {
+        "path": "sql/views/olap_heartbeat_core.sql",
+        "sha256": "d2ce5c17e2019cc0d93a202aa7f698c18d8eaffb996eceb63e91822a3415e8fa"
+      },
+      {
+        "path": "sql/views/profile_invocation_metrics.sql",
+        "sha256": "cb7996a5cea8e2f069d6eccaaf5d11e244b5985fc98e9551b413c36147b0b914"
+      },
+      {
+        "path": "sql/views/projects.sql",
+        "sha256": "0603725be584a401815fc24ff5f39984e477366f0151d26c03b70dc5ac398c92"
+      },
+      {
+        "path": "sql/views/rbe_daily.sql",
+        "sha256": "1206d6819798959fadbf9f207f917bb623f240223ee9b18268477336664e8bb5"
+      },
+      {
+        "path": "sql/views/remote_actions.sql",
+        "sha256": "00ba7426bbdd0ad219ba80cc5241bfaaf45eb552262ed8f7289c81a15089685c"
+      },
+      {
+        "path": "sql/views/tags.sql",
+        "sha256": "80815b8237494e637febda3c4f3aa25a52edae1a3747892117f8ece19964ed2f"
+      },
+      {
+        "path": "sql/views/target_ledger.sql",
+        "sha256": "f87fdcd13122dfe0018f7da8f34e5f09da682b86d74b01d50a92c875996d9e73"
+      },
+      {
+        "path": "sql/views/targets.sql",
+        "sha256": "abb0f1310b16693be79a34298719c973f68d2c1f8044c22e931a0f72c4f9b530"
+      },
+      {
+        "path": "sql/views/targets_all.sql",
+        "sha256": "17bf26445fc37c77d7726703ef5e953a286843fc0908f3338523b6e4b4059f60"
+      },
+      {
+        "path": "sql/views/test_flakiness.sql",
+        "sha256": "c875812044dea13d9bf5f16a1d5f946b65814b44ef7c5bf97ddbd6f5e70bdc89"
+      },
+      {
+        "path": "sql/views/test_ledger.sql",
+        "sha256": "11a0027cd354433716360ce688cc5dfa638404178cd2199506b0f6065c8e2846"
+      },
+      {
+        "path": "sql/views/test_summaries.sql",
+        "sha256": "36f1d219141642ca62808e221ab965e0d33fa52bb842736c0ef2e6d23a9859fa"
+      },
+      {
+        "path": "sql/views/test_summaries_all.sql",
+        "sha256": "229eb2507de490454bf669bfaf848926ea55eb9983d29bf7049894bf65722345"
+      },
+      {
+        "path": "sql/views/tests.sql",
+        "sha256": "5bbbe4257b717971786ab2a547bc8ea32dcfc363c85b4f120f7bb06743276801"
+      },
+      {
+        "path": "sql/views/tests_all.sql",
+        "sha256": "bcca59eb84a49fd81c478961d2ec0fc75090c90a3cb973bb77161728406b3a79"
+      },
+      {
+        "path": "sql/views/workers.sql",
+        "sha256": "cf37cda3bbda2238c8af6f5b38c822300d907aea88140d453079fffdc16c5a22"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "project",
+      "description": "Google Cloud project ID that holds both datasets, the Datastream resources and the refresh jobs.",
+      "validation": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+    },
+    {
+      "name": "location",
+      "description": "Google Cloud region of the datasets, Datastream resources and refresh jobs, for example europe-west1.",
+      "validation": "^[a-z][a-z0-9-]*[a-z0-9]$"
+    },
+    {
+      "name": "landing_dataset",
+      "description": "BigQuery dataset ID that receives the Datastream CDC landing tables.",
+      "validation": "^[A-Za-z0-9_]{1,1000}$"
+    },
+    {
+      "name": "analytics_dataset",
+      "description": "BigQuery dataset ID that holds the views and the prepared refresh tables.",
+      "validation": "^[A-Za-z0-9_]{1,1000}$"
+    },
+    {
+      "name": "source_database",
+      "description": "PostgreSQL database that Datastream reads.",
+      "validation": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"
+    },
+    {
+      "name": "source_schema",
+      "description": "PostgreSQL schema of the CDC source tables. Datastream names each landing table <source_schema>_<table>.",
+      "validation": "^[a-z_][a-z0-9_]{0,62}$",
+      "default": "public"
+    },
+    {
+      "name": "resource_prefix",
+      "description": "Prefix of the Datastream connection profile and stream IDs, the landing DDL job IDs, the refresh job names and the refresh service account ID <resource_prefix>-target-trends, which must stay within 30 characters.",
+      "validation": "^[a-z](?:[a-z0-9-]{0,14}[a-z0-9])?$"
+    },
+    {
+      "name": "publication_prefix",
+      "description": "Prefix of the PostgreSQL publications and replication slots, which are named <publication_prefix>_core and <publication_prefix>_cache.",
+      "validation": "^[a-z_][a-z0-9_]{0,56}$"
+    }
+  ],
+  "landing": {
+    "max_staleness": "INTERVAL '0-0 0 0:15:0' YEAR TO SECOND",
+    "layout_label": {
+      "key": "hermetiq_landing_layout",
+      "value": "verified"
+    },
+    "tables": [
+      {
+        "name": "invocations",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "invocation_id",
+            "type": "STRING"
+          },
+          {
+            "name": "project",
+            "type": "STRING"
+          },
+          {
+            "name": "start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "finish_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "remote_execution",
+            "type": "BOOL"
+          },
+          {
+            "name": "remote_cache",
+            "type": "BOOL"
+          },
+          {
+            "name": "remote_cache_hits",
+            "type": "INT64"
+          },
+          {
+            "name": "total_executions",
+            "type": "INT64"
+          },
+          {
+            "name": "internal_executions",
+            "type": "INT64"
+          },
+          {
+            "name": "exit_code",
+            "type": "INT64"
+          },
+          {
+            "name": "exit_code_name",
+            "type": "STRING"
+          },
+          {
+            "name": "build_timestamp",
+            "type": "INT64"
+          },
+          {
+            "name": "platform_name",
+            "type": "STRING"
+          },
+          {
+            "name": "cpu",
+            "type": "STRING"
+          },
+          {
+            "name": "command",
+            "type": "STRING"
+          },
+          {
+            "name": "pattern",
+            "type": "JSON"
+          },
+          {
+            "name": "build_tool_version",
+            "type": "STRING"
+          },
+          {
+            "name": "mnemonic",
+            "type": "STRING"
+          },
+          {
+            "name": "role",
+            "type": "STRING"
+          },
+          {
+            "name": "remote_download_outputs",
+            "type": "STRING"
+          },
+          {
+            "name": "upload_local_results_enabled",
+            "type": "BOOL"
+          },
+          {
+            "name": "process_wrapper_sandbox",
+            "type": "INT64"
+          },
+          {
+            "name": "disk_cache_hits",
+            "type": "INT64"
+          },
+          {
+            "name": "local_executions",
+            "type": "INT64"
+          },
+          {
+            "name": "remote_executions",
+            "type": "INT64"
+          },
+          {
+            "name": "created_lag_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "critical_path_seconds",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "critical_path_pct_remote",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "critical_path_tasks",
+            "type": "INT64"
+          },
+          {
+            "name": "build_id",
+            "type": "STRING"
+          },
+          {
+            "name": "run_id",
+            "type": "STRING"
+          },
+          {
+            "name": "parent_run_id",
+            "type": "STRING"
+          },
+          {
+            "name": "repository",
+            "type": "STRING"
+          },
+          {
+            "name": "branch",
+            "type": "STRING"
+          },
+          {
+            "name": "commit_sha",
+            "type": "STRING"
+          },
+          {
+            "name": "build_user",
+            "type": "STRING"
+          },
+          {
+            "name": "aborted_reason",
+            "type": "STRING"
+          }
+        ],
+        "primary_key": [
+          "start_time",
+          "invocation_id"
+        ],
+        "partition_column": "start_time",
+        "project_column": "project",
+        "invocation_column": "invocation_id",
+        "clustering": [
+          "project",
+          "start_time",
+          "invocation_id"
+        ],
+        "ensure_sql": "sql/landing/invocations.sql"
+      },
+      {
+        "name": "build_metrics",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "invocation_metrics",
+            "type": "STRING"
+          },
+          {
+            "name": "actions_created",
+            "type": "INT64"
+          },
+          {
+            "name": "actions_executed",
+            "type": "INT64"
+          },
+          {
+            "name": "action_cache_size_in_bytes",
+            "type": "INT64"
+          },
+          {
+            "name": "action_cache_load_time_in_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "action_cache_save_time_in_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "action_cache_hits",
+            "type": "INT64"
+          },
+          {
+            "name": "action_cache_misses",
+            "type": "INT64"
+          },
+          {
+            "name": "cpu_time_in_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "analysis_phase_time_in_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "wall_time_in_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "execution_phase_time_in_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "bytes_sent",
+            "type": "INT64"
+          },
+          {
+            "name": "bytes_recv",
+            "type": "INT64"
+          },
+          {
+            "name": "cas_operations",
+            "type": "INT64"
+          },
+          {
+            "name": "cas_operation_max_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "cas_operation_avg_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "cas_remote_download",
+            "type": "INT64"
+          },
+          {
+            "name": "cas_remote_download_total_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "cas_remote_upload",
+            "type": "INT64"
+          },
+          {
+            "name": "cas_remote_upload_total_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "cas_remote_download_outputs",
+            "type": "INT64"
+          },
+          {
+            "name": "cas_remote_download_outputs_total_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "actions_created_not_including_aspects",
+            "type": "INT64"
+          },
+          {
+            "name": "targets_configured",
+            "type": "INT64"
+          },
+          {
+            "name": "targets_configured_not_including_aspects",
+            "type": "INT64"
+          },
+          {
+            "name": "packages_loaded",
+            "type": "INT64"
+          },
+          {
+            "name": "num_analyses",
+            "type": "INT64"
+          },
+          {
+            "name": "num_builds",
+            "type": "INT64"
+          },
+          {
+            "name": "action_miss_details",
+            "type": "JSON"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project",
+        "invocation_column": "invocation_metrics",
+        "clustering": [
+          "project",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/build_metrics.sql"
+      },
+      {
+        "name": "ci_contexts",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "invocation_id",
+            "type": "STRING"
+          },
+          {
+            "name": "provider",
+            "type": "STRING"
+          },
+          {
+            "name": "state",
+            "type": "STRING"
+          },
+          {
+            "name": "exit_status",
+            "type": "INT64"
+          },
+          {
+            "name": "started_at",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "finished_at",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "last_event_received_at",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "run_id",
+            "type": "STRING"
+          },
+          {
+            "name": "build_number",
+            "type": "STRING"
+          },
+          {
+            "name": "pipeline_slug",
+            "type": "STRING"
+          },
+          {
+            "name": "pipeline_name",
+            "type": "STRING"
+          },
+          {
+            "name": "workflow",
+            "type": "STRING"
+          },
+          {
+            "name": "job_id",
+            "type": "STRING"
+          },
+          {
+            "name": "job_name",
+            "type": "STRING"
+          },
+          {
+            "name": "step_key",
+            "type": "STRING"
+          },
+          {
+            "name": "pull_request_number",
+            "type": "STRING"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project",
+        "invocation_column": "invocation_id",
+        "clustering": [
+          "project",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/ci_contexts.sql"
+      },
+      {
+        "name": "critical_path_entries",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project_id",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "invocation_id",
+            "type": "STRING"
+          },
+          {
+            "name": "position",
+            "type": "INT64"
+          },
+          {
+            "name": "duration_seconds",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "pct_remote",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "task",
+            "type": "STRING"
+          },
+          {
+            "name": "action_label",
+            "type": "STRING"
+          },
+          {
+            "name": "phases",
+            "type": "JSON"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project_id",
+        "invocation_column": "invocation_id",
+        "clustering": [
+          "project_id",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/critical_path_entries.sql"
+      },
+      {
+        "name": "profile_invocation_metrics",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_id",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "profile_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "bazel_version",
+            "type": "STRING"
+          },
+          {
+            "name": "build_id",
+            "type": "STRING"
+          },
+          {
+            "name": "total_events",
+            "type": "INT64"
+          },
+          {
+            "name": "complete_events",
+            "type": "INT64"
+          },
+          {
+            "name": "counter_events",
+            "type": "INT64"
+          },
+          {
+            "name": "action_count",
+            "type": "INT64"
+          },
+          {
+            "name": "action_total_duration_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "action_max_duration_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "action_first_start_offset_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "action_last_end_offset_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "build_wall_time_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "time_to_first_action_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "skymeld_enabled",
+            "type": "BOOL"
+          },
+          {
+            "name": "analysis_phase_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "execution_phase_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "remote_execution_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "remote_queue_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "remote_fetch_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "remote_process_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "remote_upload_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "remote_output_download_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "remote_cache_check_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "merkle_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "find_missing_digests_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "package_creation_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "repo_fetch_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "bazel_module_processing_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "starlark_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "skyframe_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "critical_path_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "critical_path_component_count",
+            "type": "INT64"
+          },
+          {
+            "name": "gc_count",
+            "type": "INT64"
+          },
+          {
+            "name": "gc_total_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "gc_max_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "avg_action_concurrency",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "max_action_concurrency",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "avg_local_action_concurrency",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "max_local_action_concurrency",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "avg_memory_mb",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "max_memory_mb",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "avg_system_memory_mb",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "max_system_memory_mb",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "avg_cpu_cores",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "max_cpu_cores",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "avg_system_cpu_cores",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "max_system_cpu_cores",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "avg_load",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "max_load",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "avg_network_up_mbps",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "max_network_up_mbps",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "avg_network_down_mbps",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "max_network_down_mbps",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "bottleneck_kind",
+            "type": "STRING"
+          },
+          {
+            "name": "bottleneck_ratio",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "cores_available",
+            "type": "INT64"
+          },
+          {
+            "name": "cores_used",
+            "type": "INT64"
+          },
+          {
+            "name": "implied_jobs_lower",
+            "type": "INT64"
+          },
+          {
+            "name": "implied_jobs_upper",
+            "type": "INT64"
+          },
+          {
+            "name": "implied_jobs_likely_set",
+            "type": "BOOL"
+          },
+          {
+            "name": "critical_path_queue_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "merged_events_present",
+            "type": "BOOL"
+          },
+          {
+            "name": "target_label_flag_present",
+            "type": "BOOL"
+          },
+          {
+            "name": "phase_totals",
+            "type": "JSON"
+          },
+          {
+            "name": "resource_summary",
+            "type": "JSON"
+          },
+          {
+            "name": "mnemonic_summary",
+            "type": "JSON"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project",
+        "invocation_column": "invocation_id",
+        "clustering": [
+          "project",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/profile_invocation_metrics.sql"
+      },
+      {
+        "name": "actions",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "invocation_actions",
+            "type": "STRING"
+          },
+          {
+            "name": "label",
+            "type": "STRING"
+          },
+          {
+            "name": "configuration_id",
+            "type": "STRING"
+          },
+          {
+            "name": "success",
+            "type": "BOOL"
+          },
+          {
+            "name": "type",
+            "type": "STRING"
+          },
+          {
+            "name": "start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "end_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "exit_code",
+            "type": "INT64"
+          },
+          {
+            "name": "seq_num",
+            "type": "INT64"
+          },
+          {
+            "name": "execution_strategy",
+            "type": "STRING"
+          },
+          {
+            "name": "profile_duration_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "profile_start_offset_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "profile_thread_id",
+            "type": "INT64"
+          },
+          {
+            "name": "critical_path_position",
+            "type": "INT64"
+          },
+          {
+            "name": "critical_path_duration_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "primary_output_path",
+            "type": "STRING"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project",
+        "invocation_column": "invocation_actions",
+        "clustering": [
+          "project",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/actions.sql"
+      },
+      {
+        "name": "action_data",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project_id",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "invocation_actions_data",
+            "type": "STRING"
+          },
+          {
+            "name": "mnemonic",
+            "type": "STRING"
+          },
+          {
+            "name": "executed",
+            "type": "INT64"
+          },
+          {
+            "name": "created",
+            "type": "INT64"
+          },
+          {
+            "name": "first_started_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "last_ended_ms",
+            "type": "INT64"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project_id",
+        "invocation_column": "invocation_actions_data",
+        "clustering": [
+          "project_id",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/action_data.sql"
+      },
+      {
+        "name": "targets",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "invocation_targets",
+            "type": "STRING"
+          },
+          {
+            "name": "label",
+            "type": "STRING"
+          },
+          {
+            "name": "kind",
+            "type": "STRING"
+          },
+          {
+            "name": "aspect",
+            "type": "STRING"
+          },
+          {
+            "name": "success",
+            "type": "BOOL"
+          },
+          {
+            "name": "test_size",
+            "type": "STRING"
+          },
+          {
+            "name": "configuration_id",
+            "type": "STRING"
+          },
+          {
+            "name": "failure_category",
+            "type": "STRING"
+          },
+          {
+            "name": "root_cause",
+            "type": "BOOL"
+          },
+          {
+            "name": "configured_at",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "completed_at",
+            "type": "TIMESTAMP"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project",
+        "invocation_column": "invocation_targets",
+        "clustering": [
+          "project",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/targets.sql"
+      },
+      {
+        "name": "tests",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "invocation_tests",
+            "type": "STRING"
+          },
+          {
+            "name": "label",
+            "type": "STRING"
+          },
+          {
+            "name": "configuration_id",
+            "type": "STRING"
+          },
+          {
+            "name": "status",
+            "type": "STRING"
+          },
+          {
+            "name": "attempt",
+            "type": "INT64"
+          },
+          {
+            "name": "run",
+            "type": "INT64"
+          },
+          {
+            "name": "shard",
+            "type": "INT64"
+          },
+          {
+            "name": "start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "duration_ms",
+            "type": "INT64"
+          },
+          {
+            "name": "cached_locally",
+            "type": "BOOL"
+          },
+          {
+            "name": "execution_wall_time_nanos",
+            "type": "INT64"
+          },
+          {
+            "name": "setup_time_nanos",
+            "type": "INT64"
+          },
+          {
+            "name": "network_time_nanos",
+            "type": "INT64"
+          },
+          {
+            "name": "parse_time_nanos",
+            "type": "INT64"
+          },
+          {
+            "name": "fetch_time_nanos",
+            "type": "INT64"
+          },
+          {
+            "name": "queue_time_nanos",
+            "type": "INT64"
+          },
+          {
+            "name": "upload_time_nanos",
+            "type": "INT64"
+          },
+          {
+            "name": "process_outputs_time_nanos",
+            "type": "INT64"
+          },
+          {
+            "name": "execution_strategy",
+            "type": "STRING"
+          },
+          {
+            "name": "exit_code",
+            "type": "INT64"
+          },
+          {
+            "name": "cached_remotely",
+            "type": "BOOL"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project",
+        "invocation_column": "invocation_tests",
+        "clustering": [
+          "project",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/tests.sql"
+      },
+      {
+        "name": "test_summaries",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "invocation_id",
+            "type": "STRING"
+          },
+          {
+            "name": "label",
+            "type": "STRING"
+          },
+          {
+            "name": "configuration_id",
+            "type": "STRING"
+          },
+          {
+            "name": "status",
+            "type": "STRING"
+          },
+          {
+            "name": "total_run_count",
+            "type": "INT64"
+          },
+          {
+            "name": "run_count",
+            "type": "INT64"
+          },
+          {
+            "name": "attempt_count",
+            "type": "INT64"
+          },
+          {
+            "name": "shard_count",
+            "type": "INT64"
+          },
+          {
+            "name": "total_num_cached",
+            "type": "INT64"
+          },
+          {
+            "name": "first_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "last_stop_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "total_run_duration_ms",
+            "type": "INT64"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project",
+        "invocation_column": "invocation_id",
+        "clustering": [
+          "project",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/test_summaries.sql"
+      },
+      {
+        "name": "cache_events",
+        "stream": "cache",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project_id",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "invocation_id",
+            "type": "STRING"
+          },
+          {
+            "name": "action_id",
+            "type": "STRING"
+          },
+          {
+            "name": "target_id",
+            "type": "STRING"
+          },
+          {
+            "name": "mnemonic",
+            "type": "STRING"
+          },
+          {
+            "name": "digest_hash",
+            "type": "STRING"
+          },
+          {
+            "name": "digest_size",
+            "type": "INT64"
+          },
+          {
+            "name": "hit",
+            "type": "BOOL"
+          },
+          {
+            "name": "duration_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "timestamp",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "input_root_digest",
+            "type": "STRING"
+          },
+          {
+            "name": "input_root_size",
+            "type": "INT64"
+          },
+          {
+            "name": "command_digest",
+            "type": "STRING"
+          },
+          {
+            "name": "command_size",
+            "type": "INT64"
+          },
+          {
+            "name": "environment_hash",
+            "type": "STRING"
+          },
+          {
+            "name": "platform_hash",
+            "type": "STRING"
+          },
+          {
+            "name": "output_paths_hash",
+            "type": "STRING(64)"
+          },
+          {
+            "name": "output_paths_sans_platform_suffix_hash",
+            "type": "STRING(64)"
+          },
+          {
+            "name": "enriched_at",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "enrich_attempts",
+            "type": "INT64"
+          },
+          {
+            "name": "miss_reason",
+            "type": "STRING"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project_id",
+        "invocation_column": "invocation_id",
+        "clustering": [
+          "project_id",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/cache_events.sql"
+      },
+      {
+        "name": "cache_event_rollups",
+        "stream": "cache",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project_id",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "invocation_id",
+            "type": "STRING"
+          },
+          {
+            "name": "day",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "target_id",
+            "type": "STRING"
+          },
+          {
+            "name": "mnemonic",
+            "type": "STRING"
+          },
+          {
+            "name": "hits",
+            "type": "INT64"
+          },
+          {
+            "name": "misses",
+            "type": "INT64"
+          },
+          {
+            "name": "bytes",
+            "type": "INT64"
+          },
+          {
+            "name": "hit_bytes",
+            "type": "INT64"
+          },
+          {
+            "name": "duration_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "hit_duration_micros",
+            "type": "INT64"
+          },
+          {
+            "name": "first_seen",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "last_seen",
+            "type": "TIMESTAMP"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project_id",
+        "invocation_column": "invocation_id",
+        "clustering": [
+          "project_id",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/cache_event_rollups.sql"
+      },
+      {
+        "name": "cache_invocation_rollups",
+        "stream": "cache",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project_id",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "invocation_id",
+            "type": "STRING"
+          },
+          {
+            "name": "day",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "hits",
+            "type": "INT64"
+          },
+          {
+            "name": "misses",
+            "type": "INT64"
+          },
+          {
+            "name": "hits_recorded",
+            "type": "INT64"
+          },
+          {
+            "name": "misses_recorded",
+            "type": "INT64"
+          },
+          {
+            "name": "full_capture",
+            "type": "BOOL"
+          },
+          {
+            "name": "duration_histogram",
+            "type": "JSON"
+          },
+          {
+            "name": "first_seen",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "last_seen",
+            "type": "TIMESTAMP"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project_id",
+        "invocation_column": "invocation_id",
+        "clustering": [
+          "project_id",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/cache_invocation_rollups.sql"
+      },
+      {
+        "name": "remote_actions",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project_id",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "invocation_id",
+            "type": "STRING"
+          },
+          {
+            "name": "digest",
+            "type": "STRING"
+          },
+          {
+            "name": "action_id",
+            "type": "STRING"
+          },
+          {
+            "name": "target_id",
+            "type": "STRING"
+          },
+          {
+            "name": "mnemonic",
+            "type": "STRING"
+          },
+          {
+            "name": "worker_node",
+            "type": "STRING"
+          },
+          {
+            "name": "worker_pod",
+            "type": "STRING"
+          },
+          {
+            "name": "queued_timestamp",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "worker_start_timestamp",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "worker_completed_timestamp",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "input_fetch_start_timestamp",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "input_fetch_completed_timestamp",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "execution_start_timestamp",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "execution_completed_timestamp",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "output_upload_start_timestamp",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "output_upload_completed_timestamp",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "posix_user_time_nanos",
+            "type": "INT64"
+          },
+          {
+            "name": "posix_system_time_nanos",
+            "type": "INT64"
+          },
+          {
+            "name": "posix_block_input_operations",
+            "type": "INT64"
+          },
+          {
+            "name": "posix_block_output_operations",
+            "type": "INT64"
+          },
+          {
+            "name": "cost",
+            "type": "FLOAT64"
+          },
+          {
+            "name": "exit_code",
+            "type": "INT64"
+          },
+          {
+            "name": "cached_result",
+            "type": "BOOL"
+          },
+          {
+            "name": "status_code",
+            "type": "INT64"
+          },
+          {
+            "name": "output_paths_hash",
+            "type": "STRING(64)"
+          },
+          {
+            "name": "output_digests",
+            "type": "JSON"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project_id",
+        "invocation_column": "invocation_id",
+        "clustering": [
+          "project_id",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/remote_actions.sql"
+      },
+      {
+        "name": "workers",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "node_name",
+            "type": "STRING"
+          },
+          {
+            "name": "os",
+            "type": "STRING"
+          },
+          {
+            "name": "arch",
+            "type": "STRING"
+          },
+          {
+            "name": "instance_type",
+            "type": "STRING"
+          },
+          {
+            "name": "region",
+            "type": "STRING"
+          },
+          {
+            "name": "zone",
+            "type": "STRING"
+          },
+          {
+            "name": "capacity_type",
+            "type": "STRING"
+          },
+          {
+            "name": "hourly_cost",
+            "type": "FLOAT64"
+          }
+        ],
+        "primary_key": [
+          "id"
+        ],
+        "clustering": [
+          "id"
+        ],
+        "ensure_sql": "sql/landing/workers.sql"
+      },
+      {
+        "name": "projects",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "STRING"
+          },
+          {
+            "name": "name",
+            "type": "STRING"
+          },
+          {
+            "name": "created_at",
+            "type": "TIMESTAMP"
+          }
+        ],
+        "primary_key": [
+          "id"
+        ],
+        "clustering": [
+          "id"
+        ],
+        "ensure_sql": "sql/landing/projects.sql"
+      },
+      {
+        "name": "tags",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "invocation_tags",
+            "type": "STRING"
+          },
+          {
+            "name": "project_tags",
+            "type": "STRING"
+          },
+          {
+            "name": "key",
+            "type": "STRING"
+          },
+          {
+            "name": "value",
+            "type": "STRING"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project_tags",
+        "invocation_column": "invocation_tags",
+        "clustering": [
+          "project_tags",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/tags.sql"
+      },
+      {
+        "name": "olap_heartbeat_core",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "stream_id",
+            "type": "STRING"
+          },
+          {
+            "name": "emitted_at",
+            "type": "TIMESTAMP"
+          }
+        ],
+        "primary_key": [
+          "stream_id"
+        ],
+        "clustering": [
+          "stream_id"
+        ],
+        "ensure_sql": "sql/landing/olap_heartbeat_core.sql"
+      },
+      {
+        "name": "olap_heartbeat_cache",
+        "stream": "cache",
+        "columns": [
+          {
+            "name": "stream_id",
+            "type": "STRING"
+          },
+          {
+            "name": "emitted_at",
+            "type": "TIMESTAMP"
+          }
+        ],
+        "primary_key": [
+          "stream_id"
+        ],
+        "clustering": [
+          "stream_id"
+        ],
+        "ensure_sql": "sql/landing/olap_heartbeat_cache.sql"
+      },
+      {
+        "name": "target_ledger",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_id",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "phase",
+            "type": "STRING"
+          },
+          {
+            "name": "configuration_id",
+            "type": "STRING"
+          },
+          {
+            "name": "aspect",
+            "type": "STRING"
+          },
+          {
+            "name": "labels",
+            "type": "JSON"
+          },
+          {
+            "name": "kinds",
+            "type": "JSON"
+          },
+          {
+            "name": "test_sizes",
+            "type": "JSON"
+          },
+          {
+            "name": "at_micros",
+            "type": "JSON"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project",
+        "invocation_column": "invocation_id",
+        "clustering": [
+          "project",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/target_ledger.sql"
+      },
+      {
+        "name": "test_ledger",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INT64"
+          },
+          {
+            "name": "project",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_id",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "level",
+            "type": "STRING"
+          },
+          {
+            "name": "configuration_id",
+            "type": "STRING"
+          },
+          {
+            "name": "cached_locally",
+            "type": "BOOL"
+          },
+          {
+            "name": "cached_remotely",
+            "type": "BOOL"
+          },
+          {
+            "name": "execution_strategy",
+            "type": "STRING"
+          },
+          {
+            "name": "labels",
+            "type": "JSON"
+          },
+          {
+            "name": "start_micros",
+            "type": "JSON"
+          },
+          {
+            "name": "duration_ms",
+            "type": "JSON"
+          },
+          {
+            "name": "runs",
+            "type": "JSON"
+          },
+          {
+            "name": "shards",
+            "type": "JSON"
+          },
+          {
+            "name": "attempts",
+            "type": "JSON"
+          },
+          {
+            "name": "total_run_counts",
+            "type": "JSON"
+          },
+          {
+            "name": "total_num_cached",
+            "type": "JSON"
+          },
+          {
+            "name": "analytics_details",
+            "type": "JSON"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project",
+        "invocation_column": "invocation_id",
+        "clustering": [
+          "project",
+          "invocation_start_time",
+          "id"
+        ],
+        "ensure_sql": "sql/landing/test_ledger.sql"
+      }
+    ]
+  },
+  "streams": [
+    {
+      "name": "core",
+      "publication_suffix": "_core",
+      "replication_slot_suffix": "_core",
+      "data_freshness": "900s",
+      "backfill": "all",
+      "write_mode": "merge"
+    },
+    {
+      "name": "cache",
+      "publication_suffix": "_cache",
+      "replication_slot_suffix": "_cache",
+      "data_freshness": "900s",
+      "backfill": "all",
+      "write_mode": "merge"
+    }
+  ],
+  "views": [
+    {
+      "name": "invocations",
+      "kind": "base",
+      "sql": "sql/views/invocations.sql",
+      "requires": [
+        "invocations"
+      ]
+    },
+    {
+      "name": "build_metrics",
+      "kind": "base",
+      "sql": "sql/views/build_metrics.sql",
+      "requires": [
+        "build_metrics"
+      ]
+    },
+    {
+      "name": "ci_contexts",
+      "kind": "base",
+      "sql": "sql/views/ci_contexts.sql",
+      "requires": [
+        "ci_contexts"
+      ]
+    },
+    {
+      "name": "critical_path_entries",
+      "kind": "base",
+      "sql": "sql/views/critical_path_entries.sql",
+      "requires": [
+        "critical_path_entries"
+      ]
+    },
+    {
+      "name": "profile_invocation_metrics",
+      "kind": "base",
+      "sql": "sql/views/profile_invocation_metrics.sql",
+      "requires": [
+        "profile_invocation_metrics"
+      ]
+    },
+    {
+      "name": "actions",
+      "kind": "base",
+      "sql": "sql/views/actions.sql",
+      "requires": [
+        "actions"
+      ]
+    },
+    {
+      "name": "action_data",
+      "kind": "base",
+      "sql": "sql/views/action_data.sql",
+      "requires": [
+        "action_data"
+      ]
+    },
+    {
+      "name": "targets",
+      "kind": "base",
+      "sql": "sql/views/targets.sql",
+      "requires": [
+        "targets"
+      ]
+    },
+    {
+      "name": "tests",
+      "kind": "base",
+      "sql": "sql/views/tests.sql",
+      "requires": [
+        "tests"
+      ]
+    },
+    {
+      "name": "test_summaries",
+      "kind": "base",
+      "sql": "sql/views/test_summaries.sql",
+      "requires": [
+        "test_summaries"
+      ]
+    },
+    {
+      "name": "cache_events",
+      "kind": "base",
+      "sql": "sql/views/cache_events.sql",
+      "requires": [
+        "cache_events"
+      ]
+    },
+    {
+      "name": "cache_event_rollups",
+      "kind": "base",
+      "sql": "sql/views/cache_event_rollups.sql",
+      "requires": [
+        "cache_event_rollups"
+      ]
+    },
+    {
+      "name": "cache_invocation_rollups",
+      "kind": "base",
+      "sql": "sql/views/cache_invocation_rollups.sql",
+      "requires": [
+        "cache_invocation_rollups"
+      ]
+    },
+    {
+      "name": "remote_actions",
+      "kind": "base",
+      "sql": "sql/views/remote_actions.sql",
+      "requires": [
+        "remote_actions"
+      ]
+    },
+    {
+      "name": "workers",
+      "kind": "base",
+      "sql": "sql/views/workers.sql",
+      "requires": [
+        "workers"
+      ]
+    },
+    {
+      "name": "projects",
+      "kind": "base",
+      "sql": "sql/views/projects.sql",
+      "requires": [
+        "projects"
+      ]
+    },
+    {
+      "name": "tags",
+      "kind": "base",
+      "sql": "sql/views/tags.sql",
+      "requires": [
+        "tags"
+      ]
+    },
+    {
+      "name": "olap_heartbeat_core",
+      "kind": "base",
+      "sql": "sql/views/olap_heartbeat_core.sql",
+      "requires": [
+        "olap_heartbeat_core"
+      ]
+    },
+    {
+      "name": "olap_heartbeat_cache",
+      "kind": "base",
+      "sql": "sql/views/olap_heartbeat_cache.sql",
+      "requires": [
+        "olap_heartbeat_cache"
+      ]
+    },
+    {
+      "name": "target_ledger",
+      "kind": "base",
+      "sql": "sql/views/target_ledger.sql",
+      "requires": [
+        "target_ledger"
+      ]
+    },
+    {
+      "name": "test_ledger",
+      "kind": "base",
+      "sql": "sql/views/test_ledger.sql",
+      "requires": [
+        "test_ledger"
+      ]
+    },
+    {
+      "name": "targets_all",
+      "kind": "ledger",
+      "sql": "sql/views/targets_all.sql",
+      "requires": [
+        "targets",
+        "target_ledger"
+      ]
+    },
+    {
+      "name": "test_summaries_all",
+      "kind": "ledger",
+      "sql": "sql/views/test_summaries_all.sql",
+      "requires": [
+        "test_summaries",
+        "test_ledger"
+      ]
+    },
+    {
+      "name": "tests_all",
+      "kind": "ledger",
+      "sql": "sql/views/tests_all.sql",
+      "requires": [
+        "tests",
+        "test_ledger"
+      ]
+    },
+    {
+      "name": "builds_daily",
+      "kind": "aggregate",
+      "sql": "sql/views/builds_daily.sql",
+      "requires": [
+        "invocations"
+      ]
+    },
+    {
+      "name": "cache_daily",
+      "kind": "aggregate",
+      "sql": "sql/views/cache_daily.sql",
+      "requires": [
+        "cache_event_rollups"
+      ]
+    },
+    {
+      "name": "invocation_action_cost",
+      "kind": "aggregate",
+      "sql": "sql/views/invocation_action_cost.sql",
+      "requires": [
+        "invocations",
+        "remote_actions"
+      ]
+    },
+    {
+      "name": "rbe_daily",
+      "kind": "aggregate",
+      "sql": "sql/views/rbe_daily.sql",
+      "requires": [
+        "remote_actions"
+      ]
+    },
+    {
+      "name": "test_flakiness",
+      "kind": "aggregate",
+      "sql": "sql/views/test_flakiness.sql",
+      "requires": [
+        "tests_all"
+      ]
+    }
+  ],
+  "prepared_tables": [
+    {
+      "name": "target_trend_refresh_state_v1",
+      "family": "target_trends",
+      "description": "Global refresh concurrency fence; contains no tenant data and does not establish publication readiness",
+      "columns": [
+        {
+          "name": "started_at",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "owner_id",
+          "type": "STRING"
+        },
+        {
+          "name": "invalidated_at",
+          "type": "TIMESTAMP"
+        }
+      ]
+    },
+    {
+      "name": "target_trend_rollups_v1",
+      "family": "target_trends",
+      "description": "Hourly target trend aggregates; grouping_id=7 records the atomically published snapshot",
+      "columns": [
+        {
+          "name": "project",
+          "type": "STRING"
+        },
+        {
+          "name": "bucket_start",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "label",
+          "type": "STRING"
+        },
+        {
+          "name": "kind",
+          "type": "STRING"
+        },
+        {
+          "name": "grouping_id",
+          "type": "INTEGER"
+        },
+        {
+          "name": "configured",
+          "type": "INTEGER"
+        },
+        {
+          "name": "runs",
+          "type": "INTEGER"
+        },
+        {
+          "name": "invocations",
+          "type": "INTEGER"
+        },
+        {
+          "name": "successes",
+          "type": "INTEGER"
+        },
+        {
+          "name": "failures",
+          "type": "INTEGER"
+        },
+        {
+          "name": "executed_runs",
+          "type": "INTEGER"
+        },
+        {
+          "name": "cached_runs",
+          "type": "INTEGER"
+        },
+        {
+          "name": "timed_runs",
+          "type": "INTEGER"
+        },
+        {
+          "name": "test_micros_sum",
+          "type": "INTEGER"
+        },
+        {
+          "name": "test_micros_min",
+          "type": "INTEGER"
+        },
+        {
+          "name": "test_micros_max",
+          "type": "INTEGER"
+        },
+        {
+          "name": "snapshot_at",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "had_running",
+          "type": "BOOLEAN"
+        }
+      ],
+      "partition_field": "bucket_start",
+      "clustering": [
+        "project",
+        "label"
+      ]
+    },
+    {
+      "name": "test_fact_refresh_state_v1",
+      "family": "test_facts",
+      "description": "Global refresh concurrency fence; contains no tenant data and does not establish publication readiness",
+      "columns": [
+        {
+          "name": "started_at",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "owner_id",
+          "type": "STRING"
+        },
+        {
+          "name": "invalidated_at",
+          "type": "TIMESTAMP"
+        }
+      ]
+    },
+    {
+      "name": "test_summary_facts_v1",
+      "family": "test_facts",
+      "columns": [
+        {
+          "name": "project_id",
+          "type": "STRING"
+        },
+        {
+          "name": "invocation_id",
+          "type": "STRING"
+        },
+        {
+          "name": "invocation_start_time",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "label",
+          "type": "STRING"
+        },
+        {
+          "name": "configuration_id",
+          "type": "STRING"
+        },
+        {
+          "name": "status",
+          "type": "STRING"
+        },
+        {
+          "name": "first_start_time",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "total_run_duration_ms",
+          "type": "INTEGER"
+        },
+        {
+          "name": "total_num_cached",
+          "type": "INTEGER"
+        },
+        {
+          "name": "total_run_count",
+          "type": "INTEGER"
+        },
+        {
+          "name": "id",
+          "type": "INTEGER"
+        },
+        {
+          "name": "compact",
+          "type": "BOOLEAN"
+        }
+      ],
+      "partition_field": "invocation_start_time",
+      "clustering": [
+        "project_id",
+        "label",
+        "invocation_id"
+      ]
+    },
+    {
+      "name": "test_attempt_facts_v1",
+      "family": "test_facts",
+      "columns": [
+        {
+          "name": "project_id",
+          "type": "STRING"
+        },
+        {
+          "name": "invocation_id",
+          "type": "STRING"
+        },
+        {
+          "name": "invocation_start_time",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "label",
+          "type": "STRING"
+        },
+        {
+          "name": "configuration_id",
+          "type": "STRING"
+        },
+        {
+          "name": "status",
+          "type": "STRING"
+        },
+        {
+          "name": "start_time",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "duration_ms",
+          "type": "INTEGER"
+        },
+        {
+          "name": "cached_locally",
+          "type": "BOOLEAN"
+        },
+        {
+          "name": "cached_remotely",
+          "type": "BOOLEAN"
+        },
+        {
+          "name": "execution_wall_time_nanos",
+          "type": "INTEGER"
+        },
+        {
+          "name": "setup_time_nanos",
+          "type": "INTEGER"
+        },
+        {
+          "name": "network_time_nanos",
+          "type": "INTEGER"
+        },
+        {
+          "name": "parse_time_nanos",
+          "type": "INTEGER"
+        },
+        {
+          "name": "fetch_time_nanos",
+          "type": "INTEGER"
+        },
+        {
+          "name": "queue_time_nanos",
+          "type": "INTEGER"
+        },
+        {
+          "name": "upload_time_nanos",
+          "type": "INTEGER"
+        },
+        {
+          "name": "process_outputs_time_nanos",
+          "type": "INTEGER"
+        },
+        {
+          "name": "id",
+          "type": "INTEGER"
+        },
+        {
+          "name": "run",
+          "type": "INTEGER"
+        },
+        {
+          "name": "shard",
+          "type": "INTEGER"
+        },
+        {
+          "name": "attempt",
+          "type": "INTEGER"
+        },
+        {
+          "name": "compact",
+          "type": "BOOLEAN"
+        }
+      ],
+      "partition_field": "invocation_start_time",
+      "clustering": [
+        "project_id",
+        "label",
+        "invocation_id"
+      ]
+    },
+    {
+      "name": "test_fact_snapshots_v1",
+      "family": "test_facts",
+      "columns": [
+        {
+          "name": "project_id",
+          "type": "STRING"
+        },
+        {
+          "name": "bucket_start",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "snapshot_at",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "had_running",
+          "type": "BOOLEAN"
+        }
+      ],
+      "partition_field": "bucket_start",
+      "clustering": [
+        "project_id"
+      ]
+    }
+  ],
+  "refresh_jobs": [
+    {
+      "name": "target-trends-refresh",
+      "family": "target_trends",
+      "label_component": "target_trends_refresh",
+      "description": "Refresh hourly target trends with bounded BigQuery execution",
+      "schedule": "*/15 * * * *",
+      "time_zone": "Etc/UTC",
+      "timeout_ms": 600000,
+      "maximum_bytes_billed": 2199023255552,
+      "sql": "sql/refresh/target_trends.sql",
+      "required_landing_tables": [
+        "invocations",
+        "targets",
+        "target_ledger",
+        "test_summaries",
+        "test_ledger"
+      ],
+      "tables_written": [
+        "target_trend_refresh_state_v1",
+        "target_trend_rollups_v1"
+      ],
+      "state_table": "target_trend_refresh_state_v1"
+    },
+    {
+      "name": "test-facts-refresh",
+      "family": "test_facts",
+      "label_component": "test_facts_refresh",
+      "description": "Refresh normalized test facts with atomic hourly reconciliation",
+      "schedule": "7,22,37,52 * * * *",
+      "time_zone": "Etc/UTC",
+      "timeout_ms": 600000,
+      "maximum_bytes_billed": 2199023255552,
+      "sql": "sql/refresh/test_facts.sql",
+      "required_landing_tables": [
+        "invocations",
+        "test_summaries",
+        "tests",
+        "test_ledger"
+      ],
+      "tables_written": [
+        "test_fact_refresh_state_v1",
+        "test_summary_facts_v1",
+        "test_attempt_facts_v1",
+        "test_fact_snapshots_v1"
+      ],
+      "state_table": "test_fact_refresh_state_v1"
+    }
+  ],
+  "publication": [
+    {
+      "family": "target_trends",
+      "marker_table": "target_trend_rollups_v1",
+      "marker_predicate": "project IS NULL AND grouping_id = 7",
+      "hold_predicate": "project IS NOT NULL AND grouping_id = 8",
+      "project_column": "project",
+      "snapshot_column": "snapshot_at",
+      "max_age_seconds": 2700,
+      "clock_skew_seconds": 60
+    },
+    {
+      "family": "test_facts",
+      "marker_table": "test_fact_snapshots_v1",
+      "marker_predicate": "project_id IS NULL",
+      "hold_predicate": "project_id IS NOT NULL AND had_running IS NULL",
+      "project_column": "project_id",
+      "snapshot_column": "snapshot_at",
+      "max_age_seconds": 2700,
+      "clock_skew_seconds": 60
+    }
+  ]
+}

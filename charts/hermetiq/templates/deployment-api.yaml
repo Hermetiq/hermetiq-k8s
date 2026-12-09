@@ -28,6 +28,9 @@ spec:
         azure.workload.identity/use: "true"
         {{- end }}
       annotations:
+        {{- if .Values.api.scim.enabled }}
+        hermetiq.com/scim-rollout-version: {{ .Values.api.scim.rolloutVersion | quote }}
+        {{- end }}
         {{- with .Values.commonAnnotations }}
         {{- include "hermetiq-core.commonAnnotations" $ | nindent 8 }}
         {{- end }}
@@ -55,7 +58,7 @@ spec:
         {{- if and .Values.license.key.value (not .Values.license.key.existingSecret) }}
         checksum/license-secret: {{ dict "key" .Values.license.key.existingSecretKey "value" .Values.license.key.value | toJson | sha256sum }}
         {{- end }}
-        {{- if and .Values.api.jwt.enabled .Values.dashboard.oauth2Proxy.enabled (not .Values.api.jwt.audience) (not .Values.dashboard.oauth2Proxy.client.existingSecret) }}
+        {{- if and .Values.api.jwt.enabled (not .Values.api.jwt.profiles) .Values.dashboard.oauth2Proxy.enabled (not (trim (default "" .Values.api.jwt.audience))) (not .Values.dashboard.oauth2Proxy.client.existingSecret) }}
         hermetiq.com/oauth2-proxy-secret-checksum: {{ include "hermetiq-core.oauth2ProxySecretChecksum" . }}
         {{- end }}
     spec:
@@ -74,6 +77,15 @@ spec:
       {{- end }}
       {{- include "hermetiq-core.podScheduling" (dict "root" . "workload" .Values.api) | nindent 6 }}
       volumes:
+        {{- if .Values.api.scim.enabled }}
+        - name: scim-credential
+          secret:
+            secretName: {{ .Values.api.scim.existingSecret | quote }}
+            items:
+              - key: {{ .Values.api.scim.existingSecretKey | quote }}
+                path: token
+        {{- end }}
+        {{- include "hermetiq-core.jwtProfileVolumes" .Values.api.jwt.profiles | nindent 8 }}
         - name: download-dir
           {{- with .Values.api.downloadDirSizeLimit }}
           emptyDir:
@@ -149,8 +161,24 @@ spec:
             - configMapRef:
                 name: {{ include "hermetiq-core.sharedEnvName" . }}
           env:
+            {{- if .Values.api.scim.enabled }}
+            - name: SCIM_CONFIG
+              value: {{ include "hermetiq-core.scimConfigJSON" . | quote }}
+            {{- end }}
+            - name: PROJECT_AUTHORIZATION_CONFIG
+              value: {{ include "hermetiq-core.projectAuthorizationJSON" . | quote }}
 {{- with .Values.api.env }}
 {{- include "hermetiq-core.extraEnv" (dict "root" $ "env" .) | trim | nindent 12 }}
+{{- end }}
+            {{- if not (hasKey .Values.api.env "GRPC_MAX_SEND_MESSAGE_BYTES") }}
+            - name: GRPC_MAX_SEND_MESSAGE_BYTES
+              value: {{ .Values.api.grpc.maxSendMessageBytes | int | quote }}
+            {{- end }}
+{{- with include "hermetiq-core.s3StorageEnv" (dict "root" $ "env" .Values.api.env) | trim }}
+{{- . | nindent 12 }}
+{{- end }}
+{{- with include "hermetiq-core.olapBigQueryEnv" (dict "root" $ "env" .Values.api.env) | trim }}
+{{- . | nindent 12 }}
 {{- end }}
             {{- if not (hasKey .Values.api.env "MCP_EXPOSE_USER_IDENTITIES") }}
             - name: MCP_EXPOSE_USER_IDENTITIES
@@ -206,19 +234,63 @@ spec:
             - name: MCP_AUTHORIZATION_SERVER
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.api.mcpAuthorizationServerMetadataUrl }}
+            # Where well-known authorization-server probes on the MCP host are sent.
+            - name: MCP_AUTHORIZATION_SERVER_METADATA_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.api.mcpScopesSupported }}
+            - name: MCP_SCOPES_SUPPORTED
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with (.Values.api.credentialHelper | default dict).entra }}
+            {{- /* Any field opts in, as on the server, so a partial block fails
+            here instead of silently leaving the helper off. */}}
+            {{- if or .tenantId .clientId .bepScope .buildbarnScope }}
+            # Microsoft Entra ID for the generated Bazel credential helper. The
+            # helper maps this install's BES and cache endpoints to these scopes.
+            - name: CREDENTIAL_HELPER_ENTRA_TENANT_ID
+              value: {{ required "api.credentialHelper.entra.tenantId is required" .tenantId | quote }}
+            - name: CREDENTIAL_HELPER_ENTRA_CLIENT_ID
+              value: {{ required "api.credentialHelper.entra.clientId is required" .clientId | quote }}
+            - name: CREDENTIAL_HELPER_ENTRA_BEP_SCOPE
+              value: {{ required "api.credentialHelper.entra.bepScope is required" .bepScope | quote }}
+            {{- with .buildbarnScope }}
+            - name: CREDENTIAL_HELPER_ENTRA_BUILDBARN_SCOPE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if not (hasKey ($.Values.api.env | default dict) "MCP_SETUP_BES_ENDPOINT") }}
+            - name: MCP_SETUP_BES_ENDPOINT
+              value: {{ printf "grpcs://%s" (include "hermetiq-core.bepGrpcHost" $) | quote }}
+            {{- end }}
+            {{- $cache := include "hermetiq-core.dashboardRemoteCacheUrl" $ }}
+            {{- if and .buildbarnScope (not $cache) (not (hasKey ($.Values.api.env | default dict) "MCP_SETUP_REMOTE_CACHE_ENDPOINT")) }}
+            {{- fail "api.credentialHelper.entra.buildbarnScope needs the Buildbarn frontend address: set dashboard.remoteCacheUrl or hosts.domainBase" }}
+            {{- end }}
+            {{- if and $cache (not (hasKey ($.Values.api.env | default dict) "MCP_SETUP_REMOTE_CACHE_ENDPOINT")) }}
+            - name: MCP_SETUP_REMOTE_CACHE_ENDPOINT
+              value: {{ $cache | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             - name: MCP_PROTO_INTEL_TOOLS_ENABLED
               value: {{ .Values.app.mcpProtoIntelToolsEnabled | quote }}
             - name: MCP_AUTH_DISABLED
               value: {{ .Values.api.mcpAuthDisabled | quote }}
-            # gRPC authentication. The core is the authentication boundary now:
-            # it verifies bearer tokens itself for the gRPC API (50091) and the
-            # MCP HTTP server (5150), instead of trusting identity headers from
-            # the grpc-auth-proxy sidecar (which stays only for gRPC-web
-            # framing and CORS, and still reads its own JWT_* set above).
+            # gRPC authentication. The core verifies bearer tokens itself for
+            # the gRPC API (50091) and the MCP HTTP server (5150), instead of
+            # trusting identity headers from the grpc-auth-proxy sidecar. In
+            # single-issuer mode the sidecar still verifies JWTs against JWT_*
+            # before forwarding; in api.jwt.profiles mode it runs in
+            # forward-only mode and only handles gRPC-web framing and CORS.
             # Required — the process refuses to start without it.
             - name: GRPC_AUTH_USER_PROVIDER
               value: {{ include "hermetiq-core.grpcAuthUserProvider" . | quote }}
-            {{- if .Values.api.jwt.enabled }}
+            {{- if .Values.api.jwt.profiles }}
+            - name: GRPC_AUTH_JWT_PROFILES
+              value: {{ include "hermetiq-core.jwtProfilesJSON" .Values.api.jwt.profiles | quote }}
+            {{- else if .Values.api.jwt.enabled }}
+            {{- include "hermetiq-core.jwksRefreshEnv" (dict "settings" .Values.api.jwt "env" .Values.api.env) | nindent 12 }}
             # Issuer/JWKS/groups come from api.jwt.* (shared with the sidecar).
             {{- with (include "hermetiq-core.apiJwtJwksUrl" .) }}
             - name: GRPC_AUTH_JWKS_URL
@@ -229,8 +301,9 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- $audiences := list (include "hermetiq-core.mcpResourceUrl" .) (include "hermetiq-core.mcpEndpointUrl" .) }}
-            {{- if .Values.api.jwt.audience }}
-            {{- $audiences = append $audiences .Values.api.jwt.audience }}
+            {{- $apiAudience := trim (default "" .Values.api.jwt.audience) }}
+            {{- if $apiAudience }}
+            {{- $audiences = append $audiences $apiAudience }}
             {{- end }}
             {{- if eq (include "hermetiq-core.apiJwtAudienceFromOauth2Secret" .) "true" }}
             # The gRPC API audience is the dashboard oauth2-proxy client ID,
@@ -426,6 +499,12 @@ spec:
               value: {{ printf "%s/tls.crt" .Values.otel.mtls.mountPath | quote }}
             {{- end }}
           volumeMounts:
+            {{- if .Values.api.scim.enabled }}
+            - name: scim-credential
+              mountPath: /config/scim
+              readOnly: true
+            {{- end }}
+            {{- include "hermetiq-core.jwtProfileMounts" .Values.api.jwt.profiles | nindent 12 }}
             - name: download-dir
               mountPath: /tmp/artifact-downloads
             - name: cache-ttl-config

@@ -1,0 +1,167 @@
+suite: buildbarn workload pod annotations
+values:
+  - ../ci-values/ci.yaml
+templates:
+  - templates/statefulset-storage.yaml
+  - templates/deployment-frontend.yaml
+  - templates/deployment-scheduler.yaml
+  - templates/deployment-browser.yaml
+  - templates/deployment-asset.yaml
+  - templates/deployment-portal.yaml
+  - templates/jwks-sync.yaml
+set:
+  portal.enabled: true
+  remoteAsset.enabled: true
+  frontend.jwks.enabled: true
+  frontend.jwks.sync.enabled: true
+  frontend.jwks.sync.url: https://issuer.example.com/.well-known/jwks.json
+tests:
+  - it: puts storage-only annotations on storage pods and no other workload
+    set:
+      storage.podAnnotations:
+        karpenter.sh/do-not-disrupt: "true"
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["karpenter.sh/do-not-disrupt"]
+          value: "true"
+        template: templates/statefulset-storage.yaml
+      - exists:
+          path: spec.template.metadata.annotations["checksum/config"]
+        template: templates/statefulset-storage.yaml
+      - notExists:
+          path: spec.template.metadata.annotations["karpenter.sh/do-not-disrupt"]
+        template: templates/deployment-frontend.yaml
+      - notExists:
+          path: spec.template.metadata.annotations["karpenter.sh/do-not-disrupt"]
+        template: templates/deployment-scheduler.yaml
+      - notExists:
+          path: spec.template.metadata.annotations["karpenter.sh/do-not-disrupt"]
+        template: templates/deployment-browser.yaml
+      - notExists:
+          path: spec.template.metadata.annotations["karpenter.sh/do-not-disrupt"]
+        template: templates/deployment-asset.yaml
+      - notExists:
+          path: spec.template.metadata.annotations["karpenter.sh/do-not-disrupt"]
+        template: templates/deployment-portal.yaml
+      - notExists:
+          path: spec.jobTemplate.spec.template.metadata.annotations["karpenter.sh/do-not-disrupt"]
+        template: templates/jwks-sync.yaml
+        documentSelector:
+          path: kind
+          value: CronJob
+
+  - it: renders each workload's own annotations on its pods
+    set:
+      frontend.podAnnotations:
+        example.com/workload: frontend
+      scheduler.podAnnotations:
+        example.com/workload: scheduler
+      browser.podAnnotations:
+        example.com/workload: browser
+      remoteAsset.podAnnotations:
+        example.com/workload: remote-asset
+      portal.podAnnotations:
+        example.com/workload: portal
+      frontend.jwks.sync.podAnnotations:
+        example.com/workload: jwks-sync
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["example.com/workload"]
+          value: frontend
+        template: templates/deployment-frontend.yaml
+      - equal:
+          path: spec.template.metadata.annotations["example.com/workload"]
+          value: scheduler
+        template: templates/deployment-scheduler.yaml
+      - equal:
+          path: spec.template.metadata.annotations["example.com/workload"]
+          value: browser
+        template: templates/deployment-browser.yaml
+      - equal:
+          path: spec.template.metadata.annotations["example.com/workload"]
+          value: remote-asset
+        template: templates/deployment-asset.yaml
+      - equal:
+          path: spec.template.metadata.annotations["example.com/workload"]
+          value: portal
+        template: templates/deployment-portal.yaml
+      - equal:
+          path: spec.jobTemplate.spec.template.metadata.annotations["example.com/workload"]
+          value: jwks-sync
+        template: templates/jwks-sync.yaml
+        documentSelector:
+          path: kind
+          value: CronJob
+      - equal:
+          path: spec.template.metadata.annotations["example.com/workload"]
+          value: jwks-sync
+        template: templates/jwks-sync.yaml
+        documentSelector:
+          path: kind
+          value: Job
+      - notExists:
+          path: spec.template.metadata.annotations["example.com/workload"]
+        template: templates/statefulset-storage.yaml
+
+  - it: merges commonAnnotations, podAnnotations and the workload's annotations with the workload winning
+    set:
+      commonAnnotations:
+        example.com/common: common
+        example.com/shared: common
+      podAnnotations:
+        example.com/pod: pod
+        example.com/shared: pod
+        example.com/pod-over-common: pod
+      storage.podAnnotations:
+        example.com/storage: storage
+        example.com/shared: storage
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["example.com/common"]
+          value: common
+        template: templates/statefulset-storage.yaml
+      - equal:
+          path: spec.template.metadata.annotations["example.com/pod"]
+          value: pod
+        template: templates/statefulset-storage.yaml
+      - equal:
+          path: spec.template.metadata.annotations["example.com/storage"]
+          value: storage
+        template: templates/statefulset-storage.yaml
+      - equal:
+          path: spec.template.metadata.annotations["example.com/shared"]
+          value: storage
+        template: templates/statefulset-storage.yaml
+      - equal:
+          path: spec.template.metadata.annotations["example.com/shared"]
+          value: pod
+        template: templates/deployment-frontend.yaml
+      - equal:
+          path: spec.template.metadata.annotations["example.com/common"]
+          value: common
+        template: templates/deployment-frontend.yaml
+      - equal:
+          path: spec.template.metadata.annotations["example.com/pod"]
+          value: pod
+        template: templates/deployment-frontend.yaml
+
+  - it: renders workload annotations through tpl
+    set:
+      scheduler.podAnnotations:
+        example.com/release: "{{ .Release.Name }}"
+    release:
+      name: bb-test
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["example.com/release"]
+          value: bb-test
+        template: templates/deployment-scheduler.yaml
+
+  - it: rejects workload podAnnotations that are not a map
+    set:
+      storage.podAnnotations: karpenter.sh/do-not-disrupt=true
+    asserts:
+      - failedTemplate:
+          # Helm 3 and Helm 4 word schema type errors differently.
+          errorPattern: "storage[./]podAnnotations.*(Expected: object|want object)"
+        template: templates/statefulset-storage.yaml

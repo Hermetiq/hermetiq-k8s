@@ -18,8 +18,10 @@
 # NOTE on the SA name: this repo was renamed on-prem-helm → hermetiq-k8s, but the
 # service account is still `bk-on-prem-helm` on purpose — renaming it would
 # recreate the SA and every secret-accessor grant it holds. Its WIF binding is
-# keyed to the `hermetiq-k8s` pipeline slug (cloud-native
-# pulumi-iac/buildkite-oidc/main.go), which is what actually gates impersonation.
+# keyed to `attribute.chart_publisher` (`pipeline_slug == 'hermetiq-k8s'`, a
+# release tag, and `step_key == 'publish-chart'`), while the scheduled upstream
+# poller uses `bk-hermetiq-k8s-upstream` (cloud-native
+# pulumi-iac/buildkite-oidc/main.go).
 
 agents:
   queue: "linux-medium"
@@ -51,6 +53,30 @@ steps:
           - docker#v5.13.0:
               image: "debian:bookworm-slim"
               propagate-environment: true
+      - label: ":opentofu: validate iac/gcp-analytics"
+        command: "bash .buildkite/scripts/opentofu-checks.sh && python3 -B -m unittest discover -s .buildkite/tests -p 'test_opentofu_checks.py'"
+        plugins:
+          - docker#v5.13.0:
+              image: "debian:bookworm-slim"
+              propagate-environment: true
+
+      - label: ":test_tube: Buildbarn storage and frontend shutdown"
+        command: "bash .buildkite/scripts/buildbarn-storage-integration.sh"
+        timeout_in_minutes: 15
+        plugins:
+          - docker#v5.13.0:
+              image: "debian:bookworm-slim"
+              volumes:
+                - "/var/run/docker.sock:/var/run/docker.sock"
+
+      - label: ":test_tube: browser gateway and API transport"
+        command: "bash .buildkite/scripts/browser-gateway-integration.sh"
+        timeout_in_minutes: 15
+        plugins:
+          - docker#v5.13.0:
+              image: "debian:bookworm-slim"
+              volumes:
+                - "/var/run/docker.sock:/var/run/docker.sock"
 
   # Weekly Scheduled Build → poll ghcr.io/buildbarn/* for newer upstream images
   # and open a review PR if any moved (never auto-merges). Create the weekly
@@ -63,7 +89,7 @@ steps:
         plugins:
           - gcp-workload-identity-federation#v1.5.0:
               audience: "//iam.googleapis.com/projects/896176954734/locations/global/workloadIdentityPools/buildkite/providers/buildkite-oidc"
-              service-account: "bk-on-prem-helm@hermetiq-cloud.iam.gserviceaccount.com"
+              service-account: "bk-hermetiq-k8s-upstream@hermetiq-cloud.iam.gserviceaccount.com"
           - docker#v5.13.0:
               image: "google/cloud-sdk:slim"
               propagate-environment: true
@@ -75,6 +101,7 @@ steps:
                 - "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"
 
   - label: ":helm: publish + sign chart"
+    key: "publish-chart"
     if: build.tag =~ /^(hermetiq|buildbarn|bb-worker-operator)-v[0-9]/
     command: "bash .buildkite/scripts/publish-chart.sh"
     concurrency: 1

@@ -297,6 +297,15 @@ spec:
       services:
         - name: {{ include "hermetiq-core.dashboardName" . }}
           port: 80
+      # The dashboard's own API calls and assistant streams arrive on this
+      # route, so it gets the API route's bound instead of Contour's 15s default.
+      timeoutPolicy:
+        {{- if .Values.assistant.enabled }}
+        response: {{ include "hermetiq-core.assistantTimeout" (dict "root" . "value" .Values.contour.httpProxy.responseTimeout) | quote }}
+        idle: {{ printf "%ds" (int .Values.assistant.streamTimeoutSeconds) | quote }}
+        {{- else }}
+        response: {{ .Values.contour.httpProxy.responseTimeout | quote }}
+        {{- end }}
   virtualhost:
     fqdn: {{ include "hermetiq-core.dashboardHost" . }}
     tls:
@@ -346,6 +355,7 @@ spec:
     tls:
       secretName: {{ include "hermetiq-core.routeTlsSecretName" (dict "root" . "defaultName" (printf "%s-tls" .Values.gateway.routes.grafanaName) "secretName" .Values.contour.tls.grafana.secretName) }}
 {{- end }}
+{{- if not .Values.api.mcpAuthDisabled }}
 ---
 {{/* ============================================================ */}}
 {{/* HTTPProxy: MCP                                               */}}
@@ -389,7 +399,7 @@ spec:
     fqdn: {{ include "hermetiq-core.mcpHost" . }}
     {{- if .Values.contour.cors.enabled }}
     corsPolicy:
-      allowCredentials: {{ .Values.contour.cors.allowCredentials }}
+      allowCredentials: false
       allowPrivateNetwork: {{ .Values.contour.cors.allowPrivateNetwork }}
       allowOrigin:
         {{- toYaml .Values.contour.cors.mcpAllowOrigins | nindent 8 }}
@@ -405,4 +415,5 @@ spec:
     {{- end }}
     tls:
       secretName: {{ include "hermetiq-core.routeTlsSecretName" (dict "root" . "defaultName" (printf "%s-tls" .Values.gateway.routes.mcpName) "secretName" .Values.contour.tls.mcp.secretName) }}
+{{- end }}
 {{- end }}

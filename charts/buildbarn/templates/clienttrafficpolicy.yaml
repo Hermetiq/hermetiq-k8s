@@ -1,5 +1,6 @@
+{{- if include "buildbarn.fullDeployment" . }}
 {{- $provider := include "buildbarn.routingProvider" . -}}
-{{- if and .Values.gateway.enabled (eq $provider "gateway") -}}
+{{- if and .Values.gateway.enabled (eq $provider "gateway") (eq (include "buildbarn.gatewayPolicies" .) "envoyGateway") -}}
 {{- with .Values.gateway.clientTrafficPolicy }}
 {{- if .enabled }}
 apiVersion: gateway.envoyproxy.io/v1alpha1
@@ -61,4 +62,6 @@ spec:
   {{- end }}
 {{- end }}
 {{- end }}
+{{- end }}
+
 {{- end }}

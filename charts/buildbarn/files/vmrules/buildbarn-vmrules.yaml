@@ -29,19 +29,29 @@ spec:
         - record: kubernetes_shard_storage_type:buildbarn_blobstore_old_current_new_location_blob_map_last_removed_old_block_insertion_time_seconds:min
           expr: min(kubernetes_replica_kubernetes_shard_storage_type:buildbarn_blobstore_old_current_new_location_blob_map_last_removed_old_block_insertion_time_seconds) by (kubernetes_shard, namespace, storage_type)
         - record: outcome_storage_type:buildbarn_blobstore_hashing_key_location_map_get_attempts_count:irate1m
-          expr: sum(irate(buildbarn_blobstore_hashing_key_location_map_get_attempts_count[1m])) by (namespace, storage_type, outcome)
+          # Keep the recording names for existing dashboards, while retaining
+          # distinct cas (legacy), cs (chunks), and cms (mappings) labels.
+          # These six rules are storage-only: both sides of each one select
+          # kubernetes_service="storage", like the retention rule above. Worker
+          # local read caches and the optional frontend read cache each keep
+          # their own key-location map and report it under the same name
+          # (KeyLocationMap:cs on the CDC image, storage_type="cas" before
+          # it). Unscoped, the two key-location-map alerts below fire for a
+          # worker cache while telling the operator to grow the storage map.
+          # The name matcher keeps other lossy maps out.
+          expr: sum(label_replace(irate(buildbarn_lossymap_hash_map_get_attempts_count{kubernetes_service="storage",name=~"KeyLocationMap:.+"}[1m]), "storage_type", "$1", "name", "^KeyLocationMap:(.*)$") or irate(buildbarn_blobstore_hashing_key_location_map_get_attempts_count{kubernetes_service="storage"}[1m])) by (namespace, storage_type, outcome)
         - record: storage_type:buildbarn_blobstore_hashing_key_location_map_get_too_many_attempts:irate1m
-          expr: sum(irate(buildbarn_blobstore_hashing_key_location_map_get_too_many_attempts_total[1m])) by (namespace, storage_type)
+          expr: sum(label_replace(irate(buildbarn_lossymap_hash_map_get_too_many_attempts_total{kubernetes_service="storage",name=~"KeyLocationMap:.+"}[1m]), "storage_type", "$1", "name", "^KeyLocationMap:(.*)$") or irate(buildbarn_blobstore_hashing_key_location_map_get_too_many_attempts_total{kubernetes_service="storage"}[1m])) by (namespace, storage_type)
         - record: le_storage_type:buildbarn_blobstore_hashing_key_location_map_get_attempts_bucket:irate1m
-          expr: sum(irate(buildbarn_blobstore_hashing_key_location_map_get_attempts_bucket[1m])) by (namespace, le, storage_type)
-        - record: storage_type:buildbarn_blobstore_hashing_key_location_map_put_ignored_invalid:irate1m
-          expr: sum(irate(buildbarn_blobstore_hashing_key_location_map_put_ignored_invalid_total[1m])) by (namespace, storage_type)
+          expr: sum(label_replace(irate(buildbarn_lossymap_hash_map_get_attempts_bucket{kubernetes_service="storage",name=~"KeyLocationMap:.+"}[1m]), "storage_type", "$1", "name", "^KeyLocationMap:(.*)$") or irate(buildbarn_blobstore_hashing_key_location_map_get_attempts_bucket{kubernetes_service="storage"}[1m])) by (namespace, le, storage_type)
+        # put_ignored_invalid_total is not emitted by either pinned storage
+        # release. Report the real put outcomes and dropped puts below instead.
         - record: outcome_storage_type:buildbarn_blobstore_hashing_key_location_map_put_iterations_count:irate1m
-          expr: sum(irate(buildbarn_blobstore_hashing_key_location_map_put_iterations_count[1m])) by (namespace, outcome, storage_type)
+          expr: sum(label_replace(irate(buildbarn_lossymap_hash_map_put_iterations_count{kubernetes_service="storage",name=~"KeyLocationMap:.+"}[1m]), "storage_type", "$1", "name", "^KeyLocationMap:(.*)$") or irate(buildbarn_blobstore_hashing_key_location_map_put_iterations_count{kubernetes_service="storage"}[1m])) by (namespace, outcome, storage_type)
         - record: storage_type:buildbarn_blobstore_hashing_key_location_map_put_too_many_iterations:irate1m
-          expr: sum(irate(buildbarn_blobstore_hashing_key_location_map_put_too_many_iterations_total[1m])) by (namespace, storage_type)
+          expr: sum(label_replace(irate(buildbarn_lossymap_hash_map_put_too_many_iterations_total{kubernetes_service="storage",name=~"KeyLocationMap:.+"}[1m]), "storage_type", "$1", "name", "^KeyLocationMap:(.*)$") or irate(buildbarn_blobstore_hashing_key_location_map_put_too_many_iterations_total{kubernetes_service="storage"}[1m])) by (namespace, storage_type)
         - record: le_storage_type:buildbarn_blobstore_hashing_key_location_map_put_iterations_bucket:irate1m
-          expr: sum(irate(buildbarn_blobstore_hashing_key_location_map_put_iterations_bucket[1m])) by (namespace, le, storage_type)
+          expr: sum(label_replace(irate(buildbarn_lossymap_hash_map_put_iterations_bucket{kubernetes_service="storage",name=~"KeyLocationMap:.+"}[1m]), "storage_type", "$1", "name", "^KeyLocationMap:(.*)$") or irate(buildbarn_blobstore_hashing_key_location_map_put_iterations_bucket{kubernetes_service="storage"}[1m])) by (namespace, le, storage_type)
         - record: instance_name_prefix_platform_size_class:buildbarn_builder_in_memory_build_queue_tasks_queued:irate1m
           expr: sum(irate(buildbarn_builder_in_memory_build_queue_tasks_scheduled_total[1m])) by (namespace, instance_name_prefix, platform, size_class)
         - record: instance_name_prefix_platform_size_class:buildbarn_builder_in_memory_build_queue_tasks_executing:irate1m
@@ -140,6 +150,9 @@ spec:
           expr: sum(irate(grpc_server_msg_received_total[1m])) by (grpc_method, grpc_service, namespace, kubernetes_service)
         - record: grpc_method_grpc_service_kubernetes_service_le:grpc_server_handling_seconds_bucket:irate1m
           expr: sum(irate(grpc_server_handling_seconds_bucket[1m])) by (grpc_method, grpc_service, namespace, kubernetes_service, le)
+        # The four FUSE rules below record nothing by default: the worker
+        # VMPodScrape drops buildbarn_fuse_raw_file_system_* unless
+        # vmPodScrapes.metricRelabelConfigs.worker is changed to keep it.
         - record: status_code:buildbarn_fuse_raw_file_system_callbacks_and_operations:irate1m
           expr: |
             sum(
@@ -159,6 +172,8 @@ spec:
         # entries, so newly written blobs occupy disk but are unreachable, and
         # builds see spurious NOT_FOUND. Grow the KLM (entries/sizeMi — and the
         # storage memory request when in-memory) together with any disk growth.
+        # Both alerts read the storage-only records above, so they cover the
+        # storage pods' maps and not worker or frontend read caches.
         - alert: BuildbarnKeyLocationMapPutsDropped
           expr: storage_type:buildbarn_blobstore_hashing_key_location_map_put_too_many_iterations:irate1m > 0
           for: 15m
@@ -193,3 +208,29 @@ spec:
           annotations:
             summary: 'Buildbarn {{ $labels.namespace }}/{{ $labels.storage_type }} shard {{ $labels.kubernetes_shard }} retains data for under 24h'
             description: 'The youngest block evicted from the {{ $labels.storage_type }} store on shard {{ $labels.kubernetes_shard }} in namespace {{ $labels.namespace }} was inserted less than 24h ago — the store cycles too fast for its workload; grow the blocks volume and the key-location map together.'
+        # Every client fans FindMissing out to every storage shard and fails on
+        # the first error, so one shard that does not answer stops uploads for
+        # the whole cluster. up == 0 covers a pod that still exists but cannot
+        # be scraped, including one on a node that died.
+        - alert: BuildbarnStorageShardDown
+          expr: up{kubernetes_service="storage"} == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: 'Buildbarn storage shard {{ $labels.kubernetes_shard }} in {{ $labels.namespace }} is not answering'
+            description: 'Storage pod {{ $labels.kubernetes_replica }} in namespace {{ $labels.namespace }} has not answered a metrics scrape for 2 minutes. Its shard of the cache is unreachable, so uploads fail across the cluster until it is back. If its node is gone, the StatefulSet does not replace the pod until the Node object is removed or the pod is force-deleted.'
+        # A storage pod that is deleted, or Pending without an IP, has no scrape
+        # target and so no up series. Compare the number of storage targets
+        # with the most seen in the last day instead. A deliberate cut to
+        # storage.replicas keeps this firing for a day after the change.
+        - alert: BuildbarnStorageShardMissing
+          expr: |
+            count by (namespace) (up{kubernetes_service="storage"})
+              < max_over_time(count by (namespace) (up{kubernetes_service="storage"})[1d:5m])
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: 'Buildbarn storage in {{ $labels.namespace }} has fewer shards than in the last day'
+            description: 'Namespace {{ $labels.namespace }} has {{ $value }} storage scrape targets, fewer than at some point in the last 24 hours. A storage pod is missing or Pending, and its shard of the cache is unreachable, so uploads fail across the cluster until it is back. Ignore this for a day after deliberately reducing storage.replicas.'

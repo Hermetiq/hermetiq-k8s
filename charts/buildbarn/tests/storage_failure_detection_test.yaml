@@ -1,0 +1,326 @@
+suite: buildbarn storage keepalive and sharding extras
+# Storage keepalive lets every client notice a storage node that dies without
+# closing its connections; the enforcement policy must allow the client's
+# pings with room to spare, or the server closes the connections. Each
+# storage.sharding.extraConfig entry adds fields that only Hermetiq-built
+# images understand, so it must reach exactly its own component. The
+# invariants: nothing renders unless set, the keepalive pair keeps a margin,
+# and the extra fields reach only the components they are given for.
+# tests/config_schema_test.sh checks that neither client setting changes the
+# storage pods' config checksum.
+values:
+  - ../ci-values/ci.yaml
+release:
+  name: buildbarn
+  namespace: buildbarn
+templates:
+  - templates/configmaps.yaml
+  - templates/validate.yaml
+tests:
+  - it: renders no keepalive and plain common imports by default
+    asserts:
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "keepalive|withShardingExtra"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - notMatchRegex:
+          path: data["storage.jsonnet"]
+          pattern: "keepaliveEnforcementPolicy"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "(^|\n)local common = import 'common.libsonnet';"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "withShardingExtra"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-worker-config
+
+  - it: puts keepalive on every shard client, including the worker copy, and the policy on the storage listener
+    set:
+      storage.grpcServers.keepaliveEnforcementPolicy:
+        minTime: 5s
+        permitWithoutStream: true
+      storage.grpcClient.keepalive:
+        time: 10s
+        timeout: 5s
+        permitWithoutStream: true
+    asserts:
+      - matchRegex:
+          path: data["common.libsonnet"]
+          pattern: "address: 'storage-2\\.storage\\.buildbarn:8981', keepalive: \\{\"permitWithoutStream\":true,\"time\":\"10s\",\"timeout\":\"5s\"\\} \\}"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - matchRegex:
+          path: data["common.libsonnet"]
+          pattern: "address: 'storage-0\\.storage\\.buildbarn:8981', keepalive: \\{"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-worker-config
+      - matchRegex:
+          path: data["storage.jsonnet"]
+          pattern: "keepaliveEnforcementPolicy: \\{\"minTime\":\"5s\",\"permitWithoutStream\":true\\},"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+
+  - it: renders the enforcement policy from a storage-only release
+    set:
+      deploymentMode: storage-only
+      storage.name: storage-green
+      storage.grpcServers.keepaliveEnforcementPolicy:
+        minTime: 5s
+    asserts:
+      - matchRegex:
+          path: data["storage.jsonnet"]
+          pattern: "keepaliveEnforcementPolicy: \\{\"minTime\":\"5s\"\\},"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: storage-green-config
+
+  - it: refuses client keepalive faster than the default server policy
+    set:
+      storage.grpcClient.keepalive:
+        time: 10s
+    asserts:
+      - failedTemplate:
+          errorPattern: "storage.grpcClient.keepalive.time is 10s, but the storage server accepts a ping at most every 300s \\(storage.grpcServers.keepaliveEnforcementPolicy.minTime, unset: the 5m default\\)"
+        template: templates/validate.yaml
+
+  - it: refuses client keepalive faster than the configured server policy
+    set:
+      storage.grpcServers.keepaliveEnforcementPolicy:
+        minTime: 30s
+      storage.grpcClient.keepalive:
+        time: 10s
+    asserts:
+      - failedTemplate:
+          errorPattern: "storage.grpcClient.keepalive.time is 10s, but the storage server accepts a ping at most every 30s \\(storage.grpcServers.keepaliveEnforcementPolicy.minTime\\)"
+        template: templates/validate.yaml
+
+  - it: refuses a client interval equal to the server minimum
+    set:
+      storage.grpcServers.keepaliveEnforcementPolicy:
+        minTime: 10s
+      storage.grpcClient.keepalive:
+        time: 10s
+    asserts:
+      - failedTemplate:
+          errorPattern: "storage.grpcClient.keepalive.time is 10s, but the storage server accepts a ping at most every 10s .*Set keepaliveEnforcementPolicy.minTime below 10s, such as half of it"
+        template: templates/validate.yaml
+
+  - it: refuses idle-connection pings the server does not permit
+    set:
+      storage.grpcServers.keepaliveEnforcementPolicy:
+        minTime: 5s
+      storage.grpcClient.keepalive:
+        time: 10s
+        permitWithoutStream: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "permitWithoutStream=true makes clients ping idle connections"
+        template: templates/validate.yaml
+
+  - it: accepts a client interval longer than the server minimum
+    set:
+      storage.grpcServers.keepaliveEnforcementPolicy:
+        minTime: 10s
+      storage.grpcClient.keepalive:
+        time: 30.5s
+    asserts:
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+
+  - it: skips the keepalive pair check when clients point at another release's storage
+    set:
+      storage.enabled: false
+      upgradeChecks.skipExternalStorageCheck: true
+      storage.grpcClient.keepalive:
+        time: 10s
+    asserts:
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+
+  - it: rejects a keepalive duration that is not in seconds
+    set:
+      storage.grpcClient.keepalive:
+        time: 1m
+    asserts:
+      # Helm 3 and Helm 4 word schema pattern errors differently.
+      - failedTemplate:
+          errorPattern: "time.*(Does not match pattern|does not match pattern)"
+        template: templates/configmaps.yaml
+
+  - it: rejects client keepalive without a time
+    set:
+      storage.grpcClient.keepalive:
+        timeout: 5s
+    asserts:
+      - failedTemplate:
+          errorPattern: "(time is required|missing property 'time'|missing properties: 'time')"
+        template: templates/configmaps.yaml
+
+  - it: merges each component's extras into that component only
+    set:
+      storage.sharding.extraConfig:
+        frontend:
+          replicationFactor: 2
+          replication:
+            repairConcurrency: 16
+        worker:
+          replicationFactor: 2
+    asserts:
+      - matchRegex:
+          path: data["common.libsonnet"]
+          pattern: "local shardingExtra = \\{\"frontend\":\\{\"replication\":\\{\"repairConcurrency\":16\\},\"replicationFactor\":2\\},\"worker\":\\{\"replicationFactor\":2\\}\\};"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - matchRegex:
+          path: data["common.libsonnet"]
+          pattern: "withShardingExtra\\(component\\):: addShardingExtra\\(self, shardingExtra\\[component\\]\\),\n\\}"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "(^|\n)local common = \\(import 'common.libsonnet'\\)\\.withShardingExtra\\('frontend'\\);"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - matchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: "(^|\n)local common = import 'common.libsonnet';"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - matchRegex:
+          path: data["browser.jsonnet"]
+          pattern: "(^|\n)local common = import 'common.libsonnet';"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - matchRegex:
+          path: data["common.libsonnet"]
+          pattern: "// storage.sharding.extraConfig has a worker entry[^\n]*\n[^\n]*\n\\(\n"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-worker-config
+      - matchRegex:
+          path: data["common.libsonnet"]
+          pattern: "\n\\)\\.withShardingExtra\\('worker'\\)$"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-worker-config
+
+  - it: leaves workers on the plain common file without a worker entry
+    set:
+      storage.sharding.extraConfig:
+        frontend:
+          replicationFactor: 2
+    asserts:
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "\\)\\.withShardingExtra"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-worker-config
+
+  - it: treats an empty entry as no entry
+    set:
+      storage.sharding.extraConfig:
+        frontend: {}
+    asserts:
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "withShardingExtra"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "(^|\n)local common = import 'common.libsonnet';"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+
+  - it: refuses sharding extras alongside a common.libsonnet override
+    set:
+      storage.sharding.extraConfig:
+        frontend:
+          replicationFactor: 2
+      configOverrides:
+        common.libsonnet: "{}"
+    asserts:
+      - failedTemplate:
+          errorPattern: "cannot be combined with configOverrides\\[\"common.libsonnet\"\\]"
+        template: templates/validate.yaml
+
+  - it: rejects an unknown sharding component
+    set:
+      storage.sharding.extraConfig:
+        storage:
+          replicationFactor: 2
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraConfig"
+        template: templates/configmaps.yaml
+
+  - it: accepts the old empty component list carried forward by reuse-values
+    release:
+      upgrade: true
+    set:
+      storage.sharding.extraConfig: {}
+      storage.sharding.extraConfigComponents: []
+    asserts:
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "withShardingExtra"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "(^|\\n)local common = import 'common.libsonnet';"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: buildbarn-config
+
+  - it: rejects a nonempty component list from the earlier hook shape
+    set:
+      storage.sharding.extraConfigComponents: [frontend]
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraConfigComponents"
+        template: templates/configmaps.yaml

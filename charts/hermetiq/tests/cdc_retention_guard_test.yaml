@@ -1,0 +1,80 @@
+suite: CDC guard on partition retention
+templates:
+  - templates/cronjobs.yaml
+values:
+  - ../ci-values/ci.yaml
+set:
+  targetTrendsRefresh.enabled: false
+tests:
+  - it: leaves maintenance unguarded without CDC
+    asserts:
+      - hasDocuments:
+          count: 2
+      - documentIndex: 0
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          value: [run-maintenance]
+      - documentIndex: 1
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          value: [run-maintenance, --parent-table=public.progresses]
+
+  - it: guards retention on the replicated tables' maintenance job when CDC is on
+    set:
+      olap.cdc.publicationPrefix: hqtest
+    asserts:
+      - documentIndex: 0
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          value: [run-maintenance, --require-cdc-caught-up, --cdc-publication-prefix=hqtest]
+
+  - it: leaves progresses maintenance unguarded, since progresses isn't replicated
+    set:
+      olap.cdc.publicationPrefix: hqtest
+      olap.cdc.replicationSlots.enabled: true
+      olap.cdc.replicationSlots.password.existingSecret: datastream
+    asserts:
+      - documentIndex: 1
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          value: [run-maintenance, --parent-table=public.progresses]
+
+  - it: keeps the guard when the API reads Postgres again but CDC stays on
+    set:
+      olap.bigquery.enabled: false
+      olap.cdc.publicationPrefix: hqtest
+      olap.cdc.replicationSlots.enabled: true
+      olap.cdc.replicationSlots.password.existingSecret: datastream
+    asserts:
+      - documentIndex: 0
+        contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          content: --require-cdc-caught-up
+      - documentIndex: 0
+        notExists:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_MODE")]
+
+  - it: guards retention when the API reads BigQuery
+    set:
+      olap.bigquery.enabled: true
+      olap.bigquery.project: acme-analytics
+      olap.bigquery.dataset: hq_analytics
+      olap.bigquery.location: europe-west1
+      olap.cdc.publicationPrefix: hqtest
+    asserts:
+      - documentIndex: 0
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          value: [run-maintenance, --require-cdc-caught-up, --cdc-publication-prefix=hqtest]
+
+  - it: never passes --cdc-cache-stream, which released dbadmin images reject
+    set:
+      partitionMaintenance.enabled: false
+      olap.cdc.publicationPrefix: hqtest
+      olap.cdc.cacheStream: false
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          value: [run-maintenance, --parent-table=public.progresses]

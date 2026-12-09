@@ -6,15 +6,15 @@ home: https://www.hermetiq.com
 icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
-version: 0.3.12
-appVersion: "v0.3.13"
+version: 1.0.1
+appVersion: "v1.0.1"
 annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
-    - kind: security
-      description: "Pin the operator v0.3.13 image to its immutable SHA-256 manifest digest; the operator Deployment rolls once on upgrade"
     - kind: changed
-      description: "image.digest now has a default and takes precedence over image.tag; set or clear image.digest when overriding image.tag"
+      description: "Update the default operator image to v1.0.1"
+    - kind: added
+      description: "Export worker-pool minimum replica metrics through OpenTelemetry to support idle-capacity monitoring"
 keywords:
   - buildbarn
   - bazel

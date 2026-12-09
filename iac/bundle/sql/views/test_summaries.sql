@@ -1,0 +1,1 @@
+SELECT `id`, `project`, `invocation_start_time`, `invocation_id`, `label`, `configuration_id`, `status`, `total_run_count`, `run_count`, `attempt_count`, `shard_count`, `total_num_cached`, `first_start_time`, `last_stop_time`, `total_run_duration_ms`, `project` AS `project_id` FROM `${project}.${landing_dataset}.${source_schema}_test_summaries`
