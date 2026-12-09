@@ -737,18 +737,48 @@ values reused by an upgrade.
 {{- end -}}
 
 {{/*
-Fails when an image tag names a release older than 1.0.4, which BigQuery
-analytics needs. The tag is checked even when a digest is set: the published
-chart sets every digest, and keeps each one matching its tag. Custom tags that
-aren't release versions pass.
+Fails when an image tag names a release older than .minimum (default 1.0.4,
+which BigQuery analytics needs). The tag is checked even when a digest is set:
+the published chart sets every digest, and keeps each one matching its tag.
+Custom tags that aren't release versions pass.
 */}}
 {{- define "hermetiq-core.validateOlapImage" -}}
 {{- $tag := toString (.tag | default "") -}}
+{{- $minimum := .minimum | default "1.0.4" -}}
 {{- if regexMatch "^v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag -}}
-{{- if semverCompare "<1.0.4" (regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) -}}
-{{- fail (printf "%s needs application images 1.0.4 or later, which understand the analytics module's contract; %s=%s is older" .feature .field $tag) -}}
+{{- if semverCompare (printf "<%s" $minimum) (regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) -}}
+{{- fail (printf "%s needs application images %s or later%s; %s=%s is older" .feature $minimum (.reason | default ", which understand the analytics module's contract") .field $tag) -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+ClickHouse analytics settings, from olap.clickhouse, as the QUERY_OLAP_CH_*
+variables dbadmin and the API read. Renders nothing while
+olap.clickhouse.enabled is false, and tolerates olap being absent from values
+reused by an upgrade.
+*/}}
+{{- define "hermetiq-core.olapClickHouseEnv" -}}
+{{- $ch := (.Values.olap | default dict).clickhouse | default dict -}}
+{{- if $ch.enabled }}
+- name: QUERY_OLAP_CH_URL
+  value: {{ $ch.url | quote }}
+- name: QUERY_OLAP_CH_DATABASE
+  value: {{ $ch.database | default "hermetiq" | quote }}
+- name: QUERY_OLAP_CH_USER
+  value: {{ $ch.user | default "hermetiq" | quote }}
+- name: QUERY_OLAP_CH_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ dig "password" "existingSecret" "" $ch | quote }}
+      key: {{ dig "password" "existingSecretKey" "password" $ch | quote }}
+- name: QUERY_OLAP_CH_TOPOLOGY
+  value: {{ $ch.topology | default "single" | quote }}
+{{- if dig "caCertificate" "existingSecret" "" $ch }}
+- name: QUERY_OLAP_CH_CA_FILE
+  value: "/etc/hermetiq/clickhouse-ca/ca.crt"
+{{- end }}
+{{- end }}
 {{- end -}}
 
 {{/*

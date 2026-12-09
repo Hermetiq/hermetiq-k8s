@@ -163,4 +163,15 @@ expect_schema_failure 'olap.bigquery.alerts.groupBy=["status"]' \
   "groupBy\.0: Must not validate the schema|groupBy/0': 'not' failed"
 expect_schema_failure 'olap.bigquery.alerts.groupBy=["namespace","namespace"]' \
   "groupBy: array items\[0,1\] must be unique|groupBy': items at 0 and 1 are equal"
-echo 'Assistant, RBE, publisher, authorization, OAuth admission, artifact storage, declared project settings, administrator roster, and BigQuery alert values schema checks passed'
+# ClickHouse offers only the topologies whose tests pass, takes its password
+# only from a Secret, and names its database with an identifier.
+expect_schema_failure 'olap.clickhouse.topology="cluster"' \
+  "topology.*(one of|enum|must be)"
+expect_schema_failure 'olap.clickhouse.password="plain-text"' \
+  "password.*(object|type)"
+expect_schema_failure 'olap.clickhouse.database="hermetiq-prod"' \
+  "database.*(pattern|match)"
+expect_schema_failure 'olap.clickhouse.replicas=2' \
+  "replicas.*(not allowed|additionalProperties)|additional properties.*replicas"
+echo 'Assistant, RBE, publisher, authorization, OAuth admission, artifact storage, declared project settings, administrator roster, BigQuery alert and ClickHouse values schema checks passed'
+

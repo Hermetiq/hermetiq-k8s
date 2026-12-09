@@ -125,7 +125,7 @@
     },
     "olap": {
       "type": "object",
-      "description": "Optional BigQuery analytics store, provisioned by the OpenTofu module in iac/gcp-analytics.",
+      "description": "Optional analytics stores: BigQuery, provisioned by the OpenTofu module in iac/gcp-analytics, and ClickHouse (preview), whose schema dbadmin applies.",
       "additionalProperties": false,
       "properties": {
         "bigquery": {
@@ -179,6 +179,55 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                }
+              }
+            }
+          }
+        },
+        "clickhouse": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            },
+            "database": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "user": {
+              "type": "string"
+            },
+            "password": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "existingSecret": {
+                  "type": "string"
+                },
+                "existingSecretKey": {
+                  "type": "string"
+                }
+              }
+            },
+            "topology": {
+              "type": "string",
+              "enum": [
+                "single"
+              ]
+            },
+            "caCertificate": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "existingSecret": {
+                  "type": "string"
+                },
+                "existingSecretKey": {
+                  "type": "string"
                 }
               }
             }

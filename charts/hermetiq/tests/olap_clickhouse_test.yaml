@@ -1,0 +1,216 @@
+suite: ClickHouse analytics (olap.clickhouse)
+templates:
+  - templates/deployment-api.yaml
+  - templates/job-schema-bootstrap.yaml
+  - templates/validate.yaml
+values:
+  - ../ci-values/ci.yaml
+set:
+  # dbadmin clickhouse ensure-schema needs 1.0.6 or later; the chart default
+  # may be older.
+  images.bepNats.apiTag: v1.0.6
+  images.bepNats.bootstrapTag: v1.0.6
+tests:
+  - it: is off by default
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: clickhouse
+      - template: templates/job-schema-bootstrap.yaml
+        notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_URL")]
+
+  - it: renders nothing when values reused from an older release lack olap
+    set:
+      olap: null
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'exec /app/dbadmin migrate$'
+
+  - it: applies the schema after migrate, with the QUERY_OLAP_CH_* settings
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse.analytics:8123
+        database: analytics
+        user: hermetiq_writer
+        password:
+          existingSecret: clickhouse-auth
+          existingSecretKey: pw
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '/app/dbadmin migrate\n\s*echo "ensuring the ClickHouse analytics schema..."\n\s*/app/dbadmin clickhouse ensure-schema$'
+      - template: templates/job-schema-bootstrap.yaml
+        equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_URL")].value
+          value: http://clickhouse.analytics:8123
+      - template: templates/job-schema-bootstrap.yaml
+        equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_DATABASE")].value
+          value: analytics
+      - template: templates/job-schema-bootstrap.yaml
+        equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_USER")].value
+          value: hermetiq_writer
+      - template: templates/job-schema-bootstrap.yaml
+        equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_PASSWORD")].valueFrom.secretKeyRef
+          value:
+            name: clickhouse-auth
+            key: pw
+      - template: templates/job-schema-bootstrap.yaml
+        equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_TOPOLOGY")].value
+          value: single
+      - template: templates/job-schema-bootstrap.yaml
+        notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_CA_FILE")]
+      # Nothing reads ClickHouse yet, so the API is unchanged.
+      - template: templates/deployment-api.yaml
+        notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_CH_URL")]
+
+  - it: runs the schema after the CDC slots and before declared project settings
+    set:
+      olap.cdc.publicationPrefix: hermetiq_analytics
+      olap.cdc.replicationSlots:
+        enabled: true
+        password:
+          existingSecret: postgres-datastream
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse.analytics:8123
+        password:
+          existingSecret: clickhouse-auth
+      bootstrap.hook.enabled: true
+      bootstrap.projectSettings:
+        configMap:
+          name: project-settings
+          sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'ensure-cdc-slots[^\n]*\n\s*echo "ensuring the ClickHouse analytics schema..."\n\s*/app/dbadmin clickhouse ensure-schema\n\s*echo "applying declared project settings..."'
+
+  - it: mounts a private CA for an https server
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: https://clickhouse.example.com:8443
+        password:
+          existingSecret: clickhouse-auth
+        caCertificate:
+          existingSecret: clickhouse-ca
+          existingSecretKey: root.pem
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_CA_FILE")].value
+          value: /etc/hermetiq/clickhouse-ca/ca.crt
+      - template: templates/job-schema-bootstrap.yaml
+        contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: clickhouse-ca
+            mountPath: /etc/hermetiq/clickhouse-ca
+            readOnly: true
+      - template: templates/job-schema-bootstrap.yaml
+        contains:
+          path: spec.template.spec.volumes
+          content:
+            name: clickhouse-ca
+            secret:
+              secretName: clickhouse-ca
+              items:
+                - key: root.pem
+                  path: ca.crt
+
+  - it: requires a URL
+    set:
+      olap.clickhouse:
+        enabled: true
+        password:
+          existingSecret: clickhouse-auth
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.clickhouse.url must be the server's http:// or https:// address, without credentials, when olap.clickhouse.enabled=true
+
+  - it: rejects credentials in the URL
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: http://admin:secret@clickhouse:8123
+        password:
+          existingSecret: clickhouse-auth
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.clickhouse.url must be the server's http:// or https:// address, without credentials, when olap.clickhouse.enabled=true
+
+  - it: requires the password Secret
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse:8123
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.clickhouse.enabled requires olap.clickhouse.password.existingSecret (the Secret holding the ClickHouse user's password)
+
+  - it: requires https for a private CA
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse:8123
+        password:
+          existingSecret: clickhouse-auth
+        caCertificate:
+          existingSecret: clickhouse-ca
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.clickhouse.caCertificate needs an https:// olap.clickhouse.url
+
+  - it: requires a bootstrap image with the command
+    set:
+      images.bepNats.bootstrapTag: v1.0.5
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse:8123
+        password:
+          existingSecret: clickhouse-auth
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.clickhouse.enabled needs application images 1.0.6 or later (dbadmin clickhouse ensure-schema); images.bepNats.bootstrapTag=v1.0.5 is older
+
+  - it: accepts a custom image tag
+    set:
+      images.bepNats.bootstrapTag: main-abc1234
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse:8123
+        password:
+          existingSecret: clickhouse-auth
+    asserts:
+      - template: templates/validate.yaml
+        notFailedTemplate: {}
+
+  - it: offers only the single topology
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse:8123
+        topology: cluster
+        password:
+          existingSecret: clickhouse-auth
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate: {}
