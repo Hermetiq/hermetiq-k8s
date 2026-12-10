@@ -4,10 +4,11 @@ maintenance.
 Renders the whole chart with and without the olap values and compares every
 document. The only differences allowed are the QUERY_OLAP_* settings on the
 API Deployment (grpc-api; nothing else in it may change), the schema Job's CDC
-and ClickHouse steps, the alert VMRule, and two arguments
-appended to the main partition maintenance CronJob: --require-cdc-caught-up and
---cdc-publication-prefix. Everything else in that CronJob (schedule, image,
-env, deadlines, concurrency) and the whole progresses CronJob stay identical.
+and ClickHouse steps, the alert VMRule, the ClickHouse mover CronJob (only
+with ClickHouse), and two arguments appended to the main partition maintenance
+CronJob: --require-cdc-caught-up and --cdc-publication-prefix. Everything else
+in that CronJob (schedule, image, env, deadlines, concurrency) and the whole
+progresses CronJob stay identical.
 """
 import pathlib
 import subprocess
@@ -48,6 +49,8 @@ ALLOWED = {
     ("Job", "database-schema-bootstrap"),
     ("VMRule", "hermetiq-olap-publication"),
 }
+# Added by ClickHouse alone: the mover, which loads finished builds.
+MOVER = ("CronJob", "olap-ship")
 
 
 def render(*args):
@@ -76,9 +79,13 @@ def without_olap_env(deployment):
     return deployment
 
 
-def check(label, base, with_olap, failures):
-    for key in sorted(set(base) | set(with_olap)):
+def check(label, base, with_olap, failures, added=frozenset()):
+    for key in sorted(set(base) | set(with_olap) | set(added)):
         if key in ALLOWED:
+            continue
+        if key in added:
+            if key in base or key not in with_olap:
+                failures.append(f"{label}: {key} should be added by these settings")
             continue
         if key == API and key in base and key in with_olap:
             without_olap_env(base[key])
@@ -113,8 +120,8 @@ def main():
         if container(main_job)["args"] != ["run-maintenance", *GUARD]:
             failures.append(f"{label}: the main maintenance CronJob doesn't carry the guard")
         check(label, base, with_olap, failures)
-    # ClickHouse alone changes only the schema Job.
-    check("ClickHouse", render(*CLICKHOUSE_TAG), render(*CLICKHOUSE_TAG, *CLICKHOUSE), failures)
+    # ClickHouse alone changes only the schema Job and adds the mover.
+    check("ClickHouse", render(*CLICKHOUSE_TAG), render(*CLICKHOUSE_TAG, *CLICKHOUSE), failures, added={MOVER})
     # Partition maintenance off: cacheStream false renders, and the progresses
     # CronJob is still untouched.
     off = ["--set", "partitionMaintenance.enabled=false"]

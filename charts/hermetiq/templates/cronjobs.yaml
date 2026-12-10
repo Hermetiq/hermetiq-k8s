@@ -35,3 +35,22 @@
 {{- end }}
 {{- end }}
 {{- end }}
+{{- /* The ClickHouse mover: loads finished builds from PostgreSQL into
+     ClickHouse. Renders only with olap.clickhouse.enabled, and tolerates olap
+     being absent from values reused by an upgrade. */}}
+{{- $clickhouse := (.Values.olap | default dict).clickhouse | default dict }}
+{{- if $clickhouse.enabled }}
+{{- $ship := $clickhouse.ship | default dict }}
+{{- $shipEnv := include "hermetiq-core.olapClickHouseEnv" . | trim }}
+{{- if $ship.closedDuration }}
+{{- $shipEnv = printf "%s\n- name: QUERY_OLAP_CH_CLOSED_DURATION\n  value: %s" $shipEnv ($ship.closedDuration | quote) }}
+{{- end }}
+{{- $shipMounts := list }}
+{{- $shipVolumes := list }}
+{{- with dig "caCertificate" "existingSecret" "" $clickhouse }}
+{{- $shipMounts = list (dict "name" "clickhouse-ca" "mountPath" "/etc/hermetiq/clickhouse-ca" "readOnly" true) }}
+{{- $shipVolumes = list (dict "name" "clickhouse-ca" "secret" (dict "secretName" . "items" (list (dict "key" (dig "caCertificate" "existingSecretKey" "ca.crt" $clickhouse) "path" "ca.crt")))) }}
+{{- end }}
+{{ include "hermetiq-core.dbadminCronJob" (dict "root" . "name" (include "hermetiq-core.olapShipName" .) "schedule" (required "olap.clickhouse.ship.schedule is required when olap.clickhouse.enabled=true" $ship.schedule) "workload" $ship "args" (list "olap-ship") "extraEnv" $shipEnv "extraVolumeMounts" $shipMounts "extraVolumes" $shipVolumes) }}
+---
+{{- end }}

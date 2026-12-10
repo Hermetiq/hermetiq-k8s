@@ -230,6 +230,53 @@
                   "type": "string"
                 }
               }
+            },
+            "ship": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "schedule": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "closedDuration": {
+                  "type": "string",
+                  "pattern": "^$|^([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+$"
+                },
+                "automountServiceAccountToken": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "startingDeadlineSeconds": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "activeDeadlineSeconds": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "backoffLimit": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "resources": {
+                  "type": "object"
+                },
+                "nodeSelector": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "tolerations": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
             }
           }
         },

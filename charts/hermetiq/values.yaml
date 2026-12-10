@@ -310,17 +310,18 @@ olap:
   clickhouse:
     # Preview. Applies the ClickHouse analytics schema with
     # `dbadmin clickhouse ensure-schema` in the schema Job, right after
-    # migrate. No reads or writes use ClickHouse yet. Bring your own server:
-    # ClickHouse 26.8 or later, with a database and a user as the README
-    # describes. A failed run fails the schema Job, and with it the upgrade.
-    # Needs application images 1.0.6 or later.
+    # migrate, and runs the olap-ship CronJob, which loads finished builds
+    # from PostgreSQL into ClickHouse every hour. Nothing reads them yet.
+    # Bring your own server: ClickHouse 26.8 or later, with a database and a
+    # user as the README describes. A failed schema run fails the schema Job,
+    # and with it the upgrade. Needs application images 1.0.6 or later.
     enabled: false
     # The server's HTTP(S) interface, such as http://clickhouse.analytics:8123
     # or https://clickhouse.example.com:8443. No credentials in the URL.
     url: ""
     # Created if it does not exist. The user needs CREATE TABLE,
-    # ALTER ADD COLUMN and SELECT on it, and CREATE DATABASE only if it is
-    # not created in advance.
+    # ALTER ADD COLUMN, SELECT, INSERT, ALTER DELETE and TRUNCATE on it, and
+    # CREATE DATABASE only if it is not created in advance.
     database: hermetiq
     user: hermetiq
     password:
@@ -334,6 +335,31 @@ olap:
     caCertificate:
       existingSecret: ""
       existingSecretKey: ca.crt
+    # The olap-ship CronJob (`dbadmin olap-ship`). A run loads closed builds
+    # in batches until it has caught up or its time budget is spent, so the
+    # first runs after enabling work through PostgreSQL's retained history
+    # over several hours. A run that finds another one still going exits.
+    ship:
+      schedule: "15 * * * *"
+      # How long after it finishes a build counts as closed and is loaded.
+      # Empty uses dbadmin's default (2h).
+      closedDuration: ""
+      # Set to true/false to override serviceAccount.automountServiceAccountToken
+      # for this CronJob. Defaults to false (CIS 5.1.6).
+      automountServiceAccountToken: false
+      startingDeadlineSeconds: 600
+      activeDeadlineSeconds: 2700
+      backoffLimit: 0
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: 1000m
+          memory: 1Gi
+      # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
+      nodeSelector: null
+      tolerations: null
   cdc:
     # The module's publication_prefix. When set, the schema Job's
     # `dbadmin migrate` creates and checks the <prefix>_core and <prefix>_cache

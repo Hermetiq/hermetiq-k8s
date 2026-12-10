@@ -1051,9 +1051,12 @@ timeout:
 {{- define "hermetiq-core.progressesPartitionMaintenanceName" -}}progresses-partition-maintenance{{- end -}}
 {{- define "hermetiq-core.targetTrendsShortName" -}}target-trends-refresh-short{{- end -}}
 {{- define "hermetiq-core.targetTrendsLongName" -}}target-trends-refresh-long{{- end -}}
+{{- define "hermetiq-core.olapShipName" -}}olap-ship{{- end -}}
 
 {{/* Shared CronJob definition for /app/dbadmin maintenance and refresh jobs.
-     Args: dict "root" $ "name" <string> "schedule" <string> "workload" <map> "args" <list>. */}}
+     Args: dict "root" $ "name" <string> "schedule" <string> "workload" <map> "args" <list>,
+     and optionally "extraEnv" <rendered env list, appended after the PostgreSQL
+     settings>, "extraVolumeMounts" <list> and "extraVolumes" <list>. */}}
 {{- define "hermetiq-core.dbadminCronJob" -}}
 {{- $root := .root -}}
 {{- $workload := .workload -}}
@@ -1127,15 +1130,24 @@ spec:
                       key: {{ $root.Values.postgres.password.existingSecretKey }}
                 - name: PGSSLMODE
                   value: {{ $root.Values.postgres.sslMode | quote }}
+{{- with .extraEnv }}
+{{- . | trim | nindent 16 }}
+{{- end }}
               resources:
                 {{- toYaml $workload.resources | nindent 16 }}
               volumeMounts:
                 - name: tmp
                   mountPath: /tmp
+{{- with .extraVolumeMounts }}
+{{- toYaml . | nindent 16 }}
+{{- end }}
           volumes:
             - name: tmp
               emptyDir:
                 sizeLimit: 64Mi
+{{- with .extraVolumes }}
+{{- toYaml . | nindent 12 }}
+{{- end }}
 {{- end -}}
 
 {{- define "hermetiq-core.apiAuthProxyRoleEnv" -}}

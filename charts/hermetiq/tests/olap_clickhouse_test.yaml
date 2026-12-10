@@ -1,5 +1,6 @@
 suite: ClickHouse analytics (olap.clickhouse)
 templates:
+  - templates/cronjobs.yaml
   - templates/deployment-api.yaml
   - templates/job-schema-bootstrap.yaml
   - templates/validate.yaml
@@ -20,6 +21,13 @@ tests:
       - template: templates/job-schema-bootstrap.yaml
         notExists:
           path: spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_URL")]
+      - template: templates/cronjobs.yaml
+        not: true
+        containsDocument:
+          apiVersion: batch/v1
+          kind: CronJob
+          name: olap-ship
+          any: true
 
   - it: renders nothing when values reused from an older release lack olap
     set:
@@ -29,6 +37,13 @@ tests:
         matchRegex:
           path: spec.template.spec.containers[0].args[0]
           pattern: 'exec /app/dbadmin migrate$'
+      - template: templates/cronjobs.yaml
+        not: true
+        containsDocument:
+          apiVersion: batch/v1
+          kind: CronJob
+          name: olap-ship
+          any: true
 
   - it: applies the schema after migrate, with the QUERY_OLAP_CH_* settings
     set:
@@ -130,6 +145,188 @@ tests:
               items:
                 - key: root.pem
                   path: ca.crt
+
+  - it: runs the mover hourly with the PostgreSQL and QUERY_OLAP_CH_* settings
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse.analytics:8123
+        database: analytics
+        user: hermetiq_writer
+        password:
+          existingSecret: clickhouse-auth
+          existingSecretKey: pw
+    asserts:
+      - template: templates/cronjobs.yaml
+        containsDocument:
+          apiVersion: batch/v1
+          kind: CronJob
+          name: olap-ship
+          any: true
+      - template: templates/cronjobs.yaml
+        documentSelector: &mover
+          path: metadata.name
+          value: olap-ship
+        isSubset:
+          path: spec
+          content:
+            schedule: "15 * * * *"
+            startingDeadlineSeconds: 600
+            concurrencyPolicy: Forbid
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        isSubset:
+          path: spec.jobTemplate.spec
+          content:
+            backoffLimit: 0
+            activeDeadlineSeconds: 2700
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.jobTemplate.spec.template.spec.automountServiceAccountToken
+          value: false
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        isSubset:
+          path: spec.jobTemplate.spec.template.spec.containers[0]
+          content:
+            name: olap-ship
+            image: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bep-nats:v1.0.6
+            command:
+              - /app/dbadmin
+            args:
+              - olap-ship
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "DB_PASSWORD")].valueFrom.secretKeyRef
+          value:
+            name: postgres-db
+            key: password
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_URL")].value
+          value: http://clickhouse.analytics:8123
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_DATABASE")].value
+          value: analytics
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_USER")].value
+          value: hermetiq_writer
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_PASSWORD")].valueFrom.secretKeyRef
+          value:
+            name: clickhouse-auth
+            key: pw
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_TOPOLOGY")].value
+          value: single
+      # dbadmin's defaults apply until they are set.
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        notExists:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_CLOSED_DURATION")]
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        notExists:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_CA_FILE")]
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.jobTemplate.spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+
+  - it: takes the mover's schedule, closed duration and deadlines from values
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse.analytics:8123
+        password:
+          existingSecret: clickhouse-auth
+        ship:
+          schedule: "45 */2 * * *"
+          closedDuration: 3h
+          activeDeadlineSeconds: 5400
+          backoffLimit: 1
+    asserts:
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.schedule
+          value: "45 */2 * * *"
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_CLOSED_DURATION")].value
+          value: 3h
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        isSubset:
+          path: spec.jobTemplate.spec
+          content:
+            backoffLimit: 1
+            activeDeadlineSeconds: 5400
+
+  - it: mounts the private CA in the mover
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: https://clickhouse.example.com:8443
+        password:
+          existingSecret: clickhouse-auth
+        caCertificate:
+          existingSecret: clickhouse-ca
+          existingSecretKey: root.pem
+    asserts:
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_CA_FILE")].value
+          value: /etc/hermetiq/clickhouse-ca/ca.crt
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].volumeMounts
+          content:
+            name: clickhouse-ca
+            mountPath: /etc/hermetiq/clickhouse-ca
+            readOnly: true
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        contains:
+          path: spec.jobTemplate.spec.template.spec.volumes
+          content:
+            name: clickhouse-ca
+            secret:
+              secretName: clickhouse-ca
+              items:
+                - key: root.pem
+                  path: ca.crt
+
+  - it: requires the mover's schedule when values reused from an older release lack it
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse.analytics:8123
+        password:
+          existingSecret: clickhouse-auth
+        ship: null
+    asserts:
+      - template: templates/cronjobs.yaml
+        failedTemplate:
+          errorMessage: olap.clickhouse.ship.schedule is required when olap.clickhouse.enabled=true
 
   - it: requires a URL
     set:
