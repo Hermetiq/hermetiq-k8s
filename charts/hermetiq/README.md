@@ -1051,7 +1051,7 @@ tables from three values:
 | `bootstrap.premake` | `30` | Number of future partitions maintenance keeps created |
 
 `public.progresses`, which holds build log output, has hourly partitions but
-the same `bootstrap.retentionDays` as the other tables. Build logs are usually
+the same `bootstrap.retentionDays` as the other analytics tables. Build logs are usually
 the largest table by far, so on a busy install store them in object storage
 instead. See
 [Progress log storage](#progress-log-storage).
