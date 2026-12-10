@@ -348,7 +348,10 @@ olap:
       # for this CronJob. Defaults to false (CIS 5.1.6).
       automountServiceAccountToken: false
       startingDeadlineSeconds: 600
-      activeDeadlineSeconds: 2700
+      # The run starts batches for 40 minutes; the rest lets the last one
+      # finish inside the hour. A run stopped mid-batch leaves it for the
+      # next run to finish.
+      activeDeadlineSeconds: 3300
       backoffLimit: 0
       resources:
         requests:

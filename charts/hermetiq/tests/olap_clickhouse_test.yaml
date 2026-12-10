@@ -179,7 +179,7 @@ tests:
           path: spec.jobTemplate.spec
           content:
             backoffLimit: 0
-            activeDeadlineSeconds: 2700
+            activeDeadlineSeconds: 3300
       - template: templates/cronjobs.yaml
         documentSelector: *mover
         equal:
