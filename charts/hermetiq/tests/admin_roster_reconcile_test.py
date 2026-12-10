@@ -152,7 +152,7 @@ class Fixture:
                 if not self.ignore_patch:
                     self.members = wanted
             group = {"id": self.config["groupId"]}
-            # Match cloud-native's scimGroup `members,omitempty` JSON response.
+            # The SCIM API omits the members field when the group is empty.
             if self.members:
                 group["members"] = [{"value": value} for value in sorted(self.members)]
             return handler.respond(200, group)
