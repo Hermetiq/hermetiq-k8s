@@ -1898,7 +1898,7 @@ although the build succeeded. To ride out a few minutes of backpressure:
 
 ## Observability
 
-**Values:** `otel`, `victoriaMetrics`, `promqlQueries`,
+**Values:** `otel`, `victoriaMetrics`, `subscriber.workerMetrics`, `promqlQueries`,
 `app.victoriaLogsEnabled`. The starter sets the OTLP endpoint and the
 VictoriaMetrics query URL, and enables the metrics-backed tools.
 
@@ -1935,9 +1935,10 @@ VictoriaLogs-backed tools share the same client, so they are registered only
 while it is on. The remaining MCP tools are unaffected. Enable it only when
 the API can reach the read endpoint.
 
-`victoriaMetrics.baseUrl` must be the VictoriaMetrics Prometheus-compatible
-read endpoint: vmselect, including its `/select/<tenant>/prometheus` path. It
-is not the vminsert endpoint. Left empty, the application falls back to a URL
+For the API's packaged metrics queries, `victoriaMetrics.baseUrl` must be the
+VictoriaMetrics Prometheus-compatible read endpoint: vmselect, including its
+`/select/<tenant>/prometheus` path. Do not include `/api/v1/query` or use the
+vminsert endpoint. Left empty, the application falls back to a URL
 that only suits a stack installed as `vm` in an `obs` namespace, so set it.
 
 `victoriaMetrics.projectLabelEnabled` scopes the packaged PromQL selectors to
@@ -1947,6 +1948,52 @@ setting, which must name the namespace Buildbarn runs in; the Buildbarn
 chart's recording rules keep that label. The RBE Infrastructure page and
 Barn Owl's namespace evidence need this scoping. Leave it `false` only for a
 self-managed, single-tenant Buildbarn whose metrics do not follow those rules.
+
+### Completed-action worker metadata
+
+Subscribers can look up the Kubernetes nodes that ran completed actions in
+the same metrics store. This is optional and independent of the API's
+`victoriaMetrics.metricsEnabled` setting:
+
+```yaml
+subscriber:
+  workerMetrics:
+    enabled: true
+victoriaMetrics:
+  baseUrl: http://prometheus.monitoring.svc.cluster.local:9090
+```
+
+Use a Prometheus-compatible base URL reachable from every subscriber; the
+client appends `/api/v1/query`. An explicit endpoint is required when this
+feature is enabled. For VictoriaMetrics, use the vmselect URL described
+above. This setting queries an existing store; it does not install one or
+enable scraping. The default worker-enrichment queries work with Prometheus;
+some API infrastructure queries use MetricsQL extensions, so enabling the
+API's metrics tools against that store may require additional query overrides.
+
+The default worker lookup reads `kube_node_labels{node="<worker-node-name>"}`
+from kube-state-metrics. Its `node` label must match the node name in
+Buildbarn's completed-action worker metadata. Labels for OS, architecture,
+instance type, region, zone and capacity type enrich the worker record.
+kube-state-metrics adds node labels to `kube_node_labels` only when its
+`--metric-labels-allowlist` names them, for example `nodes=[*]`; without
+that, the lookup finds the node but records none of these labels. The
+worker record's optional hourly price requires the separate node-price
+metrics. This
+does not enable per-action cost attribution. NATS and Dragonfly scrape
+settings do not supply these node metrics. A store with different names can
+override `costNodeLabels` and the pricing queries through `promqlQueries`.
+
+Subscribers mount the same PromQL ConfigMap as the API when worker metrics
+are enabled. Update `promqlQueries.rolloutChecksum` whenever an external
+ConfigMap changes to roll all consuming subscriber partitions as well as
+the API. Configure the flag, endpoint and query file through these values,
+not through duplicate `subscriber.env` entries.
+
+`subscriber.workerMetrics.enabled` defaults to `false`. Completed actions
+and their reported worker node/pod names are still ingested when enrichment
+is disabled or the metrics store has no matching node. Metrics integration
+is needed only for the additional node metadata and optional node hourly price.
 
 ### PromQL query configuration
 
@@ -1981,8 +2028,9 @@ use the `${poolPods}` expression in both usage and request sums. Override
 `rbePoolPods` too if your installation renames the Kubernetes ownership
 metrics or labels.
 
-The templates load at API startup. After changing an external ConfigMap,
-change `promqlQueries.rolloutChecksum` or restart the API; see
+The templates load at API startup and, when worker metrics are enabled,
+subscriber startup. After changing an external ConfigMap, change
+`promqlQueries.rolloutChecksum` to roll those workloads; see
 [External configuration ConfigMaps](#external-configuration-configmaps).
 
 ### Dashboards and scrape objects
@@ -3252,7 +3300,7 @@ path as the packaged default, so the application sees no difference.
 |---|---|---|---|
 | `nats.streamConfig` | `files/config/nats_streams.json` | `/config/nats-streams/nats_streams.json` | publisher, subscribers |
 | `cacheTtl` | `files/config/cache_ttl.json` | `/config/cache-ttl/cache_ttl.json` | API |
-| `promqlQueries` | `files/config/promql.json` | `/config/promql/promql.json` | API (MCP tools) |
+| `promqlQueries` | `files/config/promql.json` | `/config/promql/promql.json` | API (MCP tools), subscribers with worker metrics enabled |
 | `assistant.policy` | embedded in the application | `/etc/hermetiq/aichat/policy.json` | API |
 | `rbe.accessPolicy` | none | `/etc/hermetiq/rbe-access/policy.json` | API |
 | `dashboard.quickstartConfig` | dashboard defaults | `/usr/share/nginx/html/quickstart-config/quickstart-config.json` | dashboard |

@@ -1547,6 +1547,16 @@
           "type": "boolean",
           "description": "Immediately acknowledge and discard BB CAL actions whose invocation is confirmed missing. Requires a supporting service image; backend errors still retry."
         },
+        "workerMetrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Enrich completed-action workers using victoriaMetrics.baseUrl and promqlQueries, independently of the API's metrics tools."
+            }
+          }
+        },
         "automountServiceAccountToken": {
           "type": [
             "boolean",

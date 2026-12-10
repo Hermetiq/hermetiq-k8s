@@ -421,8 +421,10 @@ victoriaMetrics:
   # the project ID. Buildbarn chart metrics carry no hermetiq_project_id label.
   # Surfaced as the METRICS_PROJECT_LABEL env var on the API container.
   projectLabel: namespace
-  # VictoriaMetrics vmselect Prometheus read endpoint. The app default
-  # (http://vmselect-vm.obs.svc.cluster.local:8481/select/0/prometheus) only
+  # VictoriaMetrics vmselect read endpoint for the API's packaged MetricsQL
+  # queries, shared with optional subscriber worker metrics. Worker enrichment
+  # also supports a Prometheus base URL. Do not include /api/v1/query.
+  # The app default (http://vmselect-vm.obs.svc.cluster.local:8481/select/0/prometheus) only
   # works for stacks installed as `vm` in the `obs` namespace; override to
   # match your install, e.g.
   #   http://vmselect-<vm-release>.<namespace>.svc.cluster.local:8481/select/<tenant>/prometheus
@@ -1499,6 +1501,15 @@ subscriber:
   # Requires a service image supporting BBCAL_DROP_UNKNOWN_INVOCATIONS;
   # the v1.0.2 image does not implement this option. Backend errors still retry.
   dropUnknownInvocations: false
+  workerMetrics:
+    # Enrich completed-action workers from the metrics store. Independent of
+    # victoriaMetrics.metricsEnabled, which controls the API's metrics tools.
+    # Requires victoriaMetrics.baseUrl and kube_node_labels keyed by the
+    # worker's Kubernetes node name, or an equivalent costNodeLabels override
+    # in promqlQueries. kube-state-metrics must allowlist the node labels
+    # (--metric-labels-allowlist=nodes=[*]) for them to reach the worker
+    # record. Action ingestion does not require this enrichment.
+    enabled: false
   # Additional environment variables for subscriber deployments.
   env: {}
   # Set to true/false to override serviceAccount.automountServiceAccountToken
@@ -1685,15 +1696,16 @@ cacheTtl:
   rolloutChecksum: ""
 
 promqlQueries:
-  # PromQL templates for the MCP Buildbarn infra tools are loaded from
-  # files/config/promql.json and rendered into the bep-promql-config ConfigMap by
+  # PromQL templates for the MCP Buildbarn infra tools and optional subscriber
+  # worker enrichment are loaded from files/config/promql.json and rendered into
+  # the bep-promql-config ConfigMap by
   # default. Override these only if your Buildbarn recording-rule names differ from
   # Hermetiq's defaults (common with self-managed Buildbarn). Set existingConfigMap
   # to mount an externally managed ConfigMap instead.
   existingConfigMap: ""
   # ConfigMap key to mount as /config/promql/promql.json.
   configMapKey: promql.json
-  # Optional value included in the api pod checksum annotation. When using
-  # existingConfigMap, set this to a hash or version of the external data to
-  # force a rollout when the ConfigMap contents change.
+  # Optional value included in the API and enabled subscriber pod checksums.
+  # When using existingConfigMap, set this to a hash or version of the external
+  # data to force a rollout when the ConfigMap contents change.
   rolloutChecksum: ""

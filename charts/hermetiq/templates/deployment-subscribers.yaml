@@ -1,5 +1,6 @@
 {{- if gt (int .Values.subscriber.replicas) 0 }}
 {{- $root := . }}
+{{- $workerMetrics := eq (include "hermetiq-core.subscriberWorkerMetricsEnabled" $root) "true" }}
 {{- range $partition := until (int .Values.app.streamPartitionCount) }}
 ---
 apiVersion: apps/v1
@@ -41,6 +42,9 @@ spec:
         {{- end }}
         kubectl.kubernetes.io/default-container: bep-nats-sub
         hermetiq.com/runtime-config-checksum: {{ include "hermetiq-core.natsStreamConfigChecksum" $root }}
+        {{- if $workerMetrics }}
+        hermetiq.com/promql-config-checksum: {{ include "hermetiq-core.promqlConfigChecksum" $root }}
+        {{- end }}
         hermetiq.com/shared-env-checksum: {{ include "hermetiq-core.sharedEnvChecksum" $root }}
         {{- if not $root.Values.postgres.password.existingSecret }}
         checksum/postgres-secret: {{ dict "key" $root.Values.postgres.password.existingSecretKey "value" $root.Values.postgres.password.value | toJson | sha256sum }}
@@ -70,6 +74,14 @@ spec:
             items:
               - key: {{ $root.Values.nats.streamConfig.configMapKey | quote }}
                 path: nats_streams.json
+        {{- if $workerMetrics }}
+        - name: promql-config
+          configMap:
+            name: {{ include "hermetiq-core.promqlConfigName" $root }}
+            items:
+              - key: {{ $root.Values.promqlQueries.configMapKey | quote }}
+                path: promql.json
+        {{- end }}
         {{- if $root.Values.otel.mtls.enabled }}
         - name: otel-exporter-client-mtls
           secret:
@@ -135,7 +147,13 @@ spec:
                   name: {{ include "hermetiq-core.redisSecretName" $root }}
                   key: {{ $root.Values.redis.password.existingSecretKey }}
             - name: METRICS_ENABLED
-              value: "false"
+              value: {{ ternary "true" "false" $workerMetrics | quote }}
+            {{- if $workerMetrics }}
+            - name: VM_BASE_URL
+              value: {{ regexReplaceAll "/+$" $root.Values.victoriaMetrics.baseUrl "" | quote }}
+            - name: PROMQL_CONFIG
+              value: /config/promql/promql.json
+            {{- end }}
             - name: VICTORIA_LOGS_ENABLED
               value: "false"
             - name: COST_REPORT_TICKER_ENABLED
@@ -182,6 +200,11 @@ spec:
             - name: nats-stream-config
               mountPath: /config/nats-streams
               readOnly: true
+            {{- if $workerMetrics }}
+            - name: promql-config
+              mountPath: /config/promql
+              readOnly: true
+            {{- end }}
             {{- if $root.Values.otel.mtls.enabled }}
             - name: otel-exporter-client-mtls
               mountPath: {{ $root.Values.otel.mtls.mountPath }}
