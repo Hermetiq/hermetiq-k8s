@@ -227,7 +227,9 @@ render instead of losing blobs.
   [Partition policy](../charts/hermetiq/README.md#partition-policy).
 - **Build logs.** Store them in object storage (Google Cloud Storage, Azure Blob,
   or S3-compatible). In PostgreSQL they are most of the write load at high
-  volume; see [Progress log storage](../charts/hermetiq/README.md#progress-log-storage).
+  volume, and they are kept for `bootstrap.retentionDays` like the rest of the
+  data, so they are usually most of the disk too; see
+  [Progress log storage](../charts/hermetiq/README.md#progress-log-storage).
 - **Action Cache Hit Tracker.** It writes one record per cache hit. At thousands
   of hits a second it becomes the largest table, so size PostgreSQL for it before
   turning it on.

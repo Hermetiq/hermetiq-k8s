@@ -1050,8 +1050,10 @@ tables from three values:
 | `bootstrap.retentionDays` | `30` | Days of analytics data to keep |
 | `bootstrap.premake` | `30` | Number of future partitions maintenance keeps created |
 
-`public.progresses`, which holds build log output, has its own policy: hourly
-partitions kept for two days. See
+`public.progresses`, which holds build log output, has hourly partitions but
+the same `bootstrap.retentionDays` as the other analytics tables. Build logs are usually
+the largest table by far, so on a busy install store them in object storage
+instead. See
 [Progress log storage](#progress-log-storage).
 
 These values only seed `pg_partman`. After the first bootstrap,
@@ -3343,14 +3345,16 @@ keep it in git, declare the project's `artifactStorage` in a
 
 | Mode | Where the logs live | How long a completed build's logs stay readable |
 |---|---|---|
-| PostgreSQL, the default | The partitioned `public.progresses` table: hourly partitions, maintained by `progressesPartitionMaintenance` | 2 days |
+| PostgreSQL, the default | The partitioned `public.progresses` table: hourly partitions, maintained by `progressesPartitionMaintenance` | `bootstrap.retentionDays`, 30 days by default |
 | Cloud object storage | Compressed chunk objects in a Google Cloud Storage bucket, an Azure Blob container, or an [S3-compatible](#s3-compatible-storage) bucket | Whatever age your bucket lifecycle rule sets |
 
 The default needs no configuration. To use object storage, enable *Store
 compressed invocation logs in cloud object storage* on the project and set its
 bucket or container there. Subscribers then write progress logs directly to
 the bucket and skip PostgreSQL, which keeps `public.progresses` small on
-high-volume installs.
+high-volume installs. Use object storage for any install with more than a
+light build volume, because in PostgreSQL logs are kept as long as the rest
+of the build data.
 
 Object storage has two requirements on the cluster side:
 
@@ -3458,19 +3462,34 @@ Two limits apply to S3-compatible projects:
 
 ### Retention and sizing
 
-For log retention beyond two days, either use object storage with the
-lifecycle age you want, or raise the `public.progresses` retention in
-`pg_partman` and size PostgreSQL for the additional rows:
+In PostgreSQL, `public.progresses` keeps logs for `bootstrap.retentionDays`
+(30 days by default), the same as the rest of a build's data. Progress rows
+are the highest-volume rows Hermetiq writes, so at that retention they are
+usually most of the database's disk. A few days after go-live, check how big
+the table is and what retention it has:
 
 ```sql
-UPDATE public.part_config
-SET retention = '5 days'
+SELECT pg_size_pretty(sum(pg_total_relation_size(i.inhrelid)))
+FROM pg_inherits i
+WHERE i.inhparent = 'public.progresses'::regclass;
+
+SELECT retention FROM public.part_config
 WHERE parent_table = 'public.progresses';
 ```
 
-Progress rows are the highest-volume rows Hermetiq writes. Before increasing
-database retention, check database size, I/O, WAL, autovacuum, and partition
-maintenance.
+On a busy install, move logs to object storage and set the lifecycle age you
+want. To keep logs in PostgreSQL for less time than the rest of the build
+data, lower the `public.progresses` retention in `pg_partman`:
+
+```sql
+UPDATE public.part_config
+SET retention = '2 days'
+WHERE parent_table = 'public.progresses';
+```
+
+The next `progresses-partition-maintenance` run drops the older partitions.
+Raising the retention works the same way. Before you raise it, check database
+size, I/O, WAL, autovacuum, and partition maintenance.
 
 Three optional `subscriber.env` variables tune chunk sizing. Their defaults
 suit typical CI volumes and rarely need changing:
