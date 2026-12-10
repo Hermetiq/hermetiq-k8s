@@ -390,8 +390,9 @@ Bazel still writes every event to `--build_event_json_file`, and the
 `BuildFinished` event in that file has the build's own exit code. The example
 [CI exit code wrapper](../examples/ci/README.md) reads it and returns the
 build's code when only the upload failed, so a Hermetiq outage doesn't fail
-CI jobs. It changes nothing in any other case and keeps 38 or 45 when it
-can't read the build's result.
+CI jobs. It keeps 38 or 45 when it can't read the build's result. Bazel still
+waits for its configured retries or timeout, and the wrapper doesn't replay
+events that didn't reach Hermetiq.
 
 ## Gateways in between
 

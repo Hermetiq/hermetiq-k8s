@@ -14,10 +14,9 @@
 #
 # Environment:
 #   BAZEL                   Bazel binary to run (default: bazel).
-#   HERMETIQ_BEP_JSON_FILE  Where to write the build event JSON file. By
-#                           default the wrapper uses a temporary file and
-#                           deletes it. A --build_event_json_file flag on the
-#                           command line is used as is.
+#   HERMETIQ_BEP_JSON_FILE  Optional path for a copy of the build event JSON
+#                           file. --build_event_json_file on the command
+#                           line takes precedence.
 #   HERMETIQ_BES_STRICT     Set to 1 to never change the exit code.
 
 set -u
@@ -50,61 +49,62 @@ if [ "${HERMETIQ_BES_STRICT:-0}" = "1" ]; then
   exec "${bazel_bin}" ${startup[@]+"${startup[@]}"} "${command}" "$@"
 fi
 
-# Use the caller's event file if the command line already names one; the
-# last value wins in Bazel, so take the last.
-json_file=""
-for arg in "$@"; do
-  [ "${arg}" = "--" ] && break
-  case "${arg}" in
-    --build_event_json_file=*) json_file="${arg#--build_event_json_file=}" ;;
+# Honor the last explicit output path without reading it back. It may
+# contain events from another invocation.
+output="${HERMETIQ_BEP_JSON_FILE:-}"
+explicit_output=0
+args=()
+while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+  case "$1" in
+    --build_event_json_file=*)
+      output="${1#--build_event_json_file=}"
+      explicit_output=1
+      ;;
+    --build_event_json_file)
+      if [ "$#" -lt 2 ] || [ "$2" = "--" ]; then
+        exec "${bazel_bin}" ${startup[@]+"${startup[@]}"} "${command}" ${args[@]+"${args[@]}"} "$@"
+      fi
+      args+=("$1")
+      shift
+      output="$1"
+      explicit_output=1
+      ;;
   esac
+  args+=("$1")
+  shift
 done
 
-extra=()
-cleanup=""
-if [ -z "${json_file}" ]; then
-  if [ -n "${HERMETIQ_BEP_JSON_FILE:-}" ]; then
-    json_file="${HERMETIQ_BEP_JSON_FILE}"
-  else
-    json_file="$(mktemp "${TMPDIR:-/tmp}/bazel-bep.XXXXXX")" || json_file=""
-    cleanup="${json_file}"
-  fi
-  if [ -n "${json_file}" ]; then
-    extra=("--build_event_json_file=${json_file}")
-  fi
+if { [ "${explicit_output}" = "1" ] && [ -z "${output}" ]; } ||
+   ! json_file="$(mktemp "${TMPDIR:-/tmp}/bazel-bep.XXXXXX")"; then
+  exec "${bazel_bin}" ${startup[@]+"${startup[@]}"} "${command}" ${args[@]+"${args[@]}"} "$@"
 fi
+trap 'rm -f -- "${json_file}"' EXIT
 
-"${bazel_bin}" ${startup[@]+"${startup[@]}"} "${command}" ${extra[@]+"${extra[@]}"} "$@"
+# Put the private file after any --config expansions, but before the
+# end-of-options marker.
+"${bazel_bin}" ${startup[@]+"${startup[@]}"} "${command}" ${args[@]+"${args[@]}"} \
+  "--build_event_json_file=${json_file}" "$@"
 rc=$?
 
-build_rc() {
-  # Prints the exit code from the BuildFinished event, or nothing.
-  [ -n "${json_file}" ] && [ -s "${json_file}" ] || return 0
-  command -v jq >/dev/null 2>&1 || return 0
-  grep -m1 '^{"id":{"buildFinished":' "${json_file}" 2>/dev/null |
-    jq -r 'select(.id.buildFinished != null) | .finished.exitCode
-           | if .code != null then .code
-             elif .name == "SUCCESS" then 0
-             else empty end' 2>/dev/null
-}
-
-final=${rc}
-if [ "${rc}" -eq 38 ] || [ "${rc}" -eq 45 ]; then
-  code="$(build_rc)"
-  case "${code}" in
-    '' | *[!0-9]*)
-      echo "${prog}: Bazel exited ${rc} and the build's own result could" \
-        "not be read from ${json_file:-the build event file}; keeping ${rc}." >&2
-      ;;
-    *)
-      if [ "${code}" -le 255 ]; then
-        final=${code}
-        echo "${prog}: the build event upload failed (Bazel exit ${rc});" \
-          "returning the build's own exit code ${code}." >&2
-      fi
-      ;;
-  esac
+if [ -n "${output}" ] && [ -s "${json_file}" ] &&
+   { [ -d "${output}" ] || ! cp -- "${json_file}" "${output}"; }; then
+  echo "${prog}: could not save the build event file to ${output}; keeping Bazel exit ${rc}." >&2
+  exit "${rc}"
 fi
 
-[ -n "${cleanup}" ] && rm -f "${cleanup}"
-exit "${final}"
+if [ "${rc}" -eq 38 ] || [ "${rc}" -eq 45 ]; then
+  if code="$(jq -nr '
+    first(inputs | select(.id.buildFinished != null)) | .finished.exitCode
+    | if .name == "SUCCESS" and (.code == null or .code == 0) then 0
+      else .code | numbers | select(. >= 1 and . <= 255 and . == floor)
+      end
+  ' "${json_file}" 2>/dev/null)" && [ -n "${code}" ]; then
+    echo "${prog}: the build event upload failed (Bazel exit ${rc});" \
+      "returning the build's own exit code ${code}." >&2
+    exit "${code}"
+  fi
+  echo "${prog}: Bazel exited ${rc} and the build's own result could" \
+    "not be read from the build event file; keeping ${rc}." >&2
+fi
+
+exit "${rc}"
