@@ -1,10 +1,231 @@
 # Bazel Client Settings for Buildbarn and Hermetiq
 
-A few Bazel flags decide whether a build survives a storage shard restart, a
-frontend rollout, a scheduler restart or a slow Hermetiq publisher. Bazel's
-defaults give up within seconds. This page explains what each flag covers and
-gives a starting point. The defaults and behaviour below are from Bazel 7.4,
-8.0 and 9.0 source; where they differ, the table says so.
+This page shows how to point Bazel at Hermetiq and Buildbarn: sample
+`.bazelrc` files for workstations and CI, the build metadata Hermetiq reads,
+and which flags and components each feature needs.
+
+It then covers the flags that decide whether a build survives a storage shard
+restart, a frontend rollout, a scheduler restart or a slow Hermetiq publisher.
+Bazel's defaults give up within seconds. The defaults and behaviour of those
+flags are from Bazel 7.4, 8.0 and 9.0 source; where they differ, the table
+says so. The last part covers CI jobs and the exit codes a failed build event
+upload produces.
+
+- [Sample .bazelrc](#sample-bazelrc)
+- [Build metadata](#build-metadata)
+- [Features and what they need](#features-and-what-they-need)
+- [Credential helpers](#credential-helpers)
+- [Starting point](#starting-point), [Retries](#retries),
+  [Timeouts and keepalives](#timeouts-and-keepalives),
+  [Cache evictions](#cache-evictions)
+- [Build event upload](#build-event-upload)
+- [CI jobs](#ci-jobs)
+- [Gateways in between](#gateways-in-between)
+
+## Sample .bazelrc
+
+The dashboard's Quickstart page writes a `build:hermetiq` block for a project,
+with its real hosts and project ID. It also offers two files to commit next to
+it: the credential helper, `tools/hermetiq-credential-helper`, and the
+workspace status script, `tools/set-build-metadata.py`. Use Quickstart where
+you can. The samples below show the same settings for teams that keep their
+own `.bazelrc`.
+
+Replace `<project-id>` with the project ID and `<your-domain>` with the
+`hosts.domainBase` of the Hermetiq and Buildbarn charts. The samples assume
+both charts share it, which gives `bep.<your-domain>` for build events,
+`bb.<your-domain>` for the Buildbarn frontend and `dashboard.<your-domain>`
+for the dashboard.
+
+### Workstations
+
+```bazelrc
+# Build events and credentials
+build:hermetiq --bes_instance_name=<project-id>
+build:hermetiq --bes_backend=grpcs://bep.<your-domain>
+build:hermetiq --bes_results_url=https://dashboard.<your-domain>/build/
+build:hermetiq --bes_upload_mode=wait_for_upload_complete
+build:hermetiq --bes_timeout=600s
+build:hermetiq --credential_helper="bep.<your-domain>=%workspace%/tools/hermetiq-credential-helper"
+build:hermetiq --credential_helper="bb.<your-domain>=%workspace%/tools/hermetiq-credential-helper"
+
+# Build metadata: repository, branch, commit, role and build user
+build:hermetiq --workspace_status_command=tools/set-build-metadata.py
+
+# Trace profiles with per-action detail
+build:hermetiq --experimental_profile_include_primary_output
+build:hermetiq --experimental_profile_include_target_label
+build:hermetiq --noslim_profile
+
+# Remote cache, with the retry and timeout settings from "Starting point"
+build:hermetiq --remote_instance_name=<project-id>
+build:hermetiq --remote_cache=grpcs://bb.<your-domain>
+build:hermetiq --remote_retries=12
+build:hermetiq --remote_retry_max_delay=60s
+build:hermetiq --remote_timeout=600s
+build:hermetiq --grpc_keepalive_time=60s
+
+# Personal settings, such as "build --config=hermetiq"
+try-import %workspace%/user.bazelrc
+```
+
+Bazel runs the workspace status command from the workspace root, so give its
+path relative to the root. Bazel does not expand `%workspace%` in that flag.
+Bazel keeps only the last `--workspace_status_command`; if the workspace
+already has one, combine the two scripts rather than replacing yours. See
+[Build metadata](#build-metadata) for what the script reports and how to send
+the same keys without it.
+
+### CI
+
+CI jobs use the same block, plus a few settings of their own:
+
+```bazelrc
+build:ci --config=hermetiq
+# Don't upload commands that build nothing, or that run a binary.
+cquery:ci --bes_backend=
+aquery:ci --bes_backend=
+fetch:ci --bes_backend=
+run:ci --bes_backend=
+```
+
+Run the job's Bazel commands with `--config=ci`. The default credential helper
+reads the job's client ID and secret from the `HERMETIQ_M2M_CLIENT_ID` and
+`HERMETIQ_M2M_CLIENT_SECRET` environment variables; set them from the CI
+system's secret store. For Microsoft Entra ID, see
+[Developers and CI](entra-id.md#developers-and-ci). The workspace status
+script reads the Buildkite and GitHub Actions job variables itself, so it
+fills in the repository, branch, commit, CI job link and build URL on those
+systems.
+
+[CI jobs](#ci-jobs) explains the upload mode, the timeout, the commands left
+out above, and what to do about exit codes 38 and 45.
+
+## Build metadata
+
+Hermetiq reads build metadata from three places in the build event stream:
+
+- `--build_metadata=KEY=VALUE` flags, which Bazel sends in a `BuildMetadata`
+  event.
+- The workspace status: the keys a `--workspace_status_command` prints, one
+  `KEY value` pair per line, plus the ones Bazel adds itself, such as
+  `BUILD_USER` and `BUILD_HOST`.
+- The environment of the Bazel client, which Bazel reports as `--client_env`
+  entries in the canonical command line. Hermetiq reads only a fixed list of
+  common CI variables from it.
+
+When more than one source sets the repository, branch, commit or role,
+`--build_metadata` wins over the workspace status, and the workspace status
+wins over the client environment. Within each row, the first key that has a
+value is used. Repository, branch, commit, role, tag, visibility and run ID
+keys are matched without regard to case.
+
+| Field | Keys | Read from |
+|---|---|---|
+| Repository | `STABLE_REPO`, `REPO_URL`, `REPO`, `CI_REPOSITORY`, `BUILD_SCM_REMOTE` | Build metadata, workspace status |
+| Branch | `STABLE_BRANCH`, `BRANCH_NAME`, `BRANCH`, `GIT_BRANCH`, `BUILD_SCM_BRANCH`. A value of `HEAD` is skipped. | Build metadata, workspace status |
+| Commit | `COMMIT_SHA`, `STABLE_COMMIT_SHA`, `BUILD_SCM_REVISION` | Build metadata, workspace status |
+| Role, such as `ci` or `developer` | `ROLE` | Build metadata, workspace status |
+| Build host, build user, build timestamp | `BUILD_HOST`, `BUILD_USER`, `BUILD_TIMESTAMP`, in exactly this case | Workspace status |
+| Tags | `TAGS`, a comma-separated list of `name=value` pairs, where a bare `name` means `true`; and `TAG_<name>=<value>`. Tag names are stored in lower case. Names that start with `md:` are reserved. | Build metadata |
+| Promoted metadata | Any key listed in the project's `promotedMetadataKeys`, stored as an `md:` tag | Build metadata |
+| Visibility, run ID, parent run ID | `VISIBILITY`, `RUN_ID`, `PARENT_RUN_ID` | Build metadata |
+| CI job, Buildkite | `BUILDKITE_BUILD_URL`, `BUILDKITE_BUILD_ID`, `BUILDKITE_BUILD_NUMBER`, `BUILDKITE_PIPELINE_SLUG`, `BUILDKITE_PIPELINE_NAME`, `BUILDKITE_JOB_ID`, `BUILDKITE_LABEL`, `BUILDKITE_STEP_KEY`, `BUILDKITE_PULL_REQUEST`, `BUILDKITE_REPO` | All three |
+| CI job, GitHub Actions | `GITHUB_RUN_ID`, `GITHUB_WORKFLOW`, `GITHUB_JOB`, `GITHUB_REPOSITORY`, `GITHUB_SERVER_URL`, `GITHUB_REF` | All three |
+| Build URL | `BUILD_URL`, then `BUILDKITE_BUILD_URL` | All three |
+
+From the client environment, Hermetiq also takes the repository, branch,
+commit and build user from common CI variables, such as `GITHUB_REPOSITORY`,
+`GITHUB_HEAD_REF`, `GITHUB_REF` (for `refs/heads/` branches), `GITHUB_SHA`,
+`BUILDKITE_BRANCH` and `BUILDKITE_COMMIT`, and sets the role to `ci` when `CI`
+is set. These values only fill fields that are still empty, and the build
+user from Bazel's own `BUILD_USER` takes precedence. Set the keys explicitly
+when you want a particular value.
+
+The build URL groups invocations into one build when the project's build ID
+mode is `BUILD_URL`. The build ID is the path segment after `/builds/` in the
+URL, or the match of the project's `buildUrlBuildIdRegex`.
+
+Hermetiq stores the build metadata and shows it with the build. It masks
+`EXPLICIT_COMMAND_LINE` and removes credentials from URLs, but stores other
+values as sent, so don't put secrets in build metadata.
+
+### Workspace status or build metadata
+
+Keys whose names start with `STABLE_` are part of Bazel's stable status. When
+one changes, Bazel reruns every action that stamps, such as release binaries
+built with `--stamp`. `STABLE_REPO` and `STABLE_BRANCH` from the Quickstart
+script change whenever the branch does. If that matters for your build, leave
+the workspace status command out and send the same keys with
+`--build_metadata`, which does not affect stamping. Tags, visibility, run IDs
+and promoted keys are read only from `--build_metadata`.
+
+A `.bazelrc` does not expand environment variables, so CI jobs write the
+values into a file first. This GitHub Actions step writes a file that the
+`.bazelrc` imports with `try-import %workspace%/ci-metadata.bazelrc`:
+
+```yaml
+- name: Write Hermetiq build metadata
+  run: |
+    {
+      echo "build --build_metadata=REPO_URL=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+      echo "build --build_metadata=BRANCH_NAME=${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
+      echo "build --build_metadata=COMMIT_SHA=${GITHUB_SHA}"
+      echo "build --build_metadata=ROLE=ci"
+      echo "build --build_metadata=BUILD_URL=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+      echo "build --build_metadata=GITHUB_SERVER_URL=${GITHUB_SERVER_URL}"
+      echo "build --build_metadata=GITHUB_REPOSITORY=${GITHUB_REPOSITORY}"
+      echo "build --build_metadata=GITHUB_RUN_ID=${GITHUB_RUN_ID}"
+      echo "build \"--build_metadata=GITHUB_WORKFLOW=${GITHUB_WORKFLOW}\""
+      echo "build --build_metadata=GITHUB_JOB=${GITHUB_JOB}"
+      echo "build --build_metadata=GITHUB_REF=${GITHUB_REF}"
+    } > ci-metadata.bazelrc
+```
+
+The quotes keep a workflow name with spaces in one value. When Bazel runs in a
+container, pass the CI variables into it, for example with `docker run -e`.
+The workspace status script and the client environment both read them from
+the process that runs Bazel.
+
+## Features and what they need
+
+| Feature | Bazel flags | Server side | Without it |
+|---|---|---|---|
+| Builds, targets and test results | `--bes_backend`, `--bes_instance_name`, and a credential helper for the build event host | The publisher route | Nothing reaches Hermetiq |
+| A link to the build in Bazel's output | `--bes_results_url` | None | Bazel prints no link |
+| Repository, branch, commit and role filters | The keys in [Build metadata](#build-metadata) | None | The fields are empty |
+| CI job links and build grouping | The CI and build URL keys | The project's build ID mode, for grouping | No CI link; builds are grouped by the build ID Bazel sends |
+| Trace profile analysis: action timeline, phases and per-action timing | `--remote_cache`, so that Bazel uploads `command.profile.gz` and reports a `bytestream://` URI for it. `--experimental_profile_include_target_label` and `--experimental_profile_include_primary_output` add per-action detail, and `--noslim_profile` keeps short actions. | A project CAS or ByteStream client that can read that cache, with `bytestreamUriHostAliases` covering the host in the URI | No profile analysis. Hermetiq reads no profile from a `file://` URI. |
+| Every action of a build, not only failed ones | The two profile flags above, or `--build_event_publish_all_actions` | The project's Store Successful Actions from BEP setting | Only failed actions are listed |
+| Cache hits and misses | None | Hermetiq's Buildbarn chart with its grpc-cache-proxy sidecar | No cache-event views |
+| Remote execution action data | `--remote_executor` | Hermetiq's Buildbarn chart, with `publisher.trustedCalCidrs` covering its workers | No completed-action data |
+
+A remote cache that is not Hermetiq's Buildbarn chart, such as a standalone
+bb-storage, still serves trace profiles when Hermetiq can read it. It does
+not produce cache-event or completed-action data. The chart README explains
+[per-action detail without remote execution](../charts/hermetiq/README.md#per-action-detail-without-remote-execution),
+including its cost, and the server side of
+[cache-event analytics](../charts/hermetiq/README.md#cache-event-analytics)
+and [Completed Action Logger trust](../charts/hermetiq/README.md#completed-action-logger-trust).
+
+The profile flags make profiles larger, and a larger profile takes longer to
+upload at the end of the build. Leave `--build_event_publish_all_actions`
+out of the default configuration: it sends one more build event for every
+action, and the publisher drops those events unless the project setting is
+on.
+
+## Credential helpers
+
+Bazel runs the credential helper for each host it names and reuses the answer.
+If the answer includes an `expires` time, Bazel asks again after that time.
+Otherwise it reuses the answer for `--credential_helper_cache_duration`, 30
+minutes by default.
+
+The Entra helper that Quickstart writes returns `expires`. The default helper
+does not, so Bazel keeps its token for 30 minutes. If your identity provider
+issues machine tokens that live less than 30 minutes, set
+`--credential_helper_cache_duration` below that lifetime, or Bazel sends an
+expired token and the build event upload fails.
 
 ## Starting point
 
@@ -109,6 +330,68 @@ kgateway policies remove the route timeout from the BES route, so the limit
 is Bazel's; see
 [Route timeouts](../charts/hermetiq/README.md#route-timeouts) and
 [Build event backpressure](../charts/hermetiq/README.md#build-event-backpressure).
+
+## CI jobs
+
+### Upload mode and timeout
+
+Use `--bes_upload_mode=wait_for_upload_complete` in CI. A CI machine or
+container often goes away as soon as the job ends, and with the other modes
+Bazel finishes the upload in the background or at the start of the next
+command, so the last build of a job can be lost. `fully_async` does not wait
+for the publisher to acknowledge events, so it can lose some.
+
+Set `--bes_timeout` to 600 seconds, as Quickstart does. The timeout covers
+only the wait after the build, while the publisher stores the remaining
+events; see [Build event upload](#build-event-upload).
+
+### Commands not to upload
+
+Upload the commands whose results you want in Hermetiq: `build`, `test` and
+`coverage`. Other commands inherit `build` options, so a `build:ci` line also
+applies to them:
+
+| Command | Uploads build events | Recommendation |
+|---|---|---|
+| `build`, `test`, `coverage` | Yes | Upload |
+| `cquery`, `aquery` | Yes | Turn off: they build nothing, and an upload failure still turns their result into 38 or 45 |
+| `fetch` | Yes | Turn off, for the same reason |
+| `run` | Yes | Turn off; see below |
+| `query`, `info` | No | Nothing to do |
+
+`run` differs between Bazel versions. When the upload fails, Bazel 7.4 and 8.5
+exit 38 and don't start the binary. Bazel 9.2 starts the binary once the
+upload has finished or failed, and exits with the binary's code, so the
+failure doesn't show at all. The `--bes_backend=` lines in the
+[CI sample](#ci) turn the upload off for these commands.
+
+### Exit codes 38 and 45
+
+When the upload fails under `wait_for_upload_complete`, Bazel replaces the
+build's exit code with 38 or 45. A passing build, a build failure (1) and
+failed tests (3) all come out as 38 or 45, so the job can't tell them apart
+from the exit code.
+
+- 38 means Bazel gave up after retrying: the publisher was unreachable, the
+  upload ran past `--bes_timeout`, or the publisher kept answering with a
+  status Bazel retries. Bazel retries `UNAVAILABLE` and `UNAUTHENTICATED`,
+  which Hermetiq returns for a missing or invalid token, up to
+  `--build_event_upload_max_retries` times, 4 by default.
+- 45 means the publisher answered with a status Bazel doesn't retry. Hermetiq
+  returns `PERMISSION_DENIED` when the token is valid but may not publish to
+  the project in `--bes_instance_name`, or when the project ID is missing,
+  and `INVALID_ARGUMENT` for a malformed project ID.
+
+These results are from Bazel 9.2 against a publisher returning each status.
+Bazel prints the status on a line starting with
+`ERROR: The Build Event Protocol upload failed`.
+
+Bazel still writes every event to `--build_event_json_file`, and the
+`BuildFinished` event in that file has the build's own exit code. The example
+[CI exit code wrapper](../examples/ci/README.md) reads it and returns the
+build's code when only the upload failed, so a Hermetiq outage doesn't fail
+CI jobs. It changes nothing in any other case and keeps 38 or 45 when it
+can't read the build's result.
 
 ## Gateways in between
 

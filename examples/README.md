@@ -9,6 +9,7 @@ container-dependent workflows.
 
 - [Chromium (Siso)](#chromium-siso)
 - [macOS Workers](#macos-workers)
+- [CI exit codes](#ci-exit-codes)
 - [Testcontainers](#testcontainers)
 - [rules_itest](#rules_itest)
 - [Sysbox Runner Image](#sysbox-runner-image)
@@ -37,6 +38,14 @@ Gateway route and policy for the scheduler's worker API, SSH install scripts,
 and a Bazel smoke and isolation test workspace.
 
 - [macos-workers/README.md](macos-workers/README.md)
+
+## CI exit codes
+
+`ci/` has a Bazel wrapper for CI jobs. When only the build event upload to
+Hermetiq failed, it exits with the build's own result instead of 38 or 45,
+which it reads from the build event JSON file.
+
+- [ci/README.md](ci/README.md)
 
 ## Testcontainers
 
