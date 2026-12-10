@@ -7,17 +7,16 @@ startup, disk-format compatibility, or successful scheduler handover.
 
 ## Upstream application descriptors
 
-The two existing descriptor sets are copied byte-for-byte from Hermetiq's
-`cloud-native` repository. They are also used by the application configuration
-validator. Do not edit their serialized fields to make a chart test pass.
+The two descriptor sets match the schemas used by the application
+configuration validator. Do not edit their serialized fields to make a chart
+test pass. The checked-in files have these SHA-256 checksums:
 
-| Fixture | Immutable source |
+| Fixture | SHA-256 |
 | --- | --- |
-| `buildbarn_descriptors.pb` | [`bep-nats/bbproto/buildbarn_descriptors.pb` at `71b1a01297b3890252435930b39252a47ba5cbd7`](https://github.com/Hermetiq/cloud-native/blob/71b1a01297b3890252435930b39252a47ba5cbd7/bep-nats/bbproto/buildbarn_descriptors.pb) |
-| `buildbarn_descriptors_cdc.pb` | [`bep-nats/bbproto/buildbarn_descriptors_cdc.pb` at `c671b03bfff5df4b49072f612b48f09b5a732e32`](https://github.com/Hermetiq/cloud-native/blob/c671b03bfff5df4b49072f612b48f09b5a732e32/bep-nats/bbproto/buildbarn_descriptors_cdc.pb) |
+| `buildbarn_descriptors.pb` | `3c7760bcddbc0516efdfc33f667a5e2c2382e461dac91713d87bfdeeaab60aa0` |
+| `buildbarn_descriptors_cdc.pb` | `e08e0b969d71f8dd41f52063de2e252a9ac77c85a5e3681d62109ab20f73b5b4` |
 
-The CDC snapshot's [`upstream-cdc.txt`](https://github.com/Hermetiq/cloud-native/blob/c671b03bfff5df4b49072f612b48f09b5a732e32/bep-nats/bbproto/upstream-cdc.txt)
-pins these application revisions:
+The CDC snapshot corresponds to these Buildbarn application revisions:
 
 | Application | Commit |
 | --- | --- |
@@ -31,11 +30,11 @@ fixture's `8d2acac` (`f76066c` and `06739f2`). Neither commit changes a
 configuration proto, so the fixture still describes the shipped binary's schema.
 
 The legacy snapshot (`buildbarn_descriptors.pb`) is retained for `bb-browser`
-(built from `bb-browser` commit `ee35c54d5cecfc7a763870fe2187c93fa47aaf85` in
-`cloud-native/bep-nats/bbproto/upstream.txt`; the pinned `bb-browser` image
+(built from `bb-browser` commit `ee35c54d5cecfc7a763870fe2187c93fa47aaf85`;
+the pinned `bb-browser` image
 `6d856c8` uses the same `ApplicationConfiguration` schema). When refreshing a
 base fixture, copy it from the configuration validator's reviewed release,
-update its source commit here and its SHA-256 in `config_schema_test.sh`, then
+update its Buildbarn revisions and SHA-256 here and in `config_schema_test.sh`, then
 run the full matrix.
 
 ## CDC fork scheduler descriptor
