@@ -70,7 +70,8 @@ spec:
     - ports:
         - protocol: TCP
           port: 8008
-      {{- with .Values.networkPolicy.metricsFrom }}
+      {{- $alertPeers := ternary .Values.barnOwlAlerts.ingressFrom (list) .Values.barnOwlAlerts.enabled }}
+      {{- with concat (.Values.networkPolicy.metricsFrom | default list) $alertPeers }}
       from:
         {{- toYaml . | nindent 8 }}
       {{- end }}

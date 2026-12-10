@@ -2007,6 +2007,145 @@
           }
         }
       }
+    },
+    "barnOwlAlerts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "workerPaused": {
+          "type": "boolean"
+        },
+        "deployment": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9][a-z0-9_-]{0,62}$"
+        },
+        "source": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "natsUrl": {
+          "type": "string"
+        },
+        "rolloutChecksum": {
+          "type": "string"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "maxAttempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "automaticDailyLimit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "requestedDailyLimit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "serviceDailyMicroUsd": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "projectDailyMicroUsd": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cooldown": {
+          "type": "string",
+          "pattern": "^([0-9]+(h|m|s|ms))+$"
+        },
+        "maxAge": {
+          "type": "string",
+          "pattern": "^([0-9]+(h|m|s|ms))+$"
+        },
+        "executionTimeout": {
+          "type": "string",
+          "pattern": "^([0-9]+(h|m|s|ms))+$"
+        },
+        "receiverToken": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "existingSecretKey": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "slack": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "workspaceId": {
+              "type": "string"
+            },
+            "appId": {
+              "type": "string"
+            },
+            "botUserId": {
+              "type": "string"
+            },
+            "channelId": {
+              "type": "string"
+            },
+            "guestPolicy": {
+              "enum": [
+                "",
+                "deny",
+                "allow_internal"
+              ]
+            },
+            "signingSecret": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "existingSecret": {
+                  "type": "string"
+                },
+                "existingSecretKey": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
+        "namespaces": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+            "maxLength": 63
+          }
+        },
+        "metricSeries": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ingressFrom": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
     }
   }
 }

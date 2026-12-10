@@ -1,0 +1,113 @@
+suite: optional internal alert investigations
+templates:
+  - templates/deployment-api.yaml
+  - templates/deployment-publisher.yaml
+  - templates/deployment-subscribers.yaml
+  - templates/services.yaml
+  - templates/networkpolicy.yaml
+  - templates/barn-owl-alerts-validation.yaml
+values:
+  - ../ci-values/ci.yaml
+tests:
+  - it: leaves API alert credentials and worker absent by default
+    template: templates/deployment-api.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "BARN_OWL_ALERTS_ENABLED")]
+      - notExists:
+          path: spec.template.metadata.annotations["hermetiq.com/barn-owl-alerts-checksum"]
+  - it: leaves the publisher HTTP service absent by default
+    template: templates/services.yaml
+    documentIndex: 1
+    asserts:
+      - notContains:
+          path: spec.ports
+          content: {name: alerts-http, port: 80, targetPort: 8008, protocol: TCP}
+  - it: rejects incomplete activation
+    template: templates/barn-owl-alerts-validation.yaml
+    set:
+      barnOwlAlerts.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: barnOwlAlerts.deployment is required when enabled
+  - it: scopes the receiver credential to the publisher and opens only its internal HTTP port
+    template: templates/deployment-publisher.yaml
+    set: &enabled
+      barnOwlAlerts.enabled: true
+      barnOwlAlerts.deployment: test-production
+      barnOwlAlerts.source: alertmanager
+      barnOwlAlerts.namespace: buildbarn
+      barnOwlAlerts.projectId: internal-operations
+      barnOwlAlerts.receiverToken.existingSecret: alert-receiver
+      barnOwlAlerts.slack.workspaceId: TWORKSPACE
+      barnOwlAlerts.slack.appId: AAPPLICATION
+      barnOwlAlerts.slack.botUserId: UBOT
+      barnOwlAlerts.slack.channelId: CCHANNEL
+      barnOwlAlerts.slack.guestPolicy: deny
+      barnOwlAlerts.slack.signingSecret.existingSecret: alert-signing
+      barnOwlAlerts.serviceDailyMicroUsd: 1000000
+      barnOwlAlerts.projectDailyMicroUsd: 1000000
+      slack.botToken.existingSecret: slack-bot
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "BARN_OWL_ALERTS_RECEIVER_TOKEN")].valueFrom.secretKeyRef
+          value: {name: alert-receiver, key: token}
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "BARN_OWL_ALERTS_SLACK_SIGNING_SECRET")]
+  - it: configures dedicated API worker identity without a receiver credential
+    template: templates/deployment-api.yaml
+    set: *enabled
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "BARN_OWL_ALERTS_DEPLOYMENT")].value
+          value: test-production
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "BARN_OWL_ALERTS_SLACK_SIGNING_SECRET")].valueFrom.secretKeyRef
+          value: {name: alert-signing, key: signing-secret}
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "BARN_OWL_ALERTS_SERVICE_DAILY_MICRO_USD")].value
+          value: "1000000"
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "BARN_OWL_ALERTS_RECEIVER_TOKEN")]
+  - it: opens only the publisher receiver port without enabling its API port bundle
+    template: templates/services.yaml
+    set: *enabled
+    documentIndex: 1
+    asserts:
+      - lengthEqual:
+          path: spec.ports
+          count: 2
+      - contains:
+          path: spec.ports
+          content: {name: alerts-http, port: 80, targetPort: 8008, protocol: TCP}
+
+  - it: admits configured Alertmanager peers without removing metrics peers
+    template: templates/networkpolicy.yaml
+    documentSelector:
+      path: metadata.name
+      value: bep-nats-pub
+    set:
+      <<: *enabled
+      networkPolicy.enabled: true
+      networkPolicy.metricsFrom:
+        - namespaceSelector:
+            matchLabels: {purpose: metrics}
+      barnOwlAlerts.ingressFrom:
+        - namespaceSelector:
+            matchLabels: {purpose: alerting}
+    asserts:
+      - equal:
+          path: spec.ingress[1].ports
+          value: [{protocol: TCP, port: 8008}]
+      - contains:
+          path: spec.ingress[1].from
+          content: {namespaceSelector: {matchLabels: {purpose: metrics}}}
+      - contains:
+          path: spec.ingress[1].from
+          content: {namespaceSelector: {matchLabels: {purpose: alerting}}}
+  - it: leaves subscribers outside the alert runtime
+    template: templates/deployment-subscribers.yaml
+    set: *enabled
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "bep-nats-sub")].env[?(@.name == "BARN_OWL_ALERTS_ENABLED")]

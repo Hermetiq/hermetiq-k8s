@@ -1665,6 +1665,45 @@ dashboard:
         cpu: 500m
         memory: 256Mi
 
+# Internal operations alert worker. Disabled on existing and on-prem installs.
+# Activation also needs an installed assistant runtime and provisioned operations
+# project. Credentials stay in external Kubernetes Secrets; no default audience.
+barnOwlAlerts:
+  enabled: false
+  deployment: ""
+  source: ""
+  namespace: ""
+  projectId: ""
+  namespaces: [] # Optional namespace allowlist; empty uses namespace only.
+  natsUrl: "" # Empty inherits nats.url, on a separate runtime connection.
+  replicas: 3
+  workerPaused: false
+  receiverToken:
+    existingSecret: ""
+    existingSecretKey: token
+  slack:
+    workspaceId: ""
+    appId: ""
+    botUserId: ""
+    channelId: ""
+    guestPolicy: "" # Required: deny or allow_internal.
+    signingSecret:
+      existingSecret: ""
+      existingSecretKey: signing-secret
+  metricSeries: 200
+  # Additional peers allowed to reach port 8008 alongside metricsFrom.
+  ingressFrom: []
+  serviceDailyMicroUsd: 0
+  projectDailyMicroUsd: 0
+  maxAttempts: 3
+  automaticDailyLimit: 24
+  requestedDailyLimit: 10
+  cooldown: 30m
+  maxAge: 2h
+  executionTimeout: 10m
+  # Bump after rotating the external receiver/signing/bot credentials.
+  rolloutChecksum: ""
+
 slack:
   channelId: ""
   botToken:

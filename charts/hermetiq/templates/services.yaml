@@ -73,6 +73,12 @@ spec:
       targetPort: {{ ternary 50081 50091 (eq (include "hermetiq-core.publisherAuthProxyEnabled" .) "true") }}
       protocol: TCP
       appProtocol: kubernetes.io/h2c
+    {{- if .Values.barnOwlAlerts.enabled }}
+    - name: alerts-http
+      port: 80
+      targetPort: 8008
+      protocol: TCP
+    {{- end }}
 ---
 apiVersion: v1
 kind: Service
