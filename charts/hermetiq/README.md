@@ -4322,6 +4322,12 @@ requires a trial or purchased license key, as described in
 
 ### Internal alert investigations
 
+The API and publisher application containers use a `/live` startup probe with
+five-second intervals and thirty allowed failures, giving initialization about
+150 seconds before restart. Their existing readiness and liveness probes apply
+after startup succeeds; a transient startup delay does not relax ongoing health
+checks.
+
 The alert runtime currently supports Cloud operations only and rejects activation
 on on-prem installations. These disabled chart settings preserve the runtime
 configuration contract; keep `barnOwlAlerts.enabled=false` for on-prem releases.

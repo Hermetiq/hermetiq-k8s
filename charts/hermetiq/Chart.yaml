@@ -15,6 +15,8 @@ annotations:
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
     - kind: added
+      description: "Give API and publisher initialization a separate startup probe budget"
+    - kind: added
       description: "Add disabled internal alert worker settings with scoped credentials and an optional receiver port"
     - kind: added
       description: "Add operator-approved Google ID-token cache authentication configuration for compatible application images"

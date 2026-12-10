@@ -345,6 +345,14 @@ spec:
             {{- end }}
           resources:
             {{- toYaml .Values.publisher.resources | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: /live
+              port: 8008
+              scheme: HTTP
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 30
           livenessProbe:
             httpGet:
               path: /live

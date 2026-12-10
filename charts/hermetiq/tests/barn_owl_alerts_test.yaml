@@ -9,6 +9,28 @@ templates:
 values:
   - ../ci-values/ci.yaml
 tests:
+  - it: gives API initialization its own startup budget
+    template: templates/deployment-api.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].startupProbe
+          value: &startup
+            httpGet: {path: /live, port: 8008, scheme: HTTP}
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 30
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].livenessProbe.failureThreshold
+          value: 3
+  - it: gives publisher initialization its own startup budget
+    template: templates/deployment-publisher.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].startupProbe
+          value: *startup
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].livenessProbe.failureThreshold
+          value: 3
   - it: leaves API alert credentials and worker absent by default
     template: templates/deployment-api.yaml
     asserts:
