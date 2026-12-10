@@ -54,6 +54,20 @@
 {{- if hasKey $subscriberEnv "BBCAL_DROP_UNKNOWN_INVOCATIONS" -}}
 {{- fail "subscriber.env must not set BBCAL_DROP_UNKNOWN_INVOCATIONS; use subscriber.dropUnknownInvocations" -}}
 {{- end -}}
+{{- range $name := list "METRICS_ENABLED" "VM_BASE_URL" "PROMQL_CONFIG" -}}
+  {{- if hasKey $subscriberEnv $name -}}
+  {{- fail (printf "subscriber.env must not set %s; use subscriber.workerMetrics, victoriaMetrics.baseUrl, and promqlQueries" $name) -}}
+  {{- end -}}
+{{- end -}}
+{{- if include "hermetiq-core.subscriberWorkerMetricsEnabled" . -}}
+  {{- $metricsURL := .Values.victoriaMetrics.baseUrl -}}
+  {{- if or (not (regexMatch "^https?://[^/?#@[:space:]]+(/[^?#[:space:]]*)?$" $metricsURL)) (regexMatch "/api/v1(/.*)?$" $metricsURL) -}}
+  {{- fail "subscriber.workerMetrics.enabled requires victoriaMetrics.baseUrl to be an HTTP(S) Prometheus-compatible base URL, without credentials, query, fragment, or /api/v1" -}}
+  {{- end -}}
+  {{- if not (trim .Values.promqlQueries.configMapKey) -}}
+  {{- fail "promqlQueries.configMapKey is required when subscriber.workerMetrics.enabled=true" -}}
+  {{- end -}}
+{{- end -}}
 {{- if hasKey .Values.authorization "mode" -}}
 {{- fail "authorization.mode is not supported; this Helm chart always enforces API project authorization" -}}
 {{- end -}}
@@ -369,6 +383,27 @@
 {{- end -}}
 {{- include "hermetiq-core.validateOauth2Admission" . -}}
 {{- include "hermetiq-core.validateAuthorizationImages" . -}}
+
+{{- range $workload := list "api" "publisher" "subscriber" "bootstrap" -}}
+  {{- if hasKey ((index $.Values $workload).env | default dict) "RPC_GOOGLE_ID_TOKEN_TARGETS" -}}
+    {{- fail (printf "%s.env must not set RPC_GOOGLE_ID_TOKEN_TARGETS: use app.rpcGoogleIdTokenTargets so runtime clients and declared-settings validation share the same allowlist" $workload) -}}
+  {{- end -}}
+{{- end -}}
+
+{{- /* The schema checks each entry's shape. The application also refuses two
+     keys naming one endpoint and audiences over 2048 bytes (the schema's
+     maxLength counts characters), so fail here rather than at Pod startup. */ -}}
+{{- $googleIdTokenAddresses := dict -}}
+{{- range $address, $audience := (.Values.app.rpcGoogleIdTokenTargets | default dict) -}}
+  {{- $canonical := $address | trimPrefix "grpcs://" | lower -}}
+  {{- if hasKey $googleIdTokenAddresses $canonical -}}
+    {{- fail (printf "app.rpcGoogleIdTokenTargets lists %s more than once: addresses match ignoring case and the grpcs:// prefix" $canonical) -}}
+  {{- end -}}
+  {{- $_ := set $googleIdTokenAddresses $canonical true -}}
+  {{- if gt (len (toString $audience)) 2048 -}}
+    {{- fail (printf "app.rpcGoogleIdTokenTargets audience for %s exceeds 2048 bytes" $address) -}}
+  {{- end -}}
+{{- end -}}
 
 {{- with .Values.bootstrap.administratorRoster -}}
   {{- if .enabled -}}

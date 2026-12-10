@@ -807,6 +807,9 @@ OTEL_EXPORTER_OTLP_ENDPOINT: {{ required "otel.endpoint is required" .Values.ote
 OTEL_EXPORTER_OTLP_PROTOCOL: {{ .Values.otel.protocol | quote }}
 OTEL_SERVICE_NAME: {{ required "otel.serviceName is required" .Values.otel.serviceName | quote }}
 OTEL_INTERVAL: {{ .Values.app.otelInterval | quote }}
+{{- with .Values.app.rpcGoogleIdTokenTargets }}
+RPC_GOOGLE_ID_TOKEN_TARGETS: {{ . | mustToJson | quote }}
+{{- end }}
 {{- end -}}
 
 {{- define "hermetiq-core.sharedEnvChecksum" -}}
@@ -820,6 +823,15 @@ OTEL_INTERVAL: {{ .Values.app.otelInterval | quote }}
 {{- end -}}
 {{- define "hermetiq-core.promqlConfigName" -}}
 {{- default "bep-promql-config" .Values.promqlQueries.existingConfigMap -}}
+{{- end -}}
+
+{{/*
+"true" when subscribers enrich completed-action workers from the metrics store,
+otherwise empty. Tolerates subscriber.workerMetrics being absent from values
+reused by an upgrade.
+*/}}
+{{- define "hermetiq-core.subscriberWorkerMetricsEnabled" -}}
+{{- if (.Values.subscriber.workerMetrics | default dict).enabled -}}true{{- end -}}
 {{- end -}}
 {{- define "hermetiq-core.dashboardQuickstartConfigName" -}}web-ui-quickstart-config{{- end -}}
 
