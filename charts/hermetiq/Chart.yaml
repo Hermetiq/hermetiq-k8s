@@ -30,6 +30,8 @@ annotations:
       description: "Improve test log readability and target drill-down"
     - kind: changed
       description: "Expand Barn Owl guidance for remote execution efficiency"
+    - kind: added
+      description: "Preview: load finished builds into an optional ClickHouse analytics store every hour"
 keywords:
   - hermetiq
   - MCP
