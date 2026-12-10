@@ -76,6 +76,8 @@ tests:
           value: {name: alert-receiver, key: token}
       - notExists:
           path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "BARN_OWL_ALERTS_SLACK_SIGNING_SECRET")]
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "BARN_OWL_ALERTS_SLACK_BOT_TOKEN")]
   - it: configures dedicated API worker identity without a receiver credential
     template: templates/deployment-api.yaml
     set: *enabled
@@ -127,6 +129,43 @@ tests:
       - contains:
           path: spec.ingress[1].from
           content: {namespaceSelector: {matchLabels: {purpose: alerting}}}
+  - it: supports a dedicated API-only alert Slack bot token without exposing it to the publisher
+    templates:
+      - templates/deployment-api.yaml
+      - templates/deployment-publisher.yaml
+    set:
+      <<: *enabled
+      slack.botToken.existingSecret: ""
+      barnOwlAlerts.slack.botToken.existingSecret: alert-slack-bot
+      barnOwlAlerts.slack.botToken.existingSecretKey: bot-token
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "BARN_OWL_ALERTS_SLACK_BOT_TOKEN")].valueFrom.secretKeyRef
+          value: {name: alert-slack-bot, key: bot-token}
+        template: templates/deployment-api.yaml
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "BARN_OWL_ALERTS_SLACK_BOT_TOKEN")]
+        template: templates/deployment-publisher.yaml
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "SLACK_BOT_TOKEN")]
+        template: templates/deployment-publisher.yaml
+  - it: keeps publisher port 8008 open to scrapers when ingressFrom is set without metricsFrom
+    template: templates/networkpolicy.yaml
+    documentSelector:
+      path: metadata.name
+      value: bep-nats-pub
+    set:
+      <<: *enabled
+      networkPolicy.enabled: true
+      barnOwlAlerts.ingressFrom:
+        - namespaceSelector:
+            matchLabels: {purpose: alerting}
+    asserts:
+      - equal:
+          path: spec.ingress[1].ports
+          value: [{protocol: TCP, port: 8008}]
+      - notExists:
+          path: spec.ingress[1].from
   - it: leaves subscribers outside the alert runtime
     template: templates/deployment-subscribers.yaml
     set: *enabled

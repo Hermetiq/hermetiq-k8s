@@ -4349,8 +4349,10 @@ connection. `replicas` defaults to three; set one only for local test systems.
 Store the bearer token (at least 32 characters) and Events API signing credential
 in the external Secrets referenced by `barnOwlAlerts.receiverToken` and
 `barnOwlAlerts.slack.signingSecret`. Only the publisher receives the receiver
-credential, and only the API receives alert signing/bot credentials. The existing
-`slack.botToken` supplies the API bot token. Set explicit
+credential, and only the API receives the Events API signing credential. Set
+`barnOwlAlerts.slack.botToken.existingSecret` for an API-only bot token Secret;
+when unset, the API falls back to `slack.botToken` (which is also mounted on the
+publisher as `SLACK_BOT_TOKEN`). Set explicit
 `barnOwlAlerts.slack.workspaceId`, `appId`, `botUserId`, `channelId`, and
 `guestPolicy` (`deny` or `allow_internal`); no default Slack audience is inherited.
 Verify the destination's external-sharing and guest visibility before activation.
@@ -4367,9 +4369,11 @@ fully disabling the installation. Bump `rolloutChecksum` after rotating external
 credentials so both participating deployments pick them up.
 
 `metricSeries` defaults to 200 metrics/workload evidence rows per bounded query.
-When NetworkPolicy is enabled, `ingressFrom` adds Alertmanager peers to the
-publisher port 8008 rule alongside `networkPolicy.metricsFrom`. This port also
-serves health/metrics; webhook bearer authentication still applies.
+When NetworkPolicy is enabled and `networkPolicy.metricsFrom` restricts
+publisher port 8008, `ingressFrom` appends Alertmanager peers to that rule
+(when `networkPolicy.metricsFrom` is empty, port 8008 remains open to in-cluster
+peers so metrics scraping is not cut off). This port also serves health/metrics;
+webhook bearer authentication still applies.
 
 The new settings are carried explicitly to API/publisher workloads, never to
 subscribers or maintenance jobs. Keep the feature disabled on installations that

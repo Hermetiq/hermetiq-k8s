@@ -1690,8 +1690,14 @@ barnOwlAlerts:
     signingSecret:
       existingSecret: ""
       existingSecretKey: signing-secret
+    # Optional API-only Slack bot token Secret; when empty, falls back to
+    # slack.botToken (which is also mounted as SLACK_BOT_TOKEN on publisher).
+    botToken:
+      existingSecret: ""
+      existingSecretKey: bot-token
   metricSeries: 200
-  # Additional peers allowed to reach port 8008 alongside metricsFrom.
+  # Additional peers allowed to reach port 8008 when networkPolicy.metricsFrom
+  # restricts that port.
   ingressFrom: []
   serviceDailyMicroUsd: 0
   projectDailyMicroUsd: 0

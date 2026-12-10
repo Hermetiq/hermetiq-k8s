@@ -16,8 +16,10 @@
 {{- if not (and $a.receiverToken.existingSecret $a.receiverToken.existingSecretKey $a.slack.signingSecret.existingSecret $a.slack.signingSecret.existingSecretKey) -}}
 {{- fail "barnOwlAlerts requires external receiver token and Slack signing Secret references" -}}
 {{- end -}}
-{{- if not (or .Values.slack.botToken.value .Values.slack.botToken.existingSecret) -}}
-{{- fail "barnOwlAlerts requires slack.botToken credentials" -}}
+{{- $botToken := default (dict) $a.slack.botToken -}}
+{{- $hasDedicatedBot := and $botToken.existingSecret $botToken.existingSecretKey -}}
+{{- if not (or $hasDedicatedBot .Values.slack.botToken.value .Values.slack.botToken.existingSecret) -}}
+{{- fail "barnOwlAlerts requires barnOwlAlerts.slack.botToken.existingSecret or slack.botToken credentials" -}}
 {{- end -}}
 {{- if or (le (int64 $a.serviceDailyMicroUsd) 0) (le (int64 $a.projectDailyMicroUsd) 0) -}}
 {{- fail "barnOwlAlerts requires positive serviceDailyMicroUsd and projectDailyMicroUsd spending limits" -}}

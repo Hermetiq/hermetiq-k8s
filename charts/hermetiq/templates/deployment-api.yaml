@@ -47,7 +47,7 @@ spec:
         {{- end }}
         hermetiq.com/shared-env-checksum: {{ include "hermetiq-core.sharedEnvChecksum" . }}
         {{- if .Values.barnOwlAlerts.enabled }}
-        hermetiq.com/barn-owl-alerts-checksum: {{ .Values.barnOwlAlerts | toJson | sha256sum }}
+        hermetiq.com/barn-owl-alerts-checksum: {{ include "hermetiq-core.barnOwlAlertsApiChecksum" . }}
         {{- end }}
         {{- if not .Values.postgres.password.existingSecret }}
         checksum/postgres-secret: {{ dict "key" .Values.postgres.password.existingSecretKey "value" .Values.postgres.password.value | toJson | sha256sum }}
@@ -361,7 +361,9 @@ spec:
             # api mode serves query/MCP/REST only and drops the NATS
             # dependency; BES ingest is served exclusively by bep-nats-pub
             # (all bep/bbcal routes target the publisher Service).
-            {{- include "hermetiq-core.barnOwlAlertsEnv" (dict "root" . "role" "api") | nindent 12 }}
+            {{- with include "hermetiq-core.barnOwlAlertsEnv" (dict "root" . "role" "api") | trim }}
+            {{- . | nindent 12 }}
+            {{- end }}
             - name: APP_MODE
               value: api
             - name: HTTP_PORT
