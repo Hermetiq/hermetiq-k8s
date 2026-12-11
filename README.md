@@ -44,6 +44,7 @@ configuration.
 - [Post-installation configuration](#post-installation-configuration)
 - [Examples and runbooks](#examples-and-runbooks)
   - [Chromium (Siso)](examples/README.md#chromium-siso): Build Chromium remotely with Siso and report builds to Hermetiq.
+  - [CI exit codes](examples/README.md#ci-exit-codes): Keep the build's own exit code when only the build event upload fails.
   - [Testcontainers](examples/README.md#testcontainers): Run Bazel/Go container tests on Docker-capable workers.
   - [Sysbox Runner Image](examples/README.md#sysbox-runner-image): Run Docker inside a Buildbarn runner using Sysbox.
   - [Drake Runner Image](examples/README.md#drake-runner-image): Ubuntu 24.04 runner with CMake, GCC, and Clang for Drake.
@@ -525,7 +526,7 @@ For Bazel client examples, start with [`examples/README.md`](examples/README.md)
 | Document | Purpose |
 |---|---|
 | [`examples/README.md`](examples/README.md) | Bazel integration and runnable project examples |
-| [`docs/bazel-client-settings.md`](docs/bazel-client-settings.md) | Bazel retry, timeout, keepalive and build event upload flags, and what each one covers |
+| [`docs/bazel-client-settings.md`](docs/bazel-client-settings.md) | Sample `.bazelrc` files, the build metadata Hermetiq reads, the flags each feature needs, Bazel retry, timeout, keepalive and build event upload flags, and CI exit codes |
 | [`docs/sizing-guide.md`](docs/sizing-guide.md) | From workload numbers to starting values for storage, workers, ingest and PostgreSQL |
 | [`docs/buildbarn-storage-model.md`](docs/buildbarn-storage-model.md) | Storage sizing, sharding, and eviction model |
 | [`docs/buildbarn-storage-operations.md`](docs/buildbarn-storage-operations.md) | Buildbarn storage lifecycle and runbooks |
