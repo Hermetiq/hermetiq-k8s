@@ -173,6 +173,17 @@ expect_schema_failure 'olap.clickhouse.database="hermetiq-prod"' \
   "database.*(pattern|match)"
 expect_schema_failure 'olap.clickhouse.replicas=2' \
   "replicas.*(not allowed|additionalProperties)|additional properties.*replicas"
+# The optional target fold delay must be a positive Go duration when set.
+expect_schema_success --set-json 'targetTrendsRefresh.closedDuration=""'
+expect_schema_success --set-json 'targetTrendsRefresh.closedDuration="1h30m"'
+expect_schema_failure 'targetTrendsRefresh.closedDuration="2 hours"' \
+  "closedDuration.*(pattern|match)"
+expect_schema_failure 'targetTrendsRefresh.closedDuration="-10m"' \
+  "closedDuration.*(pattern|match)"
+expect_schema_failure 'targetTrendsRefresh.closedDuration="0h0m"' \
+  "closedDuration.*(not|Not)"
+expect_schema_failure 'targetTrendsRefresh.closedDuration=10' \
+  "closedDuration.*(string|type)"
 # The mover's settings: a Go duration for the closed delay, a schedule, and
 # no unknown keys.
 expect_schema_success --set-json 'olap.clickhouse.ship={"closedDuration":"1h30m","schedule":"45 * * * *"}'

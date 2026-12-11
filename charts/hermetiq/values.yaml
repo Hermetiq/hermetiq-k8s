@@ -1033,6 +1033,9 @@ targetTrendsRefresh:
   # All windows share one hourly refresh; enable only for an extra legacy schedule.
   longSchedule: ""
   statementTimeout: 5m
+  # Optional finished-build settling delay. Empty omits --closed-duration for
+  # older images; supporting images default to 2h. See Maintenance CronJobs.
+  closedDuration: ""
   backoffLimit: 0
   # Additional environment variables for target trends refresh CronJobs.
   env: {}

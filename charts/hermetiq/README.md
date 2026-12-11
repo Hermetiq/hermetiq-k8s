@@ -1082,14 +1082,33 @@ active deadline, and no immediate failed-Job retries. The hourly schedule tries
 again on its next tick. `statementTimeout`, `activeDeadlineSeconds` and
 `backoffLimit` can be overridden under `targetTrendsRefresh`.
 
-The newest-first refresh order, per-bucket commits and 40-minute refresh-pass
-budget require a BEP image containing the refreshed `dbadmin` implementation;
-updating the chart alone does not change the command inside an older image.
-The chart passes only the existing `--statement-timeout` flag so images without
-the new optional `--run-timeout` flag still start. Those images remain bounded
+The refresh algorithm and its command-level budget depend on the BEP image's
+`dbadmin` implementation; updating the chart alone does not change the command
+inside an older image. By default the chart passes only the existing
+`--statement-timeout` flag so images without the new optional flags still start.
+Those images remain bounded
 by Kubernetes' 45-minute active deadline; the updated image also applies its
 40-minute command default. A scheduled refresh can continue remaining history
 on subsequent runs.
+
+`targetTrendsRefresh.closedDuration` optionally passes `--closed-duration` to
+both refresh schedules. Leave it empty for older images; images supporting
+per-build folding default to `2h`. This is the delay after a build finishes
+before its targets and, where supported, critical path are counted, not the
+chart's query range. A nonempty value requires an image that supports the flag.
+
+For normal workloads, keep the delay above the abandoned-build detection
+worst case: 30 minutes of inactivity, up to 30 minutes until the next scan,
+and 30 minutes of grace without liveness data, or 90 minutes with default
+settings. Shorter delays can let abandoned builds change already published
+hours. A build is counted once; target, test or profile data arriving after
+that claim is not added later. A short delay for synthetic load tests therefore
+requires the subscribers and profile processing to drain within that delay.
+
+The totals and effective query window use whole hours. Running the refresh
+more often or shortening the delay does not make the current partial hour
+queryable. Keep the delay aligned with `olap.clickhouse.ship.closedDuration`
+when comparing the two stores.
 
 Watch their most recent Jobs. The partitioned tables have no default
 partition: the schema bootstrap Job (`dbadmin migrate`) and the maintenance

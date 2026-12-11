@@ -28,9 +28,13 @@
 {{- end }}
 {{- if .Values.targetTrendsRefresh.enabled }}
 {{- $root := . }}
+{{- $refreshArgs := list "refresh-target-trends" (printf "--statement-timeout=%s" .Values.targetTrendsRefresh.statementTimeout | quote) }}
+{{- with .Values.targetTrendsRefresh.closedDuration }}
+{{- $refreshArgs = append $refreshArgs (printf "--closed-duration=%s" . | quote) }}
+{{- end }}
 {{- range $job := list (dict "name" (include "hermetiq-core.targetTrendsShortName" $root) "schedule" $root.Values.targetTrendsRefresh.shortSchedule) (dict "name" (include "hermetiq-core.targetTrendsLongName" $root) "schedule" $root.Values.targetTrendsRefresh.longSchedule) }}
 {{- if $job.schedule }}
-{{ include "hermetiq-core.dbadminCronJob" (dict "root" $root "name" $job.name "schedule" $job.schedule "workload" $root.Values.targetTrendsRefresh "args" (list "refresh-target-trends" (printf "--statement-timeout=%s" $root.Values.targetTrendsRefresh.statementTimeout | quote))) }}
+{{ include "hermetiq-core.dbadminCronJob" (dict "root" $root "name" $job.name "schedule" $job.schedule "workload" $root.Values.targetTrendsRefresh "args" $refreshArgs) }}
 ---
 {{- end }}
 {{- end }}
