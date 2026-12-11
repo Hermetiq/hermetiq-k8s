@@ -16,6 +16,10 @@ annotations:
   artifacthub.io/changes: |
     - kind: added
       description: "Allow configuring the finished-build settling delay for trend refresh jobs"
+    - kind: added
+      description: "Add operator-approved Google ID-token cache authentication configuration for compatible application images"
+    - kind: added
+      description: "Add optional subscriber worker metadata enrichment from a configured metrics store"
     - kind: changed
       description: "Update Hermetiq application images to v1.0.4"
     - kind: added

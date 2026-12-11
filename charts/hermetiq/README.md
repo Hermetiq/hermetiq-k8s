@@ -347,7 +347,7 @@ links to the section that explains the block.
 | `nats` | `url` | Rendering fails. Against a single-server NATS, no builds are ingested. | [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration) |
 | `otel` | `endpoint`, with scheme and port | Rendering fails. | [OpenTelemetry](#opentelemetry) |
 | `victoriaMetrics` | `baseUrl` to your vmselect read endpoint | Metrics-backed MCP tools and the RBE Infrastructure page have no data. | [Observability](#observability) |
-| `gcpWorkloadIdentity` | On GKE with an object-storage feature, the Google service account. Otherwise remove the block; the chart default is off. | Rendering fails when it is enabled without a service account. | [Workload identity](#workload-identity) |
+| `gcpWorkloadIdentity` | On GKE with object storage, BigQuery or Google-authenticated cache reads, the Google service account. Otherwise remove the block; the chart default is off. | Rendering fails when it is enabled without a service account. | [Workload identity](#workload-identity) |
 | `app` | `streamPartitionCount` | The chart partition count applies. | [Stream partitions](#stream-partitions), [Application settings](#application-settings) |
 | `authorization` | Trusted administrator groups and project grants for users and CI | Authenticated humans receive Viewer access by default; publishing requires Builder or Admin access. Email allowlists do not grant installation administration. | [Project access policy](#project-access-policy), [Admin access](#admin-access) |
 | `oidc` | `issuerUrl`, exactly as it appears in your tokens; keep a trailing slash only if the tokens have one | Rendering fails. | [OIDC provider](#oidc-provider) |
@@ -982,6 +982,7 @@ certificate, bucket and Secret key with your installation's values:
 | `supportsBytestream` | Whether the client supports ByteStream |
 | `bytestreamUriHostAliases` | Host aliases recognized in ByteStream URIs |
 | `oauth2ClientCredentials` | OAuth 2 client-credentials configuration; the client secret must reference a Secret key |
+| `googleIdTokenAudience` | Audience for a Google service-account ID token from the GKE metadata server; requires verified TLS and a matching address/audience entry in `app.rpcGoogleIdTokenTargets`. See [Google-authenticated cache reads](../../docs/google-cache-read-authentication.md); unavailable in application 1.0.4. |
 
 The file never changes the default project, the Access tab's group bindings
 (use `authorization.groupBindings`; see [Project access policy](#project-access-policy)), dashboard
@@ -1051,8 +1052,10 @@ tables from three values:
 | `bootstrap.retentionDays` | `30` | Days of analytics data to keep |
 | `bootstrap.premake` | `30` | Number of future partitions maintenance keeps created |
 
-`public.progresses`, which holds build log output, has its own policy: hourly
-partitions kept for two days. See
+`public.progresses`, which holds build log output, has hourly partitions but
+the same `bootstrap.retentionDays` as the other analytics tables. Build logs are usually
+the largest table by far, so on a busy install store them in object storage
+instead. See
 [Progress log storage](#progress-log-storage).
 
 These values only seed `pg_partman`. After the first bootstrap,
@@ -1999,7 +2002,7 @@ although the build succeeded. To ride out a few minutes of backpressure:
 
 ## Observability
 
-**Values:** `otel`, `victoriaMetrics`, `promqlQueries`,
+**Values:** `otel`, `victoriaMetrics`, `subscriber.workerMetrics`, `promqlQueries`,
 `app.victoriaLogsEnabled`. The starter sets the OTLP endpoint and the
 VictoriaMetrics query URL, and enables the metrics-backed tools.
 
@@ -2036,9 +2039,10 @@ VictoriaLogs-backed tools share the same client, so they are registered only
 while it is on. The remaining MCP tools are unaffected. Enable it only when
 the API can reach the read endpoint.
 
-`victoriaMetrics.baseUrl` must be the VictoriaMetrics Prometheus-compatible
-read endpoint: vmselect, including its `/select/<tenant>/prometheus` path. It
-is not the vminsert endpoint. Left empty, the application falls back to a URL
+For the API's packaged metrics queries, `victoriaMetrics.baseUrl` must be the
+VictoriaMetrics Prometheus-compatible read endpoint: vmselect, including its
+`/select/<tenant>/prometheus` path. Do not include `/api/v1/query` or use the
+vminsert endpoint. Left empty, the application falls back to a URL
 that only suits a stack installed as `vm` in an `obs` namespace, so set it.
 
 `victoriaMetrics.projectLabelEnabled` scopes the packaged PromQL selectors to
@@ -2048,6 +2052,52 @@ setting, which must name the namespace Buildbarn runs in; the Buildbarn
 chart's recording rules keep that label. The RBE Infrastructure page and
 Barn Owl's namespace evidence need this scoping. Leave it `false` only for a
 self-managed, single-tenant Buildbarn whose metrics do not follow those rules.
+
+### Completed-action worker metadata
+
+Subscribers can look up the Kubernetes nodes that ran completed actions in
+the same metrics store. This is optional and independent of the API's
+`victoriaMetrics.metricsEnabled` setting:
+
+```yaml
+subscriber:
+  workerMetrics:
+    enabled: true
+victoriaMetrics:
+  baseUrl: http://prometheus.monitoring.svc.cluster.local:9090
+```
+
+Use a Prometheus-compatible base URL reachable from every subscriber; the
+client appends `/api/v1/query`. An explicit endpoint is required when this
+feature is enabled. For VictoriaMetrics, use the vmselect URL described
+above. This setting queries an existing store; it does not install one or
+enable scraping. The default worker-enrichment queries work with Prometheus;
+some API infrastructure queries use MetricsQL extensions, so enabling the
+API's metrics tools against that store may require additional query overrides.
+
+The default worker lookup reads `kube_node_labels{node="<worker-node-name>"}`
+from kube-state-metrics. Its `node` label must match the node name in
+Buildbarn's completed-action worker metadata. Labels for OS, architecture,
+instance type, region, zone and capacity type enrich the worker record.
+kube-state-metrics adds node labels to `kube_node_labels` only when its
+`--metric-labels-allowlist` names them, for example `nodes=[*]`; without
+that, the lookup finds the node but records none of these labels. The
+worker record's optional hourly price requires the separate node-price
+metrics. This
+does not enable per-action cost attribution. NATS and Dragonfly scrape
+settings do not supply these node metrics. A store with different names can
+override `costNodeLabels` and the pricing queries through `promqlQueries`.
+
+Subscribers mount the same PromQL ConfigMap as the API when worker metrics
+are enabled. Update `promqlQueries.rolloutChecksum` whenever an external
+ConfigMap changes to roll all consuming subscriber partitions as well as
+the API. Configure the flag, endpoint and query file through these values,
+not through duplicate `subscriber.env` entries.
+
+`subscriber.workerMetrics.enabled` defaults to `false`. Completed actions
+and their reported worker node/pod names are still ingested when enrichment
+is disabled or the metrics store has no matching node. Metrics integration
+is needed only for the additional node metadata and optional node hourly price.
 
 ### PromQL query configuration
 
@@ -2082,8 +2132,9 @@ use the `${poolPods}` expression in both usage and request sums. Override
 `rbePoolPods` too if your installation renames the Kubernetes ownership
 metrics or labels.
 
-The templates load at API startup. After changing an external ConfigMap,
-change `promqlQueries.rolloutChecksum` or restart the API; see
+The templates load at API startup and, when worker metrics are enabled,
+subscriber startup. After changing an external ConfigMap, change
+`promqlQueries.rolloutChecksum` to roll those workloads; see
 [External configuration ConfigMaps](#external-configuration-configmaps).
 
 ### Dashboards and scrape objects
@@ -2151,11 +2202,13 @@ missing data, not as evidence that nothing happened.
 chart default is off.
 
 Workload identity gives the Hermetiq Pods a cloud identity without stored
-keys. Only the features that read or write object storage need it:
-[progress log storage](#progress-log-storage), trace profiles, and output
-files. All three support Google Cloud Storage and Azure Blob Storage; progress
-log storage also supports [S3-compatible stores](#s3-compatible-storage).
-Remove the starter's block outside GKE, and on GKE if you use none of them.
+keys. Features that use it include [progress log storage](#progress-log-storage),
+trace profiles, output files, [BigQuery analytics](#bigquery-analytics-optional) and
+[Google-authenticated cache reads](../../docs/google-cache-read-authentication.md).
+The object-storage features support Google Cloud Storage and Azure Blob
+Storage; progress log storage also supports
+[S3-compatible stores](#s3-compatible-storage). Remove the starter's GCP block
+outside GKE, and on GKE if you use none of these features.
 
 ```yaml
 gcpWorkloadIdentity:
@@ -2168,7 +2221,7 @@ azureWorkloadIdentity:
   clientId: <azure-client-id>
 ```
 
-On GKE, create the Google service account, grant it the object-storage roles
+On GKE, create the Google service account, grant it the roles
 the enabled features need, and allow the chart's Kubernetes ServiceAccount
 (`bep-nats` in the release namespace by default) to impersonate it before
 enabling the value:
@@ -2209,10 +2262,13 @@ kubectl -n hermetiq rollout restart deployment \
   -l 'app.kubernetes.io/component in (api,publisher,subscriber)'
 ```
 
-Grant the resulting identity only the object-storage permissions that the
-enabled features need: progress-log storage needs read and write access for
+Grant the resulting identity only the permissions that the enabled features
+need: progress-log storage needs read and write access for
 the subscribers and API Pods, and trace and output-file features may need
-additional read access.
+additional read access. Google-authenticated cache reads also need the cache
+server to authorize this identity and the operator to configure
+`app.rpcGoogleIdTokenTargets`; the Workload Identity annotation alone does
+not add an ID token to cache RPCs.
 
 ## Application settings
 
@@ -3348,7 +3404,7 @@ path as the packaged default, so the application sees no difference.
 |---|---|---|---|
 | `nats.streamConfig` | `files/config/nats_streams.json` | `/config/nats-streams/nats_streams.json` | publisher, subscribers |
 | `cacheTtl` | `files/config/cache_ttl.json` | `/config/cache-ttl/cache_ttl.json` | API |
-| `promqlQueries` | `files/config/promql.json` | `/config/promql/promql.json` | API (MCP tools) |
+| `promqlQueries` | `files/config/promql.json` | `/config/promql/promql.json` | API (MCP tools), subscribers with worker metrics enabled |
 | `assistant.policy` | embedded in the application | `/etc/hermetiq/aichat/policy.json` | API |
 | `rbe.accessPolicy` | none | `/etc/hermetiq/rbe-access/policy.json` | API |
 | `dashboard.quickstartConfig` | dashboard defaults | `/usr/share/nginx/html/quickstart-config/quickstart-config.json` | dashboard |
@@ -3391,14 +3447,16 @@ keep it in git, declare the project's `artifactStorage` in a
 
 | Mode | Where the logs live | How long a completed build's logs stay readable |
 |---|---|---|
-| PostgreSQL, the default | The partitioned `public.progresses` table: hourly partitions, maintained by `progressesPartitionMaintenance` | 2 days |
+| PostgreSQL, the default | The partitioned `public.progresses` table: hourly partitions, maintained by `progressesPartitionMaintenance` | `bootstrap.retentionDays`, 30 days by default |
 | Cloud object storage | Compressed chunk objects in a Google Cloud Storage bucket, an Azure Blob container, or an [S3-compatible](#s3-compatible-storage) bucket | Whatever age your bucket lifecycle rule sets |
 
 The default needs no configuration. To use object storage, enable *Store
 compressed invocation logs in cloud object storage* on the project and set its
 bucket or container there. Subscribers then write progress logs directly to
 the bucket and skip PostgreSQL, which keeps `public.progresses` small on
-high-volume installs.
+high-volume installs. Use object storage for any install with more than a
+light build volume, because in PostgreSQL logs are kept as long as the rest
+of the build data.
 
 Object storage has two requirements on the cluster side:
 
@@ -3506,19 +3564,34 @@ Two limits apply to S3-compatible projects:
 
 ### Retention and sizing
 
-For log retention beyond two days, either use object storage with the
-lifecycle age you want, or raise the `public.progresses` retention in
-`pg_partman` and size PostgreSQL for the additional rows:
+In PostgreSQL, `public.progresses` keeps logs for `bootstrap.retentionDays`
+(30 days by default), the same as the rest of a build's data. Progress rows
+are the highest-volume rows Hermetiq writes, so at that retention they are
+usually most of the database's disk. A few days after go-live, check how big
+the table is and what retention it has:
 
 ```sql
-UPDATE public.part_config
-SET retention = '5 days'
+SELECT pg_size_pretty(sum(pg_total_relation_size(i.inhrelid)))
+FROM pg_inherits i
+WHERE i.inhparent = 'public.progresses'::regclass;
+
+SELECT retention FROM public.part_config
 WHERE parent_table = 'public.progresses';
 ```
 
-Progress rows are the highest-volume rows Hermetiq writes. Before increasing
-database retention, check database size, I/O, WAL, autovacuum, and partition
-maintenance.
+On a busy install, move logs to object storage and set the lifecycle age you
+want. To keep logs in PostgreSQL for less time than the rest of the build
+data, lower the `public.progresses` retention in `pg_partman`:
+
+```sql
+UPDATE public.part_config
+SET retention = '2 days'
+WHERE parent_table = 'public.progresses';
+```
+
+The next `progresses-partition-maintenance` run drops the older partitions.
+Raising the retention works the same way. Before you raise it, check database
+size, I/O, WAL, autovacuum, and partition maintenance.
 
 Three optional `subscriber.env` variables tune chunk sizing. Their defaults
 suit typical CI volumes and rarely need changing:
@@ -4393,32 +4466,17 @@ Before installing locally, read the repository's
 for private registries, digest pinning, common metadata, `extraObjects`, and
 templated pass-through values.
 
-### Synchronize PromQL and dashboards
+### Maintain PromQL and dashboards
 
-The companion `cloud-native` repository owns the PromQL defaults and the
-shared Grafana dashboards. With the repositories checked out as siblings, run
-its sync script from any working directory:
+The chart packages its default PromQL queries in `files/config/promql.json`
+and Grafana dashboards in `files/dashboards/`. Keep query and dashboard
+changes consistent with the metrics exposed by the deployed services.
 
-```bash
-/path/to/cloud-native/scripts/sync-helm-assets.sh --dry-run
-/path/to/cloud-native/scripts/sync-helm-assets.sh
-/path/to/cloud-native/scripts/sync-helm-assets.sh --check
-```
-
-Use `--chart-dir /path/to/hermetiq-k8s/charts/hermetiq` for a different
-layout. `--dry-run` shows pending changes without changing chart files, and
-`--check` returns a nonzero status when managed assets differ. The script
-requires Python 3 and rsync. It validates and stages the source JSON and
-copies with checksum comparison, so repeated runs leave unchanged files
-untouched.
-
-The managed set is `bep-nats/config/promql_default.json` and the twelve shared
-dashboards: BEP ingest, Hermetiq Demo, JetStream, NATS, query performance, SQL
-performance, and six Buildbarn dashboards. The script preserves Helm's
-datasource, namespace, and project substitutions and repairs undeclared
-datasource references. Adding another dashboard requires an explicit manifest
-and a portability review. Helm's DragonflyDB dashboard, the NATS stream
-settings, the cache TTL settings, and other unmanaged files are preserved.
+When updating these JSON files, preserve Helm's datasource, namespace, and
+project substitutions and check that every datasource reference is declared.
+Render the chart and run its dashboard and query tests before publishing
+updated assets. Installation-specific queries can use the `promqlQueries`
+overrides described above.
 
 ## License
 

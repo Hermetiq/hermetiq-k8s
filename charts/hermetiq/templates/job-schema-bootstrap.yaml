@@ -160,6 +160,10 @@ spec:
               exec /app/dbadmin migrate{{ $cdcArgs }}
               {{- end }}
           env:
+{{- with .Values.app.rpcGoogleIdTokenTargets }}
+            - name: RPC_GOOGLE_ID_TOKEN_TARGETS
+              value: {{ . | mustToJson | quote }}
+{{- end }}
 {{- with .Values.bootstrap.env }}
 {{- include "hermetiq-core.extraEnv" (dict "root" $ "env" .) | trim | nindent 12 }}
 {{- end }}
