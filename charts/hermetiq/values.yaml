@@ -316,6 +316,33 @@ olap:
       # Defaults to the chart namespace.
       namespaceOverride: ""
       labels: {}
+  clickhouse:
+    # Preview. Applies the ClickHouse analytics schema with
+    # `dbadmin clickhouse ensure-schema` in the schema Job, right after
+    # migrate. No reads or writes use ClickHouse yet. Bring your own server:
+    # ClickHouse 26.8 or later, with a database and a user as the README
+    # describes. A failed run fails the schema Job, and with it the upgrade.
+    # Needs application images 1.0.6 or later.
+    enabled: false
+    # The server's HTTP(S) interface, such as http://clickhouse.analytics:8123
+    # or https://clickhouse.example.com:8443. No credentials in the URL.
+    url: ""
+    # Created if it does not exist. The user needs CREATE TABLE,
+    # ALTER ADD COLUMN and SELECT on it, and CREATE DATABASE only if it is
+    # not created in advance.
+    database: hermetiq
+    user: hermetiq
+    password:
+      # Secret holding the user's password.
+      existingSecret: ""
+      existingSecretKey: password
+    # Only single is supported in this release.
+    topology: single
+    # For an https url whose certificate a private CA signed: a Secret
+    # holding the CA bundle in PEM.
+    caCertificate:
+      existingSecret: ""
+      existingSecretKey: ca.crt
   cdc:
     # The module's publication_prefix. When set, the schema Job's
     # `dbadmin migrate` creates and checks the <prefix>_core and <prefix>_cache

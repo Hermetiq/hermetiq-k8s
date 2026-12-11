@@ -1,9 +1,10 @@
-"""BigQuery analytics must not change PostgreSQL partition maintenance.
+"""BigQuery and ClickHouse analytics must not change PostgreSQL partition
+maintenance.
 
 Renders the whole chart with and without the olap values and compares every
 document. The only differences allowed are the QUERY_OLAP_* settings on the
 API Deployment (grpc-api; nothing else in it may change), the schema Job's CDC
-steps, the alert VMRule, and two arguments
+and ClickHouse steps, the alert VMRule, and two arguments
 appended to the main partition maintenance CronJob: --require-cdc-caught-up and
 --cdc-publication-prefix. Everything else in that CronJob (schedule, image,
 env, deadlines, concurrency) and the whole progresses CronJob stay identical.
@@ -29,6 +30,14 @@ CDC = ["--set", "olap.cdc.publicationPrefix=hermetiq_analytics"]
 SLOTS = [
     "--set", "olap.cdc.replicationSlots.enabled=true",
     "--set", "olap.cdc.replicationSlots.password.existingSecret=postgres-datastream",
+]
+# ensure-schema needs a newer bootstrap image, which the maintenance CronJobs
+# also run, so the ClickHouse case compares against a base on that tag.
+CLICKHOUSE_TAG = ["--set", "images.bepNats.bootstrapTag=v1.0.6"]
+CLICKHOUSE = [
+    "--set", "olap.clickhouse.enabled=true",
+    "--set", "olap.clickhouse.url=http://clickhouse.analytics:8123",
+    "--set", "olap.clickhouse.password.existingSecret=clickhouse-auth",
 ]
 ALERTS = ["--set", "olap.bigquery.alerts.enabled=true", "--set-json", 'olap.bigquery.alerts.groupBy=["k8s.namespace.name"]']
 API = ("Deployment", "grpc-api")
@@ -104,16 +113,18 @@ def main():
         if container(main_job)["args"] != ["run-maintenance", *GUARD]:
             failures.append(f"{label}: the main maintenance CronJob doesn't carry the guard")
         check(label, base, with_olap, failures)
+    # ClickHouse alone changes only the schema Job.
+    check("ClickHouse", render(*CLICKHOUSE_TAG), render(*CLICKHOUSE_TAG, *CLICKHOUSE), failures)
     # Partition maintenance off: cacheStream false renders, and the progresses
     # CronJob is still untouched.
     off = ["--set", "partitionMaintenance.enabled=false"]
     check("cache stream off, partition maintenance off", render(*off), render(*off, *CDC, "--set", "olap.cdc.cacheStream=false"), failures)
     if failures:
-        print("BigQuery analytics changed partition maintenance:", file=sys.stderr)
+        print("Analytics settings changed partition maintenance:", file=sys.stderr)
         for failure in failures:
             print(f"  {failure}", file=sys.stderr)
         return 1
-    print("BigQuery analytics leaves partition maintenance unchanged apart from the CDC guard")
+    print("Analytics settings leave partition maintenance unchanged apart from the CDC guard")
     return 0
 
 

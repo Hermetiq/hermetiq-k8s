@@ -38,6 +38,7 @@ How this README is organized:
 - [Hosts](#hosts)
 - [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, optional declared project settings, partitions
 - [BigQuery analytics (optional)](#bigquery-analytics-optional): analytics coverage and the [BigQuery setup guide](../../iac/gcp-analytics/README.md)
+- [ClickHouse analytics (preview)](#clickhouse-analytics-preview): the schema step for a ClickHouse server you run
 - [Routing](#routing): providers, TLS, gateway policies for Envoy Gateway,
   kgateway and other implementations, timeouts
 - [Redis-compatible cache](#redis-compatible-cache)
@@ -1325,6 +1326,51 @@ your operator picks it up.
 These alerts cover a refresh that stops publishing. The module's own Cloud
 Monitoring alert covers a refresh that fails; see
 [Alerting](../../iac/gcp-analytics/README.md#alerting) in the guide.
+
+## ClickHouse analytics (preview)
+
+**Values:** `olap.clickhouse`. Off by default.
+
+ClickHouse will be the long-term store for finished builds: build lists, build
+pages, History and trends beyond PostgreSQL's retention. This release only
+creates and checks its schema. Nothing reads from or writes to ClickHouse yet,
+so enabling it changes nothing you can see in the product.
+
+You run the server; the chart creates no ClickHouse resources. It needs:
+
+- ClickHouse 26.8 or later, reachable from the chart's namespace over HTTP or
+  HTTPS (port 8123 or 8443 by default).
+- A user whose password is in a Kubernetes Secret.
+- These grants for that user on the database (`hermetiq` by default):
+  `CREATE TABLE`, `ALTER ADD COLUMN` and `SELECT` on `<database>.*`, and
+  `CREATE DATABASE` if you don't create the database yourself.
+- Application images 1.0.6 or later.
+
+```yaml
+olap:
+  clickhouse:
+    enabled: true
+    url: https://clickhouse.example.com:8443
+    database: hermetiq
+    user: hermetiq
+    password:
+      existingSecret: clickhouse-auth
+      existingSecretKey: password
+    # Only for a certificate signed by a private CA:
+    caCertificate:
+      existingSecret: clickhouse-ca
+      existingSecretKey: ca.crt
+```
+
+The schema Job runs `dbadmin clickhouse ensure-schema` after the PostgreSQL
+migrations. It creates the database if it is missing, creates missing tables,
+and adds missing columns. It never drops or rewrites a table. If an existing
+table differs in a way it can't fix by adding columns, such as a column's type
+or a table's sort key, it changes nothing, names each difference and fails the
+Job, which fails the install or upgrade. Running it again with nothing to
+change is safe.
+
+`topology` accepts only `single` (one server) in this release.
 
 ## Routing
 

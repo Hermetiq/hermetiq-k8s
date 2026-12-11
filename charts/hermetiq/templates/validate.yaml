@@ -455,6 +455,23 @@
     {{- fail "olap.bigquery.enabled with partitionMaintenance.enabled requires olap.cdc.publicationPrefix (the module's publication_prefix), so partition retention waits for the CDC streams to copy rows before dropping them" -}}
   {{- end -}}
 {{- end -}}
+{{- $olapClickHouse := $olap.clickhouse | default dict -}}
+{{- if $olapClickHouse.enabled -}}
+  {{- $chURL := toString ($olapClickHouse.url | default "") -}}
+  {{- if not (regexMatch "^https?://[^/@\\s]+(/.*)?$" $chURL) -}}
+    {{- fail "olap.clickhouse.url must be the server's http:// or https:// address, without credentials, when olap.clickhouse.enabled=true" -}}
+  {{- end -}}
+  {{- if not (dig "password" "existingSecret" "" $olapClickHouse) -}}
+    {{- fail "olap.clickhouse.enabled requires olap.clickhouse.password.existingSecret (the Secret holding the ClickHouse user's password)" -}}
+  {{- end -}}
+  {{- if not $olapClickHouse.user -}}
+    {{- fail "olap.clickhouse.user is required when olap.clickhouse.enabled=true" -}}
+  {{- end -}}
+  {{- if and (dig "caCertificate" "existingSecret" "" $olapClickHouse) (not (hasPrefix "https://" $chURL)) -}}
+    {{- fail "olap.clickhouse.caCertificate needs an https:// olap.clickhouse.url" -}}
+  {{- end -}}
+  {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.bootstrapTag "field" "images.bepNats.bootstrapTag" "feature" "olap.clickhouse.enabled" "minimum" "1.0.6" "reason" " (dbadmin clickhouse ensure-schema)") -}}
+{{- end -}}
 {{- $olapCDC := $olap.cdc | default dict -}}
 {{- $olapCDCSlots := $olapCDC.replicationSlots | default dict -}}
 {{- if $olapCDCSlots.enabled -}}
