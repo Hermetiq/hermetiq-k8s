@@ -3708,6 +3708,36 @@ Alternatively, use `assistant.policy.existingConfigMap` with
 existing ConfigMap are mutually exclusive. A chart-managed policy change rolls
 the API Pods automatically; for an external policy, change `rolloutChecksum`.
 
+Barn Owl prices usage from the policy's `pricing` table. Each entry is keyed
+`claude/direct/<model>` and gives rates in micro-US-dollars per million
+tokens, so `3000000` is $3.00 per million. The embedded policy prices the
+default `assistant.anthropic.model`. If you set another model, such as the
+model name of an Anthropic-compatible gateway, add an entry for it:
+
+```yaml
+assistant:
+  anthropic:
+    model: my-gateway-model
+  policy:
+    data:
+      pricing:
+        claude/direct/my-gateway-model:
+          inputMicroUSDPerMillion: 3000000
+          outputMicroUSDPerMillion: 15000000
+          cacheReadInputMicroUSDPerMillion: 300000
+          cacheCreationInputMicroUSDPerMillion: 3750000
+```
+
+The input and output rates must be greater than zero. An entry replaces a
+built-in entry with the same key, so give all four rates. Models that a
+policy sets for an agent or a `modelRouting` tier need entries too.
+
+A model without a price no longer stops the API from starting. The API logs a
+warning that names the key to add and records that model's usage at zero
+cost, and the Barn Owl panel shows spend as not fully measured. The 24-hour
+token limits still apply to that model, but the cost limit does not cap its
+spend.
+
 ### Streaming timeout
 
 `assistant.streamTimeoutSeconds` (default 660) allows the default ten-minute
