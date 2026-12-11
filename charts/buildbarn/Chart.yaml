@@ -12,6 +12,8 @@ annotations:
   artifacthub.io/displayName: Buildbarn Helm Chart
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Refresh upstream storage, scheduler, worker, runner-installer, remote-asset, portal and JWKS sync images to the December 2026 candidate set; worker and runner binaries must move together. Qualify with the companion Hermetiq schema update before release (docs/buildbarn-december-upgrade.md)"
     - kind: added
       description: "gateway.policies chooses the Gateway API implementation the chart renders policies for: envoyGateway (default), kgateway, or none. With kgateway, the route timeouts, circuit breakers and browser CORS render as kgateway TrafficPolicy and BackendConfigPolicy resources; with none, only the standard routes render"
     - kind: changed
