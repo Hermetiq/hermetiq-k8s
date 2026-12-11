@@ -3964,6 +3964,11 @@ Workloads that need writable paths get `emptyDir` volumes for them. Every Pod
 this chart renders therefore satisfies
 `pod-security.kubernetes.io/enforce: restricted`.
 
+Subscribers default `subscriber.env.TMPDIR` to `/tmp/bep-tmp`, their writable
+`emptyDir` with a `1Gi` size limit. This lets temporary-file creation work with
+the read-only root filesystem. Override `subscriber.env.TMPDIR` only with
+another writable directory.
+
 > **Warning:** Buildbarn workloads need more. Worker pools that use FUSE build
 > directories or Docker-in-Docker run `privileged` containers, and so does
 > Buildbarn storage on `hostPath` block devices. If any of these share the
