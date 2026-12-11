@@ -1510,8 +1510,10 @@ subscriber:
     # (--metric-labels-allowlist=nodes=[*]) for them to reach the worker
     # record. Action ingestion does not require this enrichment.
     enabled: false
-  # Additional environment variables for subscriber deployments.
-  env: {}
+  # TMPDIR uses the subscriber's writable emptyDir with a read-only root filesystem.
+  # Add or override subscriber environment variables here.
+  env:
+    TMPDIR: /tmp/bep-tmp
   # Set to true/false to override serviceAccount.automountServiceAccountToken
   # for subscriber pods. null preserves the ServiceAccount default.
   automountServiceAccountToken: null
