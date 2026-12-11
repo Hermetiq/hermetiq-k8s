@@ -837,6 +837,9 @@ OTEL_EXPORTER_OTLP_ENDPOINT: {{ required "otel.endpoint is required" .Values.ote
 OTEL_EXPORTER_OTLP_PROTOCOL: {{ .Values.otel.protocol | quote }}
 OTEL_SERVICE_NAME: {{ required "otel.serviceName is required" .Values.otel.serviceName | quote }}
 OTEL_INTERVAL: {{ .Values.app.otelInterval | quote }}
+{{- with .Values.app.rpcGoogleIdTokenTargets }}
+RPC_GOOGLE_ID_TOKEN_TARGETS: {{ . | mustToJson | quote }}
+{{- end }}
 {{- end -}}
 
 {{- define "hermetiq-core.sharedEnvChecksum" -}}
@@ -850,6 +853,15 @@ OTEL_INTERVAL: {{ .Values.app.otelInterval | quote }}
 {{- end -}}
 {{- define "hermetiq-core.promqlConfigName" -}}
 {{- default "bep-promql-config" .Values.promqlQueries.existingConfigMap -}}
+{{- end -}}
+
+{{/*
+"true" when subscribers enrich completed-action workers from the metrics store,
+otherwise empty. Tolerates subscriber.workerMetrics being absent from values
+reused by an upgrade.
+*/}}
+{{- define "hermetiq-core.subscriberWorkerMetricsEnabled" -}}
+{{- if (.Values.subscriber.workerMetrics | default dict).enabled -}}true{{- end -}}
 {{- end -}}
 {{- define "hermetiq-core.dashboardQuickstartConfigName" -}}web-ui-quickstart-config{{- end -}}
 
@@ -1051,9 +1063,12 @@ timeout:
 {{- define "hermetiq-core.progressesPartitionMaintenanceName" -}}progresses-partition-maintenance{{- end -}}
 {{- define "hermetiq-core.targetTrendsShortName" -}}target-trends-refresh-short{{- end -}}
 {{- define "hermetiq-core.targetTrendsLongName" -}}target-trends-refresh-long{{- end -}}
+{{- define "hermetiq-core.olapShipName" -}}olap-ship{{- end -}}
 
 {{/* Shared CronJob definition for /app/dbadmin maintenance and refresh jobs.
-     Args: dict "root" $ "name" <string> "schedule" <string> "workload" <map> "args" <list>. */}}
+     Args: dict "root" $ "name" <string> "schedule" <string> "workload" <map> "args" <list>,
+     and optionally "extraEnv" <rendered env list, appended after the PostgreSQL
+     settings>, "extraVolumeMounts" <list> and "extraVolumes" <list>. */}}
 {{- define "hermetiq-core.dbadminCronJob" -}}
 {{- $root := .root -}}
 {{- $workload := .workload -}}
@@ -1127,15 +1142,24 @@ spec:
                       key: {{ $root.Values.postgres.password.existingSecretKey }}
                 - name: PGSSLMODE
                   value: {{ $root.Values.postgres.sslMode | quote }}
+{{- with .extraEnv }}
+{{- . | trim | nindent 16 }}
+{{- end }}
               resources:
                 {{- toYaml $workload.resources | nindent 16 }}
               volumeMounts:
                 - name: tmp
                   mountPath: /tmp
+{{- with .extraVolumeMounts }}
+{{- toYaml . | nindent 16 }}
+{{- end }}
           volumes:
             - name: tmp
               emptyDir:
                 sizeLimit: 64Mi
+{{- with .extraVolumes }}
+{{- toYaml . | nindent 12 }}
+{{- end }}
 {{- end -}}
 
 {{- define "hermetiq-core.apiAuthProxyRoleEnv" -}}

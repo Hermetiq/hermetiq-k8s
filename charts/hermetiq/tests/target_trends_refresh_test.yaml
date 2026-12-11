@@ -64,6 +64,26 @@ tests:
       - equal:
           path: spec.jobTemplate.spec.backoffLimit
           value: 1
+  - it: applies an explicit settling delay to both refresh schedules
+    set:
+      targetTrendsRefresh.closedDuration: 10m
+      targetTrendsRefresh.shortSchedule: "*/5 * * * *"
+      targetTrendsRefresh.longSchedule: "20 0 * * *"
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.schedule
+          value: "*/5 * * * *"
+        documentIndex: 0
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          value: [refresh-target-trends, --statement-timeout=5m, --closed-duration=10m]
+        documentIndex: 0
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          value: [refresh-target-trends, --statement-timeout=5m, --closed-duration=10m]
+        documentIndex: 1
   - it: permits explicit refresh timeout and retry overrides
     set:
       targetTrendsRefresh.statementTimeout: 2m
