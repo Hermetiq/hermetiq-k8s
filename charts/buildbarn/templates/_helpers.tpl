@@ -1567,3 +1567,21 @@ non-blank character is #.
 {{- define "buildbarn.cdc.stripComments" -}}
 {{- regexReplaceAll "(?m)^[ \\t]*#.*$" (regexReplaceAll "(?m)//.*$" (regexReplaceAll "(?s)/\\*.*?\\*/" (toString .) "") "") "" -}}
 {{- end -}}
+
+{{/* Upstream b8de922 (2026-12-06 13:04:04 UTC) changes the worker/runner RPC.
+Only upstream timestamp tags can be classified; custom/digest-only refs need
+manual verification. Preserve tags when a digest suffix is present. */}}
+{{- define "buildbarn.runnerProtocol" -}}
+{{- $tag := upper (regexFind "(?i):[0-9]{8}T[0-9]{6}Z-[0-9a-f]+" (toString .)) -}}
+{{- if $tag -}}
+{{- if ge (substr 1 17 $tag) "20261206T130404Z" -}}templates{{- else -}}strings{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "buildbarn.validateRunnerPair" -}}
+{{- $worker := include "buildbarn.runnerProtocol" .worker -}}
+{{- $installer := include "buildbarn.runnerProtocol" .installer -}}
+{{- if and $worker $installer (ne $worker $installer) -}}
+{{- fail (printf "%s has incompatible worker/runner protocol images: worker %q and runner-installer %q straddle upstream's 20261206T130404Z RunRequest change. Remove both image overrides to inherit the matching chart pair, or update both binaries to the same upstream release. Custom tags and digest-only images cannot be classified; verify their worker/runner protocol manually. See docs/buildbarn-december-upgrade.md" .context .worker .installer) -}}
+{{- end -}}
+{{- end -}}

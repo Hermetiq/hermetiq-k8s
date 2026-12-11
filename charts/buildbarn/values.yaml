@@ -191,13 +191,13 @@ config:
 images:
   storage:
     repository: ghcr.io/buildbarn/bb-storage
-    tag: 20261118T120531Z-06739f2
-    digest: "" # sha256:53f9b3834b6bc565bb1160e28f82d7750e00278413f89e9ebcee8519657a03ee
+    tag: 20261204T144057Z-12a331c
+    digest: ""
     pullPolicy: IfNotPresent
   scheduler:
     repository: ghcr.io/buildbarn/bb-scheduler
-    tag: 20261113T075319Z-f22e022
-    digest: "" # sha256:f8ff583267708354d2550e43c3b89c358d6e0c28fa5f4216521275b431db9fa8
+    tag: 20261210T165730Z-ce0f233
+    digest: ""
     pullPolicy: IfNotPresent
   # Default worker and runner-installer images published into the
   # buildbarn-worker-config ConfigMap (workerImage / runnerInstallerImage) so
@@ -205,13 +205,13 @@ images:
   # stay lockstep-aligned with the chart's storage and scheduler protocol.
   worker:
     repository: ghcr.io/buildbarn/bb-worker
-    tag: 20261113T075319Z-f22e022
-    digest: "" # sha256:d90166553e03c4bc46c98d3b52efb437263ba35e1cfe855bf214da313f14000e
+    tag: 20261210T165730Z-ce0f233
+    digest: ""
     pullPolicy: IfNotPresent
   runnerInstaller:
     repository: ghcr.io/buildbarn/bb-runner-installer
-    tag: 20261113T075319Z-f22e022
-    digest: "" # sha256:9261efdd72fb4e24896450104e04397402856beb5515d5891711877d0b0fc05c
+    tag: 20261210T165730Z-ce0f233
+    digest: ""
     pullPolicy: IfNotPresent
   browser:
     repository: ghcr.io/buildbarn/bb-browser
@@ -220,8 +220,8 @@ images:
     pullPolicy: IfNotPresent
   remoteAsset:
     repository: ghcr.io/buildbarn/bb-remote-asset
-    tag: 20261103T155306Z-e72be5e
-    digest: "" # sha256:1915a3570f34be3b3fb7c623e171933d03861794a398b76fdd53f4d978bafbd0
+    tag: 20261209T003011Z-14fbab0
+    digest: ""
     pullPolicy: IfNotPresent
   busybox:
     image: busybox:1.31.1-uclibc
@@ -242,8 +242,8 @@ images:
   # serves the embedded web UI, the gRPC-Web APIs, and the BES gRPC endpoint.
   portal:
     repository: ghcr.io/buildbarn/bb-portal
-    tag: 20261113T170311Z-a408733
-    digest: "" # sha256:a5360dc83061005ec999c32ddea607ea6cf16a9fbc90684cf5bee7582bc4a88b
+    tag: 20261211T134819Z-96a729e
+    digest: ""
     pullPolicy: IfNotPresent
 
 secrets:
@@ -1127,8 +1127,8 @@ frontend:
       podAnnotations: {}
       image:
         repository: ghcr.io/buildbarn/sync-jwks-to-configmap
-        tag: "20261118T120531Z-06739f2"
-        digest: "" # sha256:9f23eb6d7126423f64bf97e18ca5eb8e850d65e4e68e4c1c4ff8ddce6b7be8e1
+        tag: "20261204T144057Z-12a331c"
+        digest: ""
         pullPolicy: IfNotPresent
       resources:
         requests:
