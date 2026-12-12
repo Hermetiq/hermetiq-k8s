@@ -37,6 +37,9 @@ spec:
         kubectl.kubernetes.io/default-container: bep-nats
         hermetiq.com/runtime-config-checksum: {{ include "hermetiq-core.natsStreamConfigChecksum" . }}
         hermetiq.com/shared-env-checksum: {{ include "hermetiq-core.sharedEnvChecksum" . }}
+        {{- if .Values.barnOwlAlerts.enabled }}
+        hermetiq.com/barn-owl-alerts-checksum: {{ include "hermetiq-core.barnOwlAlertsPublisherChecksum" . }}
+        {{- end }}
         {{- if not .Values.postgres.password.existingSecret }}
         checksum/postgres-secret: {{ dict "key" .Values.postgres.password.existingSecretKey "value" .Values.postgres.password.value | toJson | sha256sum }}
         {{- end }}
@@ -133,6 +136,9 @@ spec:
             MCP disabled, its default. */}}
             - name: ENFORCE_PUB_AUTHZ
               value: {{ $enforcePubAuthz | quote }}
+            {{- with include "hermetiq-core.barnOwlAlertsEnv" (dict "root" . "role" "publisher") | trim }}
+            {{- . | nindent 12 }}
+            {{- end }}
             - name: APP_MODE
               value: pub
             - name: HTTP_PORT
@@ -341,6 +347,14 @@ spec:
             {{- end }}
           resources:
             {{- toYaml .Values.publisher.resources | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: /live
+              port: 8008
+              scheme: HTTP
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 30
           livenessProbe:
             httpGet:
               path: /live

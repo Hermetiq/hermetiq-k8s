@@ -17,6 +17,10 @@ annotations:
     - kind: fixed
       description: "Direct subscriber temporary files to the existing writable volume with a read-only root filesystem"
     - kind: added
+      description: "Give API and publisher initialization a separate startup probe budget"
+    - kind: added
+      description: "Add disabled internal alert worker settings with scoped credentials and an optional receiver port"
+    - kind: added
       description: "Add operator-approved Google ID-token cache authentication configuration for compatible application images"
     - kind: added
       description: "Add optional subscriber worker metadata enrichment from a configured metrics store"

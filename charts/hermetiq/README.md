@@ -4421,3 +4421,62 @@ packaged with this chart as `SOFTWARE-LICENSE-AGREEMENT.md`. Setting
 `license.agreement.accepted: true` confirms acceptance, and running Hermetiq
 requires a trial or purchased license key, as described in
 [Licensing and trials](#licensing-and-trials).
+
+### Internal alert investigations
+
+The API and publisher application containers use a `/live` startup probe with
+five-second intervals and thirty allowed failures, giving initialization about
+150 seconds before restart. Their existing readiness and liveness probes apply
+after startup succeeds; a transient startup delay does not relax ongoing health
+checks.
+
+The alert runtime currently supports Cloud operations only and rejects activation
+on on-prem installations. These disabled chart settings preserve the runtime
+configuration contract; keep `barnOwlAlerts.enabled=false` for on-prem releases.
+
+`barnOwlAlerts.enabled` defaults to `false`. Existing installations retain their
+current endpoints and worker behavior. Enabling this operations feature requires
+an assistant runtime, a provisioned private operations project, a trusted Slack
+workspace/channel, and independent service/project spending limits. It adds an
+internal publisher HTTP Service port for `/webhooks/alertmanager`; no public
+publisher route or API/MCP bundle is added. Alertmanager receiver/rule activation
+is managed separately.
+
+Set `barnOwlAlerts.deployment`, `source`, `namespace`, and `projectId` explicitly.
+Deployment identifies disjoint JetStream streams and subjects. Optional
+`namespaces` adds a trusted operational namespace allowlist; the default namespace
+remains available. `natsUrl` defaults to `nats.url`, using a separate alert
+connection. `replicas` defaults to three; set one only for local test systems.
+
+Store the bearer token (at least 32 characters) and Events API signing credential
+in the external Secrets referenced by `barnOwlAlerts.receiverToken` and
+`barnOwlAlerts.slack.signingSecret`. Only the publisher receives the receiver
+credential, and only the API receives the Events API signing credential. Set
+`barnOwlAlerts.slack.botToken.existingSecret` for an API-only bot token Secret;
+when unset, the API falls back to `slack.botToken` (which is also mounted on the
+publisher as `SLACK_BOT_TOKEN`). Set explicit
+`barnOwlAlerts.slack.workspaceId`, `appId`, `botUserId`, `channelId`, and
+`guestPolicy` (`deny` or `allow_internal`); no default Slack audience is inherited.
+Verify the destination's external-sharing and guest visibility before activation.
+
+`serviceDailyMicroUsd` and `projectDailyMicroUsd` must be positive integer budgets.
+The default limits are three attempts, 24 automatic episodes per rolling day,
+ten requested turns per incident per rolling day, a 30-minute recurrence
+cooldown, a two-hour automatic admission age, and a ten-minute execution limit.
+The three-attempt and ten-minute execution ceilings are enforced by the runtime. Optional overrides
+are `maxAttempts`, `automaticDailyLimit`, `requestedDailyLimit`, `cooldown`,
+`maxAge`, and `executionTimeout`. `workerPaused` stops new model execution while
+preserving accepted work. Disable receiver delivery and Slack subscriptions before
+fully disabling the installation. Bump `rolloutChecksum` after rotating external
+credentials so both participating deployments pick them up.
+
+`metricSeries` defaults to 200 metrics/workload evidence rows per bounded query.
+When NetworkPolicy is enabled and `networkPolicy.metricsFrom` restricts
+publisher port 8008, `ingressFrom` appends Alertmanager peers to that rule
+(when `networkPolicy.metricsFrom` is empty, port 8008 remains open to in-cluster
+peers so metrics scraping is not cut off). This port also serves health/metrics;
+webhook bearer authentication still applies.
+
+The new settings are carried explicitly to API/publisher workloads, never to
+subscribers or maintenance jobs. Keep the feature disabled on installations that
+have not completed operations identity, audience and budget provisioning.
