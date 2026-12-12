@@ -527,6 +527,7 @@ For Bazel client examples, start with [`examples/README.md`](examples/README.md)
 |---|---|
 | [`examples/README.md`](examples/README.md) | Bazel integration and runnable project examples |
 | [`docs/bazel-client-settings.md`](docs/bazel-client-settings.md) | Sample `.bazelrc` files, the build metadata Hermetiq reads, the flags each feature needs, Bazel retry, timeout, keepalive and build event upload flags, and CI exit codes |
+| [`docs/licensing.md`](docs/licensing.md) | Installs without a license, how long an install keeps serving without one, air-gapped licenses, license identity, and moving a license |
 | [`docs/sizing-guide.md`](docs/sizing-guide.md) | From workload numbers to starting values for storage, workers, ingest and PostgreSQL |
 | [`docs/buildbarn-storage-model.md`](docs/buildbarn-storage-model.md) | Storage sizing, sharding, and eviction model |
 | [`docs/buildbarn-storage-operations.md`](docs/buildbarn-storage-operations.md) | Buildbarn storage lifecycle and runbooks |

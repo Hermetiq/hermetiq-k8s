@@ -34,8 +34,10 @@ How this README is organized:
 
 **Configure** (same order as `hermetiq-values.yaml`)
 
-- [Licensing and trials](#licensing-and-trials): trials, installs without a
-  license, moving a license
+- [Licensing and trials](#licensing-and-trials): agreement, trials, license
+  keys; the
+  [licensing guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md)
+  covers the rest
 - [Hosts](#hosts)
 - [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, optional declared project settings, partitions
 - [BigQuery analytics (optional)](#bigquery-analytics-optional): analytics coverage and the [BigQuery setup guide](../../iac/gcp-analytics/README.md)
@@ -373,11 +375,11 @@ afterwards, and the fourth fails without an error:
   [Stream partitions](#stream-partitions).
 - The license is bound to the UID of the release Namespace, which changes if
   the namespace is deleted and recreated; see
-  [License identity and state](#license-identity-and-state). Without a key,
-  the install serves for 24 hours, so allow egress to the license services
-  or create the key Secret first; see
-  [Installs without a license](#installs-without-a-license) and
-  [Outbound connections](#outbound-connections).
+  [License identity and state](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#license-identity-and-state).
+  Without a key, the install serves for 24 hours, so allow egress to the
+  license services or create the key Secret first; see
+  [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license)
+  and [Outbound connections](#outbound-connections).
 - An empty `publisher.trustedCalCidrs` drops Buildbarn's action telemetry; see
   [Completed Action Logger trust](#completed-action-logger-trust).
 
@@ -622,7 +624,8 @@ placeholder.
 With no license key configured, the application issues itself a 30-day trial
 against `license.contactEmail` on first start and stores the key in the
 `hermetiq-license-state` Secret. Trials are bound to the release Namespace;
-see [License identity and state](#license-identity-and-state).
+see
+[License identity and state](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#license-identity-and-state).
 
 Trial issuance needs outbound HTTPS to `license.saasUrl` (default
 `https://api.cloud-usc1.hermetiq.io`), and periodic validation needs
@@ -637,51 +640,7 @@ it up at their next scheduled validation: normally within 4 hours, or up to
 
 Setting `license.trial.enabled: false` without a key leaves the install
 unlicensed, and its Pods go unready once the unlicensed tolerance lapses; see
-[Installs without a license](#installs-without-a-license).
-
-### Installs without a license
-
-An install with no license key keeps serving for 24 hours from its first
-start, then stops. This applies when `license.trial.enabled` is `false` and
-no key Secret exists, and also when trial issuance keeps failing, for example
-because egress to `license.saasUrl` is blocked. The 24 hours count from the
-first issuance attempt, which the application records in the
-`hermetiq-license-state` Secret, so restarts and upgrades do not reset them.
-
-During the window, the license status is `unlicensed`, and the dashboard shows
-an information banner with the license message. When the window ends:
-
-- The `grpc-api` and `bep-nats-pub` Pods keep running but report not ready
-  on the `license` readiness check, so their Services have no endpoints.
-- Bazel's build event uploads fail, and the dashboard's API requests fail.
-  With chart 1.x, the dashboard calls the API through its own origin, so the
-  browser sees gateway errors such as HTTP 502 and no license message.
-- Subscribers and the dashboard keep running, and no data is deleted.
-
-`kubectl port-forward` to the `grpc-api` Deployment still reaches the status
-endpoint; see [Status and expiry](#status-and-expiry). Its message reads
-`Hermetiq has been unable to obtain any license since <date>`.
-
-To recover, do either of these:
-
-- Create the `hermetiq-license` Secret described under
-  [Paid license keys](#paid-license-keys). The Pods load the key without a
-  values change or a rollout, and become ready once it is verified.
-- Set `license.trial.enabled: true` and run `helm upgrade`, which issues the
-  trial on the next start.
-
-Ingest and API access resume where they left off.
-
-The other windows the application allows:
-
-| Situation | Keeps serving for | Counted from |
-|---|---|---|
-| No key and no trial | 24 hours | The first issuance attempt |
-| A key that has never been verified, while the licensing service is unreachable | 24 hours | The first failed verification |
-| A verified license, while the licensing service is unreachable | 7 days for a trial, 30 days for a paid license | The last successful verification |
-| An expired trial | 14 days | The expiry date |
-| An expired paid license | 30 days | The expiry date |
-| A key the licensing service rejects, or that does not cover this installation | 14 days for a trial, 30 days for a paid license | The first rejection |
+[Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license).
 
 ### Paid license keys
 
@@ -705,95 +664,11 @@ the chart then creates the `hermetiq-license` Secret itself.
 
 ### Air-gapped licenses
 
-Set `license.airGapped: true` and `license.trial.enabled: false`, and name
-the license Secret in `license.key.existingSecret`. That Secret must carry
-both the license key and a checked-out license file, under the data keys
-`license.key` and `license.lic` by default (`license.key.existingSecretKey`
-and `license.licenseFileSecretKey`). Trials are online-only, so the chart
-refuses to render with trials enabled. No network calls are made in this
-mode.
-
-Renew by replacing the Secret with a freshly checked-out license file. The
-Pods reload it within about a minute, without a restart.
-
-### License identity and state
-
-Trial and paid licenses are identified by a hash of the release Namespace's
-UID. The chart's runtime RBAC therefore always grants the `bep-nats`
-ServiceAccount `get` on that one Namespace object, in either `rbac.mode`. The
-default `rbac.mode: namespace` creates no ClusterRole or ClusterRoleBinding
-for it.
-
-`rbac.rules.licenseState` (default `true`) adds a namespaced Role for the
-`hermetiq-license-state` Secret, where the application keeps the auto-issued
-trial key and the signed validation cache used for offline grace. The Role
-can read and update only that Secret. It also grants `create` on Secrets,
-which Kubernetes RBAC cannot restrict by name. With the rule disabled, trials
-do not persist across Pod restarts and the offline validation cache is lost.
-
-Both grants are used from inside the API and publisher Pods, so those Pods
-need a mounted ServiceAccount token. They inherit
-`serviceAccount.automountServiceAccountToken: true` by default; read
-[ServiceAccount tokens and RBAC](#serviceaccount-tokens-and-rbac) before
-turning that off.
-
-#### Moving a license to a new namespace or cluster
-
-The license identity changes whenever the release Namespace is deleted and
-created again, because the new Namespace gets a new UID. That includes a
-GitOps prune of the Namespace, a cluster rebuild, a move to another cluster,
-and a restore from a backup that creates the Namespace again. `helm upgrade`,
-uninstalling and reinstalling into the same Namespace, replacing Pods or
-nodes, and restoring PostgreSQL keep the identity. Exclude the release
-Namespace from GitOps pruning.
-
-The application logs the first 12 characters of the identity at startup, as
-`license: fingerprint <prefix> (source=self-namespace-uid)`. To compute it for
-a Namespace before installing there:
-
-```bash
-printf %s "$(kubectl get namespace <namespace> -o jsonpath='{.metadata.uid}')" \
-  | sha256sum | cut -c1-12
-```
-
-A license serves one installation at a time. To move a paid license:
-
-1. Create the key Secret in the new Namespace. For a license issued
-   directly, create the same `hermetiq-license` Secret as in the old one. A
-   license that started as a trial keeps its key in `hermetiq-license-state`,
-   and a new Namespace starts without it, so copy the key out:
-
-   ```bash
-   kubectl -n <old-namespace> get secret hermetiq-license-state \
-     -o jsonpath='{.data.license\.key}' | base64 -d > license.key
-   kubectl -n <new-namespace> create secret generic hermetiq-license \
-     --from-file=license.key=license.key
-   ```
-
-   Delete the local `license.key` file afterwards. If the old Namespace no
-   longer exists, ask support@hermetiq.com for the key.
-2. Stop the old install, or scale its `grpc-api` and `bep-nats-pub`
-   Deployments to zero. An old install that is still running when support
-   releases it can take the license back at its next validation.
-3. Install into the new Namespace with the key Secret. While the old
-   installation still holds the license, the licensing service refuses the
-   new one: the license status is `invalid`, the dashboard shows an error
-   banner with a cutoff date, and the install keeps serving for 30 days.
-4. Contact support@hermetiq.com with the license's contact email, the old and
-   new Namespace names and their fingerprint prefixes, and when the old
-   install was stopped, and ask for the old installation to be released. You
-   don't need to send the key.
-5. After support releases it, the new install takes the license at its next
-   scheduled validation, within about 4 hours, without a restart. Restarting
-   the Pods does not make it sooner.
-
-A trial is moved the same way after support converts it to a paid license.
-Don't copy the `hermetiq-license-state` Secret into another Namespace: its
-validation cache is bound to the old Namespace and is rejected there.
-
-Air-gapped license files are verified offline and are not bound to a
-Namespace. Copy the license Secret, with its key and license file, to the new
-Namespace.
+Set `license.airGapped: true` and `license.trial.enabled: false`, and name a
+Secret that holds both the license key and a checked-out license file in
+`license.key.existingSecret`. The
+[licensing guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#air-gapped-licenses)
+has the data keys and how to renew.
 
 ### Status and expiry
 
@@ -818,6 +693,19 @@ restarted Pods enter `CrashLoopBackOff` until a valid license is installed.
 window, and the fix. Subscribers and the dashboard keep running, no data is
 deleted, and ingest and API access resume where they left off. Note that
 `helm upgrade --wait` blocks while Pods are unready.
+
+### More about licensing
+
+The
+[licensing guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md)
+covers the rest:
+
+- [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license)
+- [How long an install keeps serving](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#how-long-an-install-keeps-serving)
+  when its license is missing, expired, rejected or can't be verified
+- [License identity and state](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#license-identity-and-state),
+  including the RBAC the license needs
+- [Moving a license to a new namespace or cluster](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#moving-a-license-to-a-new-namespace-or-cluster)
 
 ## Hosts
 
@@ -3373,7 +3261,7 @@ namespace only.
 
 | Rule | Default | Grants | Needed for |
 |---|---|---|---|
-| (always) | on | `get` on the release Namespace | [License identity](#license-identity-and-state) |
+| (always) | on | `get` on the release Namespace | [License identity](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#license-identity-and-state) |
 | `licenseState` | `true` | Read and update the `hermetiq-license-state` Secret; `create` on Secrets | Trial persistence and offline validation grace |
 | `deployments` | `true` | `get`, `list` on Deployments and StatefulSets | Buildbarn diagnostics: installed components and worker images |
 | `configMaps` | `true` | `get`, `list` on ConfigMaps | Buildbarn configuration context in MCP diagnostics |
@@ -4206,12 +4094,22 @@ Egress must reach:
   gateway, the JEV endpoint, VictoriaLogs, and OpenCost
 
 [Outbound connections](#outbound-connections) lists every destination, the
-data each one receives and the value that turns it off.
+data each one receives and the value that configures or turns it off.
 
 ### Outbound connections
 
-The first table lists the connections that the chart's workloads and the
-dashboard open to destinations outside the cluster on their own. The second
+Every install connects to the services it is configured with, wherever they
+run:
+
+| Destination | Called by | Data sent | Configured by |
+|---|---|---|---|
+| PostgreSQL | API, publisher, subscribers and the schema bootstrap Job | All build and project data | `postgres.host`, required |
+| Redis-compatible cache | API, publisher and subscribers | Cached project lookups, invocations and query results, and Barn Owl rate limits | `redis.host`, required |
+| NATS | Publisher and subscribers | Every build event, between ingest and storage | `nats.url`, required |
+| OTLP collector | API, publisher and subscribers | Metrics and traces | `otel.endpoint`, required; usually an in-cluster collector |
+
+The next table lists the connections that the chart's workloads and the
+dashboard open to destinations outside the cluster on their own. The last
 lists the destinations that exist only when you configure them. The licensing
 calls honor `HTTPS_PROXY`.
 
@@ -4229,7 +4127,6 @@ These destinations exist only when you configure them:
 
 | Destination | Called by | Data sent | Configured by |
 |---|---|---|---|
-| OTLP collector | API, publisher and subscribers | Metrics and traces | `otel.endpoint`, required; usually an in-cluster collector |
 | OIDC provider | API, dashboard sign-in proxy and Grafana sign-in proxy | Discovery, key and sign-in requests | `oidc.*` |
 | BEP forwarding endpoints | Subscribers | A copy of the project's build events, including build output | The project's `forwardBepEndpoints`, empty by default |
 | Remote cache | Subscribers and API | Reads of trace profiles, test logs and output files by digest, with the client's credentials | The project's `casClient` and `bytestreamClient` |
@@ -4543,8 +4440,8 @@ README describes, by symptom.
 | Builds appear, but remote-execution action data is missing | `publisher.trustedCalCidrs` is empty or does not cover the workers, so their calls are rejected with `UNAUTHENTICATED` | [Completed Action Logger trust](#completed-action-logger-trust) |
 | The application exits at startup over the contact email | `license.contactEmail` is still an `example.com` address | [Agreement and contact email](#agreement-and-contact-email) |
 | `grpc-api` and `bep-nats-pub` report 0/N ready on the `license` check, and restarted Pods crash-loop | The license lapsed, or the Pods cannot reach the license services | [Status and expiry](#status-and-expiry) |
-| `grpc-api` and `bep-nats-pub` go unready on the `license` check a day after the install, and the dashboard shows gateway errors | There is no license key, and the trial is off or cannot reach `license.saasUrl` | [Installs without a license](#installs-without-a-license) |
-| The license status is `invalid` after a move to a new Namespace or cluster | The license is still held by the old installation | [Moving a license to a new namespace or cluster](#moving-a-license-to-a-new-namespace-or-cluster) |
+| `grpc-api` and `bep-nats-pub` go unready on the `license` check a day after the install, and the dashboard shows gateway errors | There is no license key, and the trial is off or cannot reach `license.saasUrl` | [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license) |
+| The license status is `invalid` after a move to a new Namespace or cluster | The license is still held by the old installation | [Moving a license to a new namespace or cluster](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#moving-a-license-to-a-new-namespace-or-cluster) |
 | CI jobs exit 38 or 45 | The build event upload failed, and Bazel replaced the build's own exit code | [CI jobs](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bazel-client-settings.md#ci-jobs) |
 | A build without remote execution lists only failed actions | Store Successful Actions from BEP is off, or the Bazel flags are missing | [Per-action detail without remote execution](#per-action-detail-without-remote-execution) |
 | `helm upgrade --wait` never returns | Pods are unready, often for the license reason above | [Status and expiry](#status-and-expiry) |
