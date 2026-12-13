@@ -79,6 +79,8 @@ How this README is organized:
 
 ## Migration guides
 
+For the next release after 1.0.4, review the rollup cutover, database lock waits and post-upgrade checks in the [PostgreSQL upgrade guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/database-upgrade-from-1.0.4.md).
+
 > [!IMPORTANT]
 > For upgrades from a chart version earlier than `1.0.0`, follow the
 > [Hermetiq migration guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/migrate-to-1.0.0-hermetiq.md)
