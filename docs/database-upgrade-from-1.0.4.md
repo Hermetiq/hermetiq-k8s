@@ -1,6 +1,6 @@
 # PostgreSQL upgrade from Hermetiq 1.0.4
 
-Use this guide when upgrading an existing Helm installation from 1.0.4 to a release that introduces per-build target, critical-path and test rollups. The main cutover is the replacement of the target-trend tables. The old API and refresh job query those tables, and Helm runs the schema hook while the old workloads are still running. Schedule the upgrade after a refresh finishes and allow for a brief interruption to Trends. Raw build events remain available to the new application.
+Use this guide when upgrading an existing Helm installation from 1.0.4 to 1.1.0, which introduces per-build target, critical-path and test rollups. The main cutover is the replacement of the target-trend tables. The old API and refresh job query those tables, and Helm runs the schema hook while the old workloads are still running. Schedule the upgrade after a refresh finishes and allow for a brief interruption to Trends. Raw build events remain available to the new application.
 
 ## Before the upgrade
 
@@ -47,6 +47,7 @@ On an initialized database the hook skips baseline creation, applies pending mig
 | Test tags | A direct upgrade from 1.0.4 creates the tag and resolution tables. Builds predating the tag coverage marker have unknown tags. Installations that ran intermediate images may still have `tests.tags` and `test_summaries.tags`. The hook drops those columns, including their values, with bounded lock retries. If an intermediate image still reads or writes those columns, move that workload and any custom consumers to the tag tables before the drop. |
 | Member invitation setup | Two nullable columns are added, followed by a one-time update of eligible existing human memberships. The completion timestamp marks the upgrade so existing members keep their onboarding state. The update generates writes and WAL proportional to the qualifying rows. The schema step can retry its table lock 30 times at five seconds per wait with five-second pauses. Exhaustion fails the hook. |
 | Investigation source constraint | The hook replaces the source check, then validates it in a separate transaction. Validation scans existing investigations under a weaker lock. A five-second lock timeout or an invalid existing source fails the hook. The accepted sources are `DASHBOARD`, `MCP`, `ALERTMANAGER` and `SLACK`. |
+| Test and target tag indexes | After the migrations, the hook builds three GIN indexes on the labels of each retained target and test ledger partition with `CREATE INDEX CONCURRENTLY`. Writers are not blocked, but on a large database this can be the longest step of the hook. Each statement has a 50-minute timeout. A failed or interrupted build logs a warning and is retried by the next `dbadmin migrate`. |
 | Analytics shipping metadata | The hook creates PostgreSQL bookkeeping tables and a sequence, including one of the five new partitioned tables. This DDL runs on PostgreSQL-only installations and requires no external analytics service. |
 
 ## Verify and recover

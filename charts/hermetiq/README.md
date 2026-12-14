@@ -84,7 +84,7 @@ How this README is organized:
 
 ## Migration guides
 
-For the next release after 1.0.4, review the rollup cutover, database lock waits and post-upgrade checks in the [PostgreSQL upgrade guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/database-upgrade-from-1.0.4.md).
+For upgrades from 1.0.4 to 1.1.0, review the rollup cutover, database lock waits and post-upgrade checks in the [PostgreSQL upgrade guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/database-upgrade-from-1.0.4.md).
 
 > [!IMPORTANT]
 > For upgrades from a chart version earlier than `1.0.0`, follow the
@@ -427,8 +427,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.0.4
-helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.0.4
+helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.1.0
+helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.1.0
 ```
 
 ## Install
@@ -494,7 +494,7 @@ values where they differ from the starter.
 
    ```bash
    helm template hmq oci://ghcr.io/hermetiq/hermetiq \
-     --version 1.0.4 \
+     --version 1.1.0 \
      --namespace hermetiq \
      --values hermetiq-values.yaml > /dev/null
    ```
@@ -506,7 +506,7 @@ Install the pinned OCI release:
 ```bash
 helm upgrade --install --namespace hermetiq hmq \
   oci://ghcr.io/hermetiq/hermetiq \
-  --version 1.0.4 \
+  --version 1.1.0 \
   --values hermetiq-values.yaml
 ```
 
@@ -980,7 +980,7 @@ certificate, bucket and Secret key with your installation's values:
 | `supportsBytestream` | Whether the client supports ByteStream |
 | `bytestreamUriHostAliases` | Host aliases recognized in ByteStream URIs |
 | `oauth2ClientCredentials` | OAuth 2 client-credentials configuration; the client secret must reference a Secret key |
-| `googleIdTokenAudience` | Audience for a Google service-account ID token from the GKE metadata server; requires verified TLS and a matching address/audience entry in `app.rpcGoogleIdTokenTargets`. See [Google-authenticated cache reads](../../docs/google-cache-read-authentication.md); unavailable in application 1.0.4. |
+| `googleIdTokenAudience` | Audience for a Google service-account ID token from the GKE metadata server; requires verified TLS and a matching address/audience entry in `app.rpcGoogleIdTokenTargets`. See [Google-authenticated cache reads](../../docs/google-cache-read-authentication.md); requires application 1.1.0 or later. |
 
 The file never changes the default project, the Access tab's group bindings
 (use `authorization.groupBindings`; see [Project access policy](#project-access-policy)), dashboard
@@ -1128,7 +1128,9 @@ The store is provisioned outside the chart, by the OpenTofu module in
 [setup guide](../../iac/gcp-analytics/README.md): it has the prerequisites,
 the order of the applies and a check for each one. The module builds the same
 tables and views as Hermetiq Cloud's store. It needs a GKE cluster with
-Workload Identity and application images 1.0.4 or later.
+Workload Identity and application images 1.1.0 or later. Upgrading a store
+from 1.0.4 has its own steps; see
+[Upgrading from contract 1.1.0](../../iac/gcp-analytics/README.md#operations).
 
 ### Chart steps
 
@@ -1270,10 +1272,9 @@ and the message names the value:
 - `olap.bigquery.enabled` without `olap.cdc.publicationPrefix` while
   `partitionMaintenance` is enabled. Retention would not wait for the
   streams.
-- `olap.bigquery.enabled` with `images.bepNats.apiTag` older than 1.0.4. The
-  module's contract 1.1.0 holds back a project whose prepared history is far
-  behind, and an older API would show that project's partial data as
-  complete.
+- `olap.bigquery.enabled` with `images.bepNats.apiTag` older than 1.1.0. The
+  module's contract 2.0.0 replaces the target trend tables and adds test
+  tags, and an older API would read tables that no longer refresh.
 - `olap.cdc.replicationSlots.enabled` without the prefix or the password
   Secret, or with `images.bepNats.bootstrapTag` older than 1.0.4.
 - `olap.cdc.cacheStream: false` while `partitionMaintenance` is enabled. The
@@ -1284,7 +1285,7 @@ and the message names the value:
   treats the guard.
 
 The image checks read release-version tags only. With a custom tag, confirm
-yourself that the image is 1.0.4 or later.
+yourself that the image is 1.1.0 or later.
 
 ### Turning it off
 
@@ -2460,7 +2461,7 @@ identity and cannot receive individual user revocation semantics.
 
 The API, publisher, schema bootstrap job, dashboard, and `grpc-auth-proxy`
 enforce the policy together, so their images must come from the same
-application release. The chart's default images are the `v1.0.4` release.
+application release. The chart's default images are the `v1.1.0` release.
 
 | Workload | Tag setting | Digest setting |
 |---|---|---|
@@ -3089,7 +3090,7 @@ api:
     maxSendMessageBytes: 33554432
 ```
 
-The chart's v1.0.4 API and dashboard images support this setting and bounded
+API and dashboard images 1.0.4 or later support this setting and bounded
 Build History list responses. The dashboard labels truncated lists as previews
 and retains the original pattern count. Older API images with a hardcoded
 10 MiB limit ignore this setting; upgrade the API and dashboard together.

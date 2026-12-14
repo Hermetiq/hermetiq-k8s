@@ -6,9 +6,9 @@ templates:
 values:
   - ../ci-values/ci.yaml
 set:
-  # BigQuery analytics needs 1.0.4 or later; the chart default may be older.
-  images.bepNats.apiTag: v1.0.4
-  images.bepNats.bootstrapTag: v1.0.4
+  # BigQuery analytics needs 1.1.0 or later; the chart default may be older.
+  images.bepNats.apiTag: v1.1.0
+  images.bepNats.bootstrapTag: v1.1.0
 tests:
   - it: is off by default
     asserts:
@@ -237,9 +237,9 @@ tests:
         failedTemplate:
           errorMessage: olap.cdc.replicationSlots.enabled requires olap.cdc.publicationPrefix
 
-  - it: refuses BigQuery analytics on an API image older than 1.0.4
+  - it: refuses BigQuery analytics on an API image older than 1.1.0
     set:
-      images.bepNats.apiTag: v1.0.3
+      images.bepNats.apiTag: v1.0.4
       olap.bigquery:
         enabled: true
         project: acme-analytics
@@ -249,11 +249,11 @@ tests:
     asserts:
       - template: templates/validate.yaml
         failedTemplate:
-          errorMessage: olap.bigquery.enabled needs application images 1.0.4 or later, which understand the analytics module's contract; images.bepNats.apiTag=v1.0.3 is older
+          errorMessage: olap.bigquery.enabled needs application images 1.1.0 or later, which understand the analytics module's contract; images.bepNats.apiTag=v1.0.4 is older
 
   - it: checks the API tag even when the published chart pins its digest
     set:
-      images.bepNats.apiTag: v1.0.3
+      images.bepNats.apiTag: v1.0.4
       images.bepNats.apiDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
       olap.bigquery:
         enabled: true
@@ -264,11 +264,11 @@ tests:
     asserts:
       - template: templates/validate.yaml
         failedTemplate:
-          errorMessage: olap.bigquery.enabled needs application images 1.0.4 or later, which understand the analytics module's contract; images.bepNats.apiTag=v1.0.3 is older
+          errorMessage: olap.bigquery.enabled needs application images 1.1.0 or later, which understand the analytics module's contract; images.bepNats.apiTag=v1.0.4 is older
 
-  - it: accepts 1.0.4 prereleases and custom tags that aren't release versions
+  - it: accepts 1.1.0 prereleases and custom tags that aren't release versions
     set:
-      images.bepNats.apiTag: v1.0.4-rc.1
+      images.bepNats.apiTag: v1.1.0-rc.1
       images.bepNats.bootstrapTag: dev-abc123
       olap.bigquery:
         enabled: true

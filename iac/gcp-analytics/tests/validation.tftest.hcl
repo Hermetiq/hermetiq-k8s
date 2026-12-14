@@ -63,6 +63,17 @@ run "non_hermetiq_names_render_cleanly" {
     condition     = google_service_account.refresh[0].account_id == "acme-target-trends" && length(google_cloud_scheduler_job.refresh) == 2
     error_message = "refresh identity or jobs missing"
   }
+
+  assert {
+    condition = (
+      sort(keys(google_cloud_scheduler_job.refresh)) == tolist(["target-trends-refresh-v2", "test-facts-refresh"]) &&
+      contains(keys(google_bigquery_table.prepared), "target_trend_rollups_v2") &&
+      length([for name in keys(google_bigquery_table.prepared) : name if startswith(name, "target_trend_") && endswith(name, "_v1")]) == 0 &&
+      contains(keys(google_bigquery_table.view_base), "test_tags") &&
+      contains([for column in jsondecode(google_bigquery_table.prepared["test_summary_facts_v1"].schema) : column.name], "tags")
+    )
+    error_message = "contract 2.0.0 target trend v2 family, test_tags view or test fact tags column missing"
+  }
 }
 
 run "log_bucket_is_opt_in" {
@@ -707,7 +718,7 @@ run "landing_job_id_follows_the_scheme" {
   }
 
   assert {
-    condition     = google_bigquery_job.landing["core"].job_id == "acme-ensure-core-landing-4d01bfe90e1a"
+    condition     = google_bigquery_job.landing["core"].job_id == "acme-ensure-core-landing-c718b774c97d"
     error_message = "landing job ID without a nonce changed"
   }
 }
@@ -721,7 +732,7 @@ run "nonce_changes_landing_job_id" {
   }
 
   assert {
-    condition     = google_bigquery_job.landing["core"].job_id == "acme-ensure-core-landing-d7f41781e4d8"
+    condition     = google_bigquery_job.landing["core"].job_id == "acme-ensure-core-landing-f35d5356388c"
     error_message = "landing job ID with a nonce doesn't follow the scheme"
   }
 }

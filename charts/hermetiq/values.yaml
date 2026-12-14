@@ -29,27 +29,27 @@ images:
   bepNats:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bep-nats
     pullPolicy: IfNotPresent
-    apiTag: "v1.0.4"
+    apiTag: "v1.1.0"
     apiDigest: ""
-    pubTag: "v1.0.4"
+    pubTag: "v1.1.0"
     pubDigest: ""
-    subTag: "v1.0.4"
+    subTag: "v1.1.0"
     subDigest: ""
-    bootstrapTag: "v1.0.4"
+    bootstrapTag: "v1.1.0"
     bootstrapDigest: ""
   authProxy:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/grpc-auth-proxy
-    tag: "v1.0.4"
+    tag: "v1.1.0"
     digest: ""
     pullPolicy: IfNotPresent
   dashboard:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/hermetiq-web-ui
-    tag: "v1.0.4"
+    tag: "v1.1.0"
     digest: ""
     pullPolicy: IfNotPresent
   promptRuntime:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/prompt-runtime
-    tag: "v1.0.4"
+    tag: "v1.1.0"
     digest: ""
     pullPolicy: IfNotPresent
   oauth2Proxy:
@@ -186,8 +186,8 @@ app:
   # match ignoring case and the grpcs:// prefix, so list each endpoint once.
   # Empty disables Google ID-token authentication and hides the option in
   # Project Settings. A client must also set googleIdTokenAudience to the
-  # listed audience and use verified TLS. Requires application support newer
-  # than 1.0.4; see docs/google-cache-read-authentication.md. Shared by the
+  # listed audience and use verified TLS. Requires application images 1.1.0
+  # or later; see docs/google-cache-read-authentication.md. Shared by the
   # API, publisher, subscribers and the declared-settings bootstrap Job.
   rpcGoogleIdTokenTargets: {}
   streamPartitionCount: 9
@@ -284,7 +284,7 @@ olap:
   bigquery:
     # Serve supported analytics queries from BigQuery; see README for coverage.
     # Turn it on after the module's views and refresh jobs exist, with images
-    # 1.0.4 or later, which understand the module's contract 1.1.0. Needs
+    # 1.1.0 or later, which understand the module's contract 2.0.0. Needs
     # olap.cdc.publicationPrefix while partitionMaintenance is enabled. The
     # API's identity (gcpWorkloadIdentity.serviceAccount) needs READER on the
     # analytics dataset and roles/bigquery.jobUser. If gcpWorkloadIdentity is

@@ -55,8 +55,8 @@ module provisions the whole contract:
 
 | Dataset | Objects | Purpose |
 |---|---|---|
-| Landing | 21 tables: 17 on the core stream, 4 on the cache stream | Replicated build, action, target, test, cache, project, and worker data |
-| Analytics | 29 views | Query the replicated data and its aggregates |
+| Landing | 22 tables: 18 on the core stream, 4 on the cache stream | Replicated build, action, target, test, cache, project, and worker data |
+| Analytics | 30 views | Query the replicated data and its aggregates |
 | Analytics | 6 prepared tables | Target trend rollups, test facts, and the refresh jobs' state |
 
 The [contract manifest](../bundle/manifest.json) lists every table, column,
@@ -90,8 +90,8 @@ A refresh job that would bill more than 2 TiB fails instead of running.
 - The contract bundle. The module reads `../bundle`, beside it in this
   repository, and the `git::` source in [Usage](#usage) fetches both. If you
   copy the module elsewhere, copy the bundle too and set `bundle_dir`.
-- Hermetiq application images 1.0.4 or later. The bundle here is contract
-  1.1.0 (`iac/bundle/SOURCE`). When one project's prepared history is far
+- Hermetiq application images 1.1.0 or later. The bundle here is contract
+  2.0.0 (`iac/bundle/SOURCE`). When one project's prepared history is far
   behind, a refresh holds back only that project, and the API has to
   recognize the hold. An older API would show a held project's partial data
   as complete.
@@ -241,7 +241,7 @@ by the chart version.
 
 ```hcl
 module "analytics" {
-  source = "git::https://github.com/Hermetiq/hermetiq-k8s.git//iac/gcp-analytics?ref=hermetiq-v1.0.4"
+  source = "git::https://github.com/Hermetiq/hermetiq-k8s.git//iac/gcp-analytics?ref=hermetiq-v1.1.0"
 
   project            = "acme-analytics"
   project_number     = "123456789012"
@@ -374,7 +374,7 @@ next one starts, so a mistake shows up where it was made.
    of these queries returns one row with a recent `snapshot_at`:
 
    ```sql
-   SELECT snapshot_at FROM `<project>.<analytics_dataset>.target_trend_rollups_v1`
+   SELECT snapshot_at FROM `<project>.<analytics_dataset>.target_trend_rollups_v2`
    WHERE project IS NULL AND grouping_id = 7;
 
    SELECT snapshot_at FROM `<project>.<analytics_dataset>.test_fact_snapshots_v1`
@@ -677,8 +677,41 @@ Monitoring. To get alerts:
   a column its publication doesn't have fails. A minor contract version only
   adds: `tofu apply` updates views and Scheduler jobs in place, and runs a
   new DDL job if the landing tables changed. The module refuses a bundle
-  whose major `contract_version` isn't 1. The `olap_contract_version` output
-  shows what is applied. Contract 1.1.0 needs Hermetiq 1.0.4 or later.
+  whose major `contract_version` isn't 2. The `olap_contract_version` output
+  shows what is applied. Contract 2.0.0 needs Hermetiq 1.1.0 or later.
+- **Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.0.0.** A major
+  version replaces objects, so follow these steps in order:
+  1. Upgrade Hermetiq to 1.1.0. Its `dbadmin migrate` adds the new
+     `test_tags` table to the core publication. Until step 2 finishes and the
+     first refresh publishes, Targets reports BigQuery analytics as
+     unavailable and Test Analytics can't filter by tag, so apply the module
+     soon after the upgrade.
+  2. Apply the module from `hermetiq-v1.1.0`. The apply:
+     - runs a new core landing DDL job that creates the `test_tags` landing
+       table, and adds the table to the core stream, which backfills it;
+     - adds the `test_tags` view, and a `tags` column to
+       `test_summary_facts_v1` and `test_attempt_facts_v1` in place;
+     - creates `target_trend_rollups_v2`, `target_trend_refresh_state_v2`
+       and the `<resource_prefix>-target-trends-refresh-v2` Scheduler job,
+       and deletes the `<resource_prefix>-target-trends-refresh` job;
+     - removes `target_trend_rollups_v1` and `target_trend_refresh_state_v1`
+       from the OpenTofu state without deleting them. The plan lists them
+       under "forget".
+  3. Wait for the new family to publish. This query returns one row with a
+     recent `snapshot_at` once it has; the refresh prepares history over
+     several runs:
+
+     ```sql
+     SELECT snapshot_at FROM `<project>.<analytics_dataset>.target_trend_rollups_v2`
+     WHERE project IS NULL AND grouping_id = 7;
+     ```
+
+  4. Delete the two retired tables. They hold only derived data:
+
+     ```bash
+     bq rm -f -t <project>:<analytics_dataset>.target_trend_rollups_v1
+     bq rm -f -t <project>:<analytics_dataset>.target_trend_refresh_state_v1
+     ```
 - **Pausing a stream.** Set its state to `PAUSED` with
   `allow_paused_slot_retention = true`. PostgreSQL retains WAL while the
   stream is paused, and the chart's partition maintenance stops dropping old
@@ -725,9 +758,9 @@ Monitoring. To get alerts:
   unit: its fact tables together with their snapshot and marker rows.
   - Test facts: `test_summary_facts_v1`, `test_attempt_facts_v1` and
     `test_fact_snapshots_v1` (refresh job `<resource_prefix>-test-facts-refresh`).
-  - Target trends: `target_trend_rollups_v1`, whose `grouping_id = 3` rows are
+  - Target trends: `target_trend_rollups_v2`, whose `grouping_id = 3` rows are
     hour headers and whose `grouping_id = 7` row is the marker (refresh job
-    `<resource_prefix>-target-trends-refresh`).
+    `<resource_prefix>-target-trends-refresh-v2`).
 
   To repair a lost, corrupted or recreated table:
   1. Pause that family's Scheduler job and wait for any submitted job to
@@ -738,7 +771,7 @@ Monitoring. To get alerts:
   3. Resume the job. The refresh then prepares history over several runs,
      and Hermetiq reports the family unavailable until its marker publishes.
 
-  The `*_refresh_state_v1` tables hold only a lock that keeps two refreshes
+  The `*_refresh_state_*` tables hold only a lock that keeps two refreshes
   from running at once, and can stay.
 
 ## Troubleshooting
