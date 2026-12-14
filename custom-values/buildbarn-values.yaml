@@ -161,7 +161,7 @@ scheduler:
     # worker-envoy.yaml (minReplicas: 4, idleReplicas: 0)
     - platform:
         - name: container-image
-          value: docker://gcr.io/envoy-ci/envoy-build@sha256:7d3c99085fa5f1cff6b7293de256cc6c93ce61cd7ccb63432113a1f8fbf12a43
+          value: docker://gcr.io/envoy-ci/envoy-build@sha256:cdc9388c68eb9d38360949a608a4d8e3baf4fa2e9ca2ab7cd2123aeb6127bfd2
         - name: dockerAddCapabilities
           value: SYS_PTRACE,NET_RAW,NET_ADMIN
         - name: dockerNetwork
