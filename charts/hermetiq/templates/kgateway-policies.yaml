@@ -23,9 +23,6 @@ connection idle timeouts; Envoy's defaults apply there.
 {{- $dashboardOrigins := $cors.allowOrigins | default (list (include "hermetiq-core.dashboardUrl" .)) -}}
 {{- $routes := list (dict "name" .Values.gateway.routes.bepGrpcName "kind" "GRPCRoute" "timeout" "bepGrpc" "cors" "dashboard") -}}
 {{- $routes = append $routes (dict "name" .Values.gateway.routes.apiGrpcName "kind" "GRPCRoute" "timeout" "apiGrpc" "cors" "dashboard") -}}
-{{- if .Values.gateway.routes.bbcalGrpcEnabled -}}
-{{- $routes = append $routes (dict "name" .Values.gateway.routes.bbcalGrpcName "kind" "GRPCRoute" "timeout" "bbcalGrpc" "cors" "") -}}
-{{- end -}}
 {{- $routes = append $routes (dict "name" .Values.gateway.routes.apiWebName "kind" "HTTPRoute" "timeout" "apiWeb" "cors" "dashboard") -}}
 {{- $routes = append $routes (dict "name" .Values.gateway.routes.dashboardName "kind" "HTTPRoute" "timeout" "dashboard" "cors" "") -}}
 {{- if not .Values.api.mcpAuthDisabled -}}

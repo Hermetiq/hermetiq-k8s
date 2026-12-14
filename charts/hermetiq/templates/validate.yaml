@@ -5,6 +5,9 @@
 {{- if hasKey .Values.license "fingerprintOverride" -}}
 {{- fail "license.fingerprintOverride is no longer supported; licensing uses the release Namespace UID" -}}
 {{- end -}}
+{{- if .Values.gateway.routes.bbcalGrpcEnabled -}}
+{{- fail "gateway.routes.bbcalGrpcEnabled is no longer supported: the chart no longer publishes an external completed-action route. Point Buildbarn's completed-action logger at the publisher Service inside the cluster and remove this setting" -}}
+{{- end -}}
 {{- $validRoutingProviders := list "gateway" "gateway-httproute-only" "contour" "ingress" "none" -}}
 {{- $requestedRoutingProvider := default "" .Values.routing.provider -}}
 {{- if and $requestedRoutingProvider (not (has $requestedRoutingProvider $validRoutingProviders)) -}}
@@ -445,7 +448,7 @@
   {{- if and $olapBigQuery.landingTablePrefix (not (regexMatch "^[A-Za-z0-9_]+$" (toString $olapBigQuery.landingTablePrefix))) -}}
     {{- fail "olap.bigquery.landingTablePrefix may only contain letters, digits and underscores" -}}
   {{- end -}}
-  {{- /* The module's contract 2.0.0 replaced the target trend tables and added
+  {{- /* The module's contract 2.x replaced the target trend tables and added
        test tags; an older API reads the retired tables, which stop refreshing. */ -}}
   {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.apiTag "field" "images.bepNats.apiTag" "feature" "olap.bigquery.enabled" "minimum" "1.1.0") -}}
   {{- /* Without the prefix, retention doesn't wait for the CDC streams and can

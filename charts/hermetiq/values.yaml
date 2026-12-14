@@ -284,7 +284,7 @@ olap:
   bigquery:
     # Serve supported analytics queries from BigQuery; see README for coverage.
     # Turn it on after the module's views and refresh jobs exist, with images
-    # 1.1.0 or later, which understand the module's contract 2.0.0. Needs
+    # 1.1.0 or later, which understand the module's contract 2.1.0. Needs
     # olap.cdc.publicationPrefix while partitionMaintenance is enabled. The
     # API's identity (gcpWorkloadIdentity.serviceAccount) needs READER on the
     # analytics dataset and roles/bigquery.jobUser. If gcpWorkloadIdentity is
@@ -479,7 +479,6 @@ hosts:
   domainBase: ""
   bepGrpc: ""
   apiGrpc: ""
-  bbcalGrpc: ""
   api: ""
   dashboard: ""
   mcp: ""
@@ -594,8 +593,6 @@ gateway:
   routes:
     bepGrpcName: bep-cloud-grpc
     apiGrpcName: api-cloud-grpc
-    bbcalGrpcEnabled: false
-    bbcalGrpcName: bbcal-grpc
     apiWebName: api-web
     apiWebPathPrefix: /api/v1
     dashboardName: dashboard
@@ -670,17 +667,6 @@ gateway:
     apiGrpc:
       requestTimeout: "300s"
       maxStreamDuration: ""
-      connectionIdleTimeout: "1h"
-    # Only rendered when gateway.routes.bbcalGrpcEnabled. This route is handed
-    # to users as their Bazel --remote_cache endpoint (see
-    # dashboard.remoteCacheUrl), so it carries the same traffic as the
-    # Buildbarn frontend: server-streaming ByteStream/Read, client-streaming
-    # ByteStream/Write, and unary CAS/AC calls. ByteStream/Read is the worst
-    # case — the client half-closes immediately, so a 15s cap covers the entire
-    # blob download. Mirrors the buildbarn chart's frontend timeouts.
-    bbcalGrpc:
-      requestTimeout: "0s"
-      maxStreamDuration: "0s"
       connectionIdleTimeout: "1h"
     # External REST/gRPC-web API traffic gets the same 300s bound as apiGrpc.
     apiWeb:
@@ -817,13 +803,6 @@ contour:
       secretName: ""
     apiGrpc:
       secretName: ""
-    bbcalGrpc:
-      secretName: ""
-      clientValidation:
-        enabled: false
-        caSecret: ""
-        optionalClientCertificate: true
-        skipClientCertValidation: true
     apiWeb:
       secretName: ""
     dashboard:
@@ -933,8 +912,6 @@ ingress:
   bepGrpc:
     annotations: {}
   apiGrpc:
-    annotations: {}
-  bbcalGrpc:
     annotations: {}
   grafana:
     annotations: {}
@@ -1546,7 +1523,7 @@ dashboard:
   appPort: 3000
   # Bazel --remote_cache URL shown on the dashboard Quickstart page. Leave
   # empty to derive the normal on-prem Buildbarn frontend endpoint
-  # (grpcs://bb.<hosts.domainBase>), or the bbcal route when enabled. Override
+  # (grpcs://bb.<hosts.domainBase>). Override
   # when Buildbarn uses a separate domain or explicit hosts.frontendGrpc value.
   remoteCacheUrl: ""
   # Additional environment variables for the dashboard deployment.

@@ -1,5 +1,5 @@
 {
-  "contract_version": "2.0.0",
+  "contract_version": "2.1.0",
   "docs": "docs/olap-bigquery-provisioning.md",
   "sources": {
     "schema": [
@@ -100,6 +100,10 @@
       {
         "path": "sql/landing/workers.sql",
         "sha256": "8a55ea53925f4edc602b2c298443d435285208e0018d74f1f2548131f48a467e"
+      },
+      {
+        "path": "sql/refresh/target_facts.sql",
+        "sha256": "d8ff6436307a68c97e4b0d56e04d307394e63c335ccc336045c7b11e03ee2dc5"
       },
       {
         "path": "sql/refresh/target_trends_v2.sql",
@@ -2815,6 +2819,103 @@
       "clustering": [
         "project_id"
       ]
+    },
+    {
+      "name": "target_fact_refresh_state_v1",
+      "family": "target_facts",
+      "description": "Global refresh concurrency fence; contains no tenant data and does not establish publication readiness",
+      "columns": [
+        {
+          "name": "started_at",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "owner_id",
+          "type": "STRING"
+        },
+        {
+          "name": "invalidated_at",
+          "type": "TIMESTAMP"
+        }
+      ]
+    },
+    {
+      "name": "target_facts_v1",
+      "family": "target_facts",
+      "columns": [
+        {
+          "name": "project_id",
+          "type": "STRING"
+        },
+        {
+          "name": "invocation_id",
+          "type": "STRING"
+        },
+        {
+          "name": "invocation_start_time",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "label",
+          "type": "STRING"
+        },
+        {
+          "name": "kind",
+          "type": "STRING"
+        },
+        {
+          "name": "success",
+          "type": "BOOLEAN"
+        },
+        {
+          "name": "executed",
+          "type": "BOOLEAN"
+        },
+        {
+          "name": "cached",
+          "type": "BOOLEAN"
+        },
+        {
+          "name": "duration_micros",
+          "type": "INTEGER"
+        },
+        {
+          "name": "tags",
+          "type": "JSON"
+        }
+      ],
+      "partition_field": "invocation_start_time",
+      "clustering": [
+        "project_id",
+        "label",
+        "invocation_id"
+      ]
+    },
+    {
+      "name": "target_fact_snapshots_v1",
+      "family": "target_facts",
+      "columns": [
+        {
+          "name": "project_id",
+          "type": "STRING"
+        },
+        {
+          "name": "bucket_start",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "snapshot_at",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "had_running",
+          "type": "BOOLEAN"
+        }
+      ],
+      "partition_field": "bucket_start",
+      "clustering": [
+        "project_id"
+      ]
     }
   ],
   "refresh_jobs": [
@@ -2865,6 +2966,31 @@
         "test_fact_snapshots_v1"
       ],
       "state_table": "test_fact_refresh_state_v1"
+    },
+    {
+      "name": "target-facts-refresh",
+      "family": "target_facts",
+      "label_component": "target_facts_refresh",
+      "description": "Refresh per-invocation target facts for filtered target trends with atomic hourly reconciliation",
+      "schedule": "9,24,39,54 * * * *",
+      "time_zone": "Etc/UTC",
+      "timeout_ms": 600000,
+      "maximum_bytes_billed": 2199023255552,
+      "sql": "sql/refresh/target_facts.sql",
+      "required_landing_tables": [
+        "invocations",
+        "targets",
+        "target_ledger",
+        "test_summaries",
+        "test_ledger",
+        "test_tags"
+      ],
+      "tables_written": [
+        "target_fact_refresh_state_v1",
+        "target_facts_v1",
+        "target_fact_snapshots_v1"
+      ],
+      "state_table": "target_fact_refresh_state_v1"
     }
   ],
   "publication": [
@@ -2881,6 +3007,16 @@
     {
       "family": "test_facts",
       "marker_table": "test_fact_snapshots_v1",
+      "marker_predicate": "project_id IS NULL",
+      "hold_predicate": "project_id IS NOT NULL AND had_running IS NULL",
+      "project_column": "project_id",
+      "snapshot_column": "snapshot_at",
+      "max_age_seconds": 2700,
+      "clock_skew_seconds": 60
+    },
+    {
+      "family": "target_facts",
+      "marker_table": "target_fact_snapshots_v1",
       "marker_predicate": "project_id IS NULL",
       "hold_predicate": "project_id IS NOT NULL AND had_running IS NULL",
       "project_column": "project_id",

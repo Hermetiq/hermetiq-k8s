@@ -534,9 +534,6 @@
             "apiGrpc": {
               "$ref": "#/definitions/routeTimeout"
             },
-            "bbcalGrpc": {
-              "$ref": "#/definitions/routeTimeout"
-            },
             "apiWeb": {
               "$ref": "#/definitions/routeTimeout"
             },

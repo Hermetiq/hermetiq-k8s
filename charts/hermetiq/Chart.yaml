@@ -47,10 +47,12 @@ annotations:
     - kind: security
       description: "Harden Entra ID build credentials, client-certificate identity parsing and SCIM provisioning, and update dependencies including Go 1.27.5"
     - kind: changed
-      description: "Update the optional BigQuery analytics module to contract 2.0.0, adding test tags and aspect-free target trends; existing stores follow the module's upgrade steps"
+      description: "Update the optional BigQuery analytics module to contract 2.1.0, adding test tags, filtered target trends and aspect-free target trends; existing stores follow the module's upgrade steps"
       links:
         - name: Upgrading the BigQuery analytics module
           url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#operations
+    - kind: removed
+      description: "Remove the optional external completed-action route (gateway.routes.bbcalGrpcEnabled); Buildbarn reports completed actions to the publisher inside the cluster"
     - kind: removed
       description: "Remove the Targets outcome filter and the result parameter of the target trends MCP tools; sort by the Failure column or use the Failures tab instead"
     - kind: changed

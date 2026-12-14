@@ -84,7 +84,7 @@ How this README is organized:
 
 ## Migration guides
 
-For upgrades from 1.0.x to 1.1.0, follow the [PostgreSQL upgrade guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/database-upgrade-from-1.0.4.md): it covers the rollup cutover, database lock waits, a Helm `--timeout` long enough for the schema hook, and the checks to run afterwards. With [BigQuery analytics](#bigquery-analytics-optional), apply the analytics module from `hermetiq-v1.1.0` straight after the chart upgrade; see [Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.0.0](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#operations).
+For upgrades from 1.0.x to 1.1.0, follow the [PostgreSQL upgrade guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/database-upgrade-from-1.0.4.md): it covers the rollup cutover, database lock waits, a Helm `--timeout` long enough for the schema hook, and the checks to run afterwards. With [BigQuery analytics](#bigquery-analytics-optional), apply the analytics module from `hermetiq-v1.1.0` straight after the chart upgrade; see [Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.1.0](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#operations).
 
 > [!IMPORTANT]
 > For upgrades from a chart version earlier than `1.0.0`, follow the
@@ -725,7 +725,6 @@ in `hosts.*`; several templates read these values verbatim.
 | `api-web.<domainBase>` | `hosts.api` | Hermetiq web and REST API |
 | `mcp.<domainBase>` | `hosts.mcp` | Hermetiq MCP server |
 | `grafana.<domainBase>` | `hosts.grafana` | Grafana behind the SSO proxy; rendered while `gateway.routes.grafanaEnabled: true`, the default |
-| `bbcal.<domainBase>` | `hosts.bbcalGrpc` | Optional Bazel remote-cache endpoint served by the publisher; rendered when `gateway.routes.bbcalGrpcEnabled: true` |
 
 Register DNS records, TLS certificates, and OIDC callback URLs for these hosts
 before installing; a wildcard for `*.<domainBase>` covers the defaults.
@@ -740,7 +739,7 @@ column only when your deployment uses a different address:
 | Grafana overview dashboard, `https://grafana.<domainBase>/d/hermetiq-demo` | `bootstrap.namespaceDashboardUrl` and `victoriaMetrics.dashboardUrl`; `hosts.grafana` changes the host for both |
 | BEP token audience, `https://bep.<domainBase>` | `publisher.jwks.audience` |
 | MCP resource, `https://mcp.<domainBase>` | `api.mcpResourceUrl` |
-| Quickstart remote-cache URL, `grpcs://bb.<domainBase>`, or the `bbcal` host when that route is enabled | `dashboard.remoteCacheUrl` |
+| Quickstart remote-cache URL, `grpcs://bb.<domainBase>` | `dashboard.remoteCacheUrl` |
 | oauth2-proxy redirect allowlist, `.<domainBase>` | add entries to `dashboard.oauth2Proxy.whitelistDomains` |
 
 ## PostgreSQL and schema management
@@ -1135,7 +1134,7 @@ A store set up with Hermetiq 1.0.4 (contract 1.1.0) upgrades in order: upgrade
 this chart to 1.1.0 first, then apply the module from `hermetiq-v1.1.0`.
 Targets reports BigQuery analytics as unavailable until the new refresh
 publishes. See
-[Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.0.0](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#operations).
+[Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.1.0](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#operations).
 
 ### Chart steps
 
@@ -1279,7 +1278,7 @@ and the message names the value:
   `partitionMaintenance` is enabled. Retention would not wait for the
   streams.
 - `olap.bigquery.enabled` with `images.bepNats.apiTag` older than 1.1.0. The
-  module's contract 2.0.0 replaces the target trend tables and adds test
+  module's contract 2.1.0 replaces the target trend tables and adds test
   tags, and an older API would read tables that no longer refresh.
 - `olap.cdc.replicationSlots.enabled` without the prefix or the password
   Secret, or with `images.bepNats.bootstrapTag` older than 1.0.4.
@@ -1428,7 +1427,7 @@ With `routing.provider: gateway`, the chart renders Envoy Gateway
 
 | Kind | Purpose | Toggle |
 |---|---|---|
-| `BackendTrafficPolicy` | Active health checks and route timeouts for the BEP, gRPC API, `bbcal`, web API, and MCP routes; timeouts for the dashboard BFF | `gateway.healthChecks.enabled`, `gateway.timeouts.enabled` |
+| `BackendTrafficPolicy` | Active health checks and route timeouts for the BEP, gRPC API, web API, and MCP routes; timeouts for the dashboard BFF | `gateway.healthChecks.enabled`, `gateway.timeouts.enabled` |
 | `SecurityPolicy` | CORS for the BEP gRPC, API gRPC, API web, and MCP routes | `gateway.cors.enabled` |
 | `ClientTrafficPolicy` | [Client connection tuning](#client-connection-tuning-for-high-rtt-clients) | `gateway.clientTrafficPolicy.enabled`, off by default |
 | `EnvoyPatchPolicy` | Preserve gRPC-web on the dashboard's same-origin API path | `gateway.dashboardGrpcWeb.enabled`, on by default |
@@ -1474,7 +1473,6 @@ route, named `<route>-traffic`, from the values it uses on Envoy Gateway:
 | `api-web` | `300s` | The dashboard host, with credentials |
 | `dashboard` | `300s` | None; the dashboard calls its own host |
 | `mcp` | `300s` | Any `https://` origin, without credentials |
-| `bbcal-grpc`, when `gateway.routes.bbcalGrpcEnabled` is true | `0s` | None |
 
 The request timeouts come from `gateway.timeouts.<route>.requestTimeout`, and
 with `assistant.enabled: true` the API gRPC and dashboard routes get at least
@@ -1626,7 +1624,6 @@ assistant enabled, the API and dashboard bounds are raised to at least
 |---|---|---|
 | `bepGrpc` | `0s` | `0s` |
 | `apiGrpc` | `300s` | not set |
-| `bbcalGrpc` | `0s` | `0s` |
 | `apiWeb` | `300s` | not set |
 | `dashboard` | `300s` | not set |
 | `mcp` | `300s` | `0s` |
@@ -1656,13 +1653,6 @@ clients half-close immediately. That explains the defaults:
   trends query, and an Envoy reset surfaces as a generic gRPC error, not as a
   query timeout. The route is bounded, not disabled, and 300 seconds matches
   the Contour and GKE providers.
-- `bbcalGrpc`: rendered only when `gateway.routes.bbcalGrpcEnabled: true`.
-  Users are given this route as their Bazel `--remote_cache` endpoint, so it
-  carries server-streaming `ByteStream/Read`, client-streaming
-  `ByteStream/Write`, and unary CAS and AC calls. `ByteStream/Read` is the
-  worst case: the client half-closes immediately, so a 15-second cap covers
-  the entire blob download. The defaults mirror the Buildbarn chart's frontend
-  timeouts.
 - `apiWeb`: REST and gRPC-web traffic on the external API hostname. Analytics
   queries receive the same bound as `apiGrpc`.
 - `dashboard`: same-origin browser REST and gRPC-web calls through the
@@ -2646,10 +2636,8 @@ publisher:
   trustedCalCidrs: "10.244.0.0/16"
 ```
 
-If you enable `gateway.routes.bbcalGrpcEnabled`, external requests reach the
-publisher from your Gateway's proxy Pods. Keep those Pods' addresses out of
-`trustedCalCidrs`: use the Buildbarn workers' narrower range instead of the
-whole pod CIDR.
+The chart publishes no external route for completed-action calls: Buildbarn
+reaches the publisher Service inside the cluster.
 
 `GRPC_AUTH_TRUSTED_XFCC_CIDRS`, which would let peers assert
 `x-forwarded-client-cert`, is deliberately never set. Nothing in this chart
@@ -3183,8 +3171,7 @@ application release that matches the chart.
 
 The dashboard's Quickstart page shows Bazel remote-cache instructions built
 from `dashboard.remoteCacheUrl`. Left empty, it is the on-prem Buildbarn
-frontend convention, `grpcs://bb.<hosts.domainBase>`, or the `bbcal` host when
-that route is enabled. Set it when Buildbarn uses a separate domain or an
+frontend convention, `grpcs://bb.<hosts.domainBase>`. Set it when Buildbarn uses a separate domain or an
 overridden frontend gRPC host:
 
 ```yaml
@@ -4396,7 +4383,7 @@ instead. Two points are specific to this chart:
   and pass a `--timeout` that covers the hook.
 - With the BigQuery analytics store, upgrade Hermetiq first, then apply the
   module from the 1.1.0 release; see
-  [Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.0.0](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#operations).
+  [Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.1.0](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#operations).
 
 ## Troubleshooting
 

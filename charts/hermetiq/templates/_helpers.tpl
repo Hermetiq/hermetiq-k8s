@@ -158,15 +158,9 @@ imagePullSecrets:
 {{- include "hermetiq-core.host" (dict "root" . "value" .Values.hosts.mcp "subdomain" "mcp" "name" "hosts.mcp") -}}
 {{- end -}}
 
-{{- define "hermetiq-core.bbcalGrpcHost" -}}
-{{- include "hermetiq-core.host" (dict "root" . "value" .Values.hosts.bbcalGrpc "subdomain" "bbcal" "name" "hosts.bbcalGrpc") -}}
-{{- end -}}
-
 {{- define "hermetiq-core.dashboardRemoteCacheUrl" -}}
 {{- if .Values.dashboard.remoteCacheUrl -}}
 {{- tpl .Values.dashboard.remoteCacheUrl . -}}
-{{- else if .Values.gateway.routes.bbcalGrpcEnabled -}}
-{{- printf "grpcs://%s" (include "hermetiq-core.bbcalGrpcHost" .) -}}
 {{- else if .Values.hosts.domainBase -}}
 {{- printf "grpcs://bb.%s" (tpl .Values.hosts.domainBase .) -}}
 {{- end -}}

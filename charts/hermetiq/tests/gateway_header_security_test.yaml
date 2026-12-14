@@ -8,7 +8,6 @@ tests:
     set:
       routing.provider: gateway
       gateway.name: test-gateway
-      gateway.routes.bbcalGrpcEnabled: true
     asserts:
       - equal:
           path: spec.rules[0].filters[0].type
@@ -28,12 +27,6 @@ tests:
         documentSelector:
           path: metadata.name
           value: bep-cloud-grpc
-      - equal:
-          path: spec.rules[0].filters[0].requestHeaderModifier.remove[0]
-          value: x-forwarded-client-cert
-        documentSelector:
-          path: metadata.name
-          value: bbcal-grpc
 
   - it: strips untrusted forwarded client certificates from all gRPC HTTPRoutes
     templates:
@@ -41,7 +34,6 @@ tests:
     set:
       routing.provider: gateway-httproute-only
       gateway.name: test-gateway
-      gateway.routes.bbcalGrpcEnabled: true
     asserts:
       - equal:
           path: spec.rules[0].matches[0].method
@@ -79,12 +71,6 @@ tests:
         documentSelector:
           path: metadata.name
           value: bep-cloud-grpc
-      - equal:
-          path: spec.rules[0].filters[0].requestHeaderModifier.remove[0]
-          value: x-forwarded-client-cert
-        documentSelector:
-          path: metadata.name
-          value: bbcal-grpc
 
   - it: scopes gateway-cors-policy to this chart's routes and disables credentials on MCP CORS
     templates:

@@ -60,19 +60,20 @@ run "non_hermetiq_names_render_cleanly" {
   }
 
   assert {
-    condition     = google_service_account.refresh[0].account_id == "acme-target-trends" && length(google_cloud_scheduler_job.refresh) == 2
+    condition     = google_service_account.refresh[0].account_id == "acme-target-trends" && length(google_cloud_scheduler_job.refresh) == 3
     error_message = "refresh identity or jobs missing"
   }
 
   assert {
     condition = (
-      sort(keys(google_cloud_scheduler_job.refresh)) == tolist(["target-trends-refresh-v2", "test-facts-refresh"]) &&
+      sort(keys(google_cloud_scheduler_job.refresh)) == tolist(["target-facts-refresh", "target-trends-refresh-v2", "test-facts-refresh"]) &&
       contains(keys(google_bigquery_table.prepared), "target_trend_rollups_v2") &&
+      contains(keys(google_bigquery_table.prepared), "target_facts_v1") &&
       length([for name in keys(google_bigquery_table.prepared) : name if startswith(name, "target_trend_") && endswith(name, "_v1")]) == 0 &&
       contains(keys(google_bigquery_table.view_base), "test_tags") &&
       contains([for column in jsondecode(google_bigquery_table.prepared["test_summary_facts_v1"].schema) : column.name], "tags")
     )
-    error_message = "contract 2.0.0 target trend v2 family, test_tags view or test fact tags column missing"
+    error_message = "contract 2.1.0 target facts or target trend v2 family, test_tags view or test fact tags column missing"
   }
 }
 
@@ -539,7 +540,7 @@ run "existing_service_accounts" {
   }
 
   assert {
-    condition = length(google_cloud_scheduler_job.refresh) == 2 && alltrue([
+    condition = length(google_cloud_scheduler_job.refresh) == 3 && alltrue([
       for job in google_cloud_scheduler_job.refresh : job.http_target[0].oauth_token[0].service_account_email == "platform-olap-refresh@acme-analytics.iam.gserviceaccount.com"
     ])
     error_message = "refresh jobs don't run as the existing refresh account"

@@ -608,7 +608,7 @@ migrations. Before you start, follow the
 partition check, a Helm `--timeout` that covers the schema hook, and the
 checks to run afterwards. With the optional BigQuery analytics store, upgrade
 Hermetiq first, then apply the module from `hermetiq-v1.1.0` as described in
-[Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.0.0](iac/gcp-analytics/README.md#operations).
+[Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.1.0](iac/gcp-analytics/README.md#operations).
 The Buildbarn and BB Worker Operator chart versions are unchanged in this
 release.
 
