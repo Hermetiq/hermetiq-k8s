@@ -40,7 +40,7 @@ How this README is organized:
   covers the rest
 - [Hosts](#hosts)
 - [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, optional declared project settings, partitions
-- [BigQuery analytics (optional)](#bigquery-analytics-optional): analytics coverage and the [BigQuery setup guide](../../iac/gcp-analytics/README.md)
+- [BigQuery analytics (optional)](#bigquery-analytics-optional): analytics coverage and the [BigQuery setup guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md)
 - [Routing](#routing): providers, TLS, gateway policies for Envoy Gateway,
   kgateway and other implementations, timeouts
 - [Redis-compatible cache](#redis-compatible-cache)
@@ -84,7 +84,7 @@ How this README is organized:
 
 ## Migration guides
 
-For upgrades from 1.0.4 to 1.1.0, review the rollup cutover, database lock waits and post-upgrade checks in the [PostgreSQL upgrade guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/database-upgrade-from-1.0.4.md).
+For upgrades from 1.0.x to 1.1.0, follow the [PostgreSQL upgrade guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/database-upgrade-from-1.0.4.md): it covers the rollup cutover, database lock waits, a Helm `--timeout` long enough for the schema hook, and the checks to run afterwards. With [BigQuery analytics](#bigquery-analytics-optional), apply the analytics module from `hermetiq-v1.1.0` straight after the chart upgrade; see [Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.0.0](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#operations).
 
 > [!IMPORTANT]
 > For upgrades from a chart version earlier than `1.0.0`, follow the
@@ -102,7 +102,7 @@ For upgrades from 1.0.4 to 1.1.0, review the rollup cutover, database lock waits
 | `web-ui` | Deployment | Dashboard, behind an oauth2-proxy sidecar. | 80 |
 | `grafana-oauth2-proxy` | Deployment | Single sign-on proxy in front of an existing Grafana. | 80 |
 | `database-schema-bootstrap` | Job (Helm hook) | Creates and migrates the database schema on install and upgrade. | none |
-| `partition-maintenance`, `progresses-partition-maintenance`, `target-trends-refresh-short`, `target-trends-refresh-long` | CronJobs | Partition maintenance and trend refreshes. | none |
+| `partition-maintenance`, `progresses-partition-maintenance`, `target-trends-refresh-short`, and `target-trends-refresh-long` when `targetTrendsRefresh.longSchedule` is set | CronJobs | Partition maintenance and trend refreshes. | none |
 
 The chart also renders the `bep-nats` ServiceAccount and its Roles, ConfigMaps
 for shared settings and Grafana dashboards, PodDisruptionBudgets, two
@@ -152,7 +152,7 @@ Required for every install:
   [Authentication and SSO](#authentication-and-sso) lists what to register.
 - [ ] Project grants for the Bazel and CI identities that publish builds; see
   [Project access policy](#project-access-policy).
-- [ ] [PostgreSQL](#postgresql) 16 or newer with `pg_partman`.
+- [ ] [PostgreSQL](#postgresql) 16 or newer with `pg_partman` 5.x.
 - [ ] [NATS JetStream](#nats-jetstream) with at least three servers, or a
   one-replica stream configuration for a single-server test cluster.
 - [ ] [DragonflyDB or another Redis-compatible cache](#dragonflydb-or-redis).
@@ -197,8 +197,8 @@ place. Otherwise complete them first:
 PostgreSQL is Hermetiq's system of record; NATS is an ingest buffer and
 DragonflyDB is a rebuildable cache. Provision:
 
-- PostgreSQL 16 or newer, with the `pg_partman` extension installed on the
-  server.
+- PostgreSQL 16 or newer, with the `pg_partman` extension, version 5.x,
+  installed on the server.
 - A UTF-8 database owned by a dedicated Hermetiq user. The owner must be able
   to create and alter tables, indexes, functions, materialized views, and
   partitions.
@@ -343,10 +343,11 @@ links to the section that explains the block.
 
 | Block | Set | If you skip it | Details |
 |---|---|---|---|
-| `license` | `contactEmail` to a real work address; keep `agreement.accepted: true` | Rendering fails without both. The application rejects `example.com` addresses at startup. | [Licensing and trials](#licensing-and-trials) |
+| `license` | `contactEmail` to a real work address; keep `agreement.accepted: true` | Rendering fails without both. The application refuses to start with the starter's `build-team@example.com` placeholder. | [Licensing and trials](#licensing-and-trials) |
 | `hosts` | `domainBase` | Rendering fails. Your DNS, TLS, and OIDC callbacks must cover the hosts derived from it. | [Hosts](#hosts) |
 | `bootstrap` | `retentionDays`, `partitionInterval` | The starter's 30 days and 6-hour partitions are seeded at first install and cannot be changed through values later. The chart creates a default project either way. | [Partition policy](#partition-policy), [Default project](#default-project) |
 | `postgres` | `host`, `database`, `user`, `password.existingSecret` | Rendering fails, or the bootstrap hook fails when the Secret is missing. | [PostgreSQL and schema management](#postgresql-and-schema-management) |
+| `olap` | Leave commented out unless you run the BigQuery analytics store; set each part at the step its setup guide names | Analytics read PostgreSQL, with history limited to its retention. | [BigQuery analytics (optional)](#bigquery-analytics-optional) |
 | `routing`, `gateway` | `routing.provider`; `gateway.name` and, if needed, `gateway.namespace` | Rendering fails without `gateway.name`. On a controller other than Envoy Gateway, the starter's Envoy policy kinds fail to install; set `gateway.policies` to `kgateway` or `none` there. | [Routing](#routing), [Gateway policies](#gateway-policies) |
 | `redis` | `host`, `password.existingSecret` | Rendering fails. | [Redis-compatible cache](#redis-compatible-cache) |
 | `nats` | `url` | Rendering fails. Against a single-server NATS, no builds are ingested. | [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration) |
@@ -617,9 +618,8 @@ Rendering fails until acceptance is confirmed, and the install notes repeat
 the URL.
 
 `license.contactEmail` is required: rendering fails without a syntactically
-valid address. Use a real work address. The application refuses to start with
-an `example.com` address such as the starter's `build-team@example.com`
-placeholder.
+valid address. Use a real work address: the application refuses to start with
+the starter's `build-team@example.com` placeholder.
 
 ### Trial licenses
 
@@ -786,6 +786,11 @@ That has three consequences:
   no token mounted. Set `serviceAccount.create: false` with a pre-created
   ServiceAccount to bind it on the first install as well.
 
+Helm waits for the hook for at most `--timeout`, five minutes by default; the
+Job itself stops after `bootstrap.activeDeadlineSeconds` (two hours by
+default). An upgrade with long migrations, such as 1.0.x to 1.1.0, needs a
+longer `--timeout`; see the [PostgreSQL upgrade guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/database-upgrade-from-1.0.4.md).
+
 Setting `bootstrap.hook.enabled: false` turns the Job into an ordinary release
 resource named `database-schema-bootstrap-<revision>`, removed
 `bootstrap.ttlSecondsAfterFinished` seconds after it finishes. Helm then no
@@ -850,7 +855,7 @@ Requirements only when enabling this option:
 #### The settings file
 
 If you choose to enable this option for a **new install**, copy and customize
-[`custom-values/project-settings.json`](../../custom-values/project-settings.json).
+[`custom-values/project-settings.json`](https://github.com/Hermetiq/hermetiq-k8s/blob/main/custom-values/project-settings.json).
 It declares project `0` and the `hermetiq` namespace, matching the installation
 guide's namespace and the chart's default project. Replace the `example.com`
 URLs and adjust both namespace references if Buildbarn runs elsewhere; also
@@ -980,7 +985,7 @@ certificate, bucket and Secret key with your installation's values:
 | `supportsBytestream` | Whether the client supports ByteStream |
 | `bytestreamUriHostAliases` | Host aliases recognized in ByteStream URIs |
 | `oauth2ClientCredentials` | OAuth 2 client-credentials configuration; the client secret must reference a Secret key |
-| `googleIdTokenAudience` | Audience for a Google service-account ID token from the GKE metadata server; requires verified TLS and a matching address/audience entry in `app.rpcGoogleIdTokenTargets`. See [Google-authenticated cache reads](../../docs/google-cache-read-authentication.md); requires application 1.1.0 or later. |
+| `googleIdTokenAudience` | Audience for a Google service-account ID token from the GKE metadata server; requires verified TLS and a matching address/audience entry in `app.rpcGoogleIdTokenTargets`. See [Google-authenticated cache reads](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/google-cache-read-authentication.md); requires application 1.1.0 or later. |
 
 The file never changes the default project, the Access tab's group bindings
 (use `authorization.groupBindings`; see [Project access policy](#project-access-policy)), dashboard
@@ -1074,22 +1079,18 @@ has the partition arithmetic for long retention windows.
 |---|---|---|---|
 | `partition-maintenance` | `partitionMaintenance` | `0 1 * * *` | `pg_partman` maintenance for the analytics tables |
 | `progresses-partition-maintenance` | `progressesPartitionMaintenance` | `15 * * * *` | The same for `public.progresses` |
-| `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Refreshes the hourly rollups shared by every target-trends window |
-| `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | Disabled (`""`) | Optional extra legacy schedule; repeats the same all-window refresh |
+| `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Folds finished builds into the hourly target, critical-path and test trend rollups, and fills retained history newest first. By default a build is counted two hours after it finishes. |
+| `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | Disabled (`""`) | Optional second schedule for the same refresh; usually leave it disabled |
 
 Target refresh uses a five-minute per-statement limit, a 45-minute Kubernetes
 active deadline, and no immediate failed-Job retries. The hourly schedule tries
 again on its next tick. `statementTimeout`, `activeDeadlineSeconds` and
 `backoffLimit` can be overridden under `targetTrendsRefresh`.
 
-The newest-first refresh order, per-bucket commits and 40-minute refresh-pass
-budget require a BEP image containing the refreshed `dbadmin` implementation;
-updating the chart alone does not change the command inside an older image.
-The chart passes only the existing `--statement-timeout` flag so images without
-the new optional `--run-timeout` flag still start. Those images remain bounded
-by Kubernetes' 45-minute active deadline; the updated image also applies its
-40-minute command default. A scheduled refresh can continue remaining history
-on subsequent runs.
+Each refresh pass stops after 40 minutes and commits as it goes, so the next
+run continues where it left off. Turning `targetTrendsRefresh` off stops
+target, critical-path and test trends from updating. The CronJobs run the
+schema bootstrap image (`images.bepNats.bootstrapTag`).
 
 Watch their most recent Jobs. The partitioned tables have no default
 partition: the schema bootstrap Job (`dbadmin migrate`) and the maintenance
@@ -1125,17 +1126,21 @@ PostgreSQL.
 
 The store is provisioned outside the chart, by the OpenTofu module in
 `iac/gcp-analytics`. Follow its
-[setup guide](../../iac/gcp-analytics/README.md): it has the prerequisites,
+[setup guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md): it has the prerequisites,
 the order of the applies and a check for each one. The module builds the same
 tables and views as Hermetiq Cloud's store. It needs a GKE cluster with
-Workload Identity and application images 1.1.0 or later. Upgrading a store
-from 1.0.4 has its own steps; see
-[Upgrading from contract 1.1.0](../../iac/gcp-analytics/README.md#operations).
+Workload Identity and application images 1.1.0 or later.
+
+A store set up with Hermetiq 1.0.4 (contract 1.1.0) upgrades in order: upgrade
+this chart to 1.1.0 first, then apply the module from `hermetiq-v1.1.0`.
+Targets reports BigQuery analytics as unavailable until the new refresh
+publishes. See
+[Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.0.0](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#operations).
 
 ### Chart steps
 
 Two steps of the guide's
-[apply order](../../iac/gcp-analytics/README.md#apply-order) are chart
+[apply order](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#apply-order) are chart
 upgrades.
 
 1. **Publications and replication slots** (guide step 3), after the module's
@@ -1197,7 +1202,7 @@ upgrades.
    Targets and Test Analytics report analytics as unavailable until their
    first refresh publishes, about 15 minutes after the module's views apply.
    That is expected; the guide's
-   [What to expect after turning it on](../../iac/gcp-analytics/README.md#what-to-expect-after-turning-it-on)
+   [What to expect after turning it on](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#what-to-expect-after-turning-it-on)
    explains it.
 
 | Value | Default | Meaning |
@@ -1260,7 +1265,8 @@ Google account. That account needs READER on the analytics dataset and
 - **Otherwise**, let the module create the reader, with `reader_ksa` set to
   this chart's service account (`bep-nats` in the release namespace by
   default). The module grants both roles and the Workload Identity binding.
-  Then set `gcpWorkloadIdentity.serviceAccount` to the module's
+  Then set `gcpWorkloadIdentity.enabled: true` and
+  `gcpWorkloadIdentity.serviceAccount` to the module's
   `reader_service_account` output.
 
 ### Rendering checks
@@ -1293,7 +1299,7 @@ Set `olap.bigquery.enabled: false` and upgrade. The API reads PostgreSQL
 again, with PostgreSQL's retention as the limit on history, and the store is
 untouched. Leave `olap.cdc` as it is while the streams exist. To remove the
 store, follow
-[Removing the store](../../iac/gcp-analytics/README.md#operations) in the
+[Removing the store](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#operations) in the
 guide: the slots, `olap.cdc` and the streams have to go in the right order.
 
 ### Freshness alerts
@@ -1309,9 +1315,8 @@ refresh publishes, for the `target_trends` and `test_facts` families:
 | `OLAPPublicationMissing` | No marker for 1h and none stale in 7d, as before a new install's first refresh | warning |
 | `OLAPPublicationStatusAbsent` | No API pod has reported the metric for 30m, so the other two can't fire. | warning |
 
-It needs the VictoriaMetrics operator CRDs, the API's OTLP metrics
-(`otel.endpoint`) reaching that VictoriaMetrics, and application images 1.0.4
-or later.
+It needs the VictoriaMetrics operator CRDs and the API's OTLP metrics
+(`otel.endpoint`) reaching that VictoriaMetrics.
 
 The rules group `by (family)`. When several installs share one metrics store,
 add the labels that tell them apart with `olap.bigquery.alerts.groupBy`, or
@@ -1325,7 +1330,7 @@ your operator picks it up.
 
 These alerts cover a refresh that stops publishing. The module's own Cloud
 Monitoring alert covers a refresh that fails; see
-[Alerting](../../iac/gcp-analytics/README.md#alerting) in the guide.
+[Alerting](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#alerting) in the guide.
 
 ## Routing
 
@@ -1806,11 +1811,9 @@ Only the build-tool stream is replicated, because the whole ingest path
 depends on it; that is why [NATS needs three servers](#nats-jetstream). At
 startup, Hermetiq updates managed streams' `maxAge` and any configured
 positive `maxBytes` limit in place. It also repairs the action dead-letter
-stream's subjects to accept current and legacy publishers. Other subjects, storage,
+stream's subjects, keeping its retained messages. Other subjects, storage,
 replicas and retention policy keep their live values; changing the JSON alone
-does not update them. The
-[BB CAL dead-letter repair](#repair-the-bb-cal-dead-letter-stream) below
-covers streams created with the older subject pattern. To change the
+does not update them. To change the
 configuration file, copy the packaged file, edit it, and point
 `nats.streamConfig.existingConfigMap` at your own ConfigMap:
 
@@ -1870,8 +1873,8 @@ Enable this only when actions without ingested BEP invocations are expected
 and their analytics are not needed. An action can arrive before its BEP
 invocation: dropping on the first miss loses that action's analytics even
 if the invocation arrives later. Changing the value rolls the subscriber
-Deployments. Configure this through the value above, rather than duplicating
-the variable in `subscriber.env`.
+Deployments. Configure this through the value above: the chart refuses
+`BBCAL_DROP_UNKNOWN_INVOCATIONS` in `subscriber.env`.
 
 ### Build event backpressure
 
@@ -1894,6 +1897,10 @@ although the build succeeded. To ride out a few minutes of backpressure:
 - Leave the BES route without a Gateway timeout, so that `--bes_timeout` is
   the only limit; see [Route timeouts](#route-timeouts) and
   [Other Gateway API implementations](#other-gateway-api-implementations).
+  On Contour, ingress-nginx and GKE the BES route shares the 300-second
+  bound of `contour.httpProxy.responseTimeout`,
+  `ingress.grpc.proxyReadTimeoutSeconds` and `proxySendTimeoutSeconds`, or
+  `gateway.gke.backendPolicy.timeoutSec`; raise it above `--bes_timeout`.
 - Size NATS rather than the publisher. More publisher replicas don't help,
   because the wait is on JetStream. Run three NATS servers with the CPU,
   memory and low-latency disk in
@@ -1966,11 +1973,14 @@ subscriber:
   workerMetrics:
     enabled: true
 victoriaMetrics:
-  baseUrl: http://prometheus.monitoring.svc.cluster.local:9090
+  baseUrl: http://vmselect-vmks.hermetiq.svc.cluster.local:8481/select/0/prometheus
 ```
 
-Use a Prometheus-compatible base URL reachable from every subscriber; the
-client appends `/api/v1/query`. An explicit endpoint is required when this
+`victoriaMetrics.baseUrl` is shared by the API and the subscribers, and the
+starter's vmselect URL already works for both. Point it at Prometheus only if
+the API's metrics tools are off or read from the same store. Use a
+Prometheus-compatible base URL reachable from every subscriber; the client
+appends `/api/v1/query`. An explicit endpoint is required when this
 feature is enabled. For VictoriaMetrics, use the vmselect URL described
 above. This setting queries an existing store; it does not install one or
 enable scraping. The default worker-enrichment queries work with Prometheus;
@@ -2106,7 +2116,7 @@ chart default is off.
 Workload identity gives the Hermetiq Pods a cloud identity without stored
 keys. Features that use it include [progress log storage](#progress-log-storage),
 trace profiles, output files, [BigQuery analytics](#bigquery-analytics-optional) and
-[Google-authenticated cache reads](../../docs/google-cache-read-authentication.md).
+[Google-authenticated cache reads](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/google-cache-read-authentication.md).
 The object-storage features support Google Cloud Storage and Azure Blob
 Storage; progress log storage also supports
 [S3-compatible stores](#s3-compatible-storage). Remove the starter's GCP block
@@ -2188,6 +2198,7 @@ and repository URL normalization. Configure administrator groups under
 | `app.victoriaLogsEnabled` | `false` | | VictoriaLogs-backed tools and RBE Kubernetes events; see [VictoriaLogs](#victorialogs) |
 | `app.costReportTickerEnabled`, `app.openCostUrl` | `false`, empty | | OpenCost-backed cost reporting; see [Cost reporting](#cost-reporting) |
 | `app.rawBepExportEnabled`, `app.rawBepExportBucket` | `false`, empty | | A separate archive of raw build events in a GCS bucket or Azure container, given as a bare name. It is unrelated to [progress log storage](#progress-log-storage). |
+| `app.rpcGoogleIdTokenTargets` | `{}` | | Cache endpoints and the Google ID-token audience each may receive, for Google-authenticated cache and profile reads on GKE; see [Google-authenticated cache reads](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/google-cache-read-authentication.md) |
 | `app.terminationGracePeriodSeconds` | `90` | | Termination grace for the API, publisher, and subscriber Pods. Keep it above the application's 80-second shutdown timeout, which in turn exceeds its 45-second endpoint drain. |
 
 The remaining `app` values (`environment`, `otelInterval`, `buildIdMode`,
@@ -2251,7 +2262,8 @@ publisher keys, as described below. Use the exact issuer string that appears in 
 including a trailing slash if there is one.
 
 The issuer cannot supply the token audiences or the Buildbarn trust boundary.
-The next two sections cover those.
+[gRPC authentication](#grpc-authentication) and
+[Completed Action Logger trust](#completed-action-logger-trust) cover those.
 
 ### gRPC authentication
 
@@ -2278,7 +2290,7 @@ publisher, choose one configuration mode each.
    | Workload | Audience value | Default |
    |---|---|---|
    | Publisher | `publisher.jwks.audience` | `https://bep.<hosts.domainBase>`, or `https://<hosts.bepGrpc>` when that host is overridden. Register it with the IdP and configure Bazel's BEP token to match. |
-   | API | `api.jwt.audience` | The dashboard's oauth2-proxy client ID, read from the client Secret. The chart always adds the MCP resource URLs to it. If the dashboard oauth2-proxy is disabled, set this value; the chart refuses to render otherwise. |
+   | API | `api.jwt.audience` | The dashboard's oauth2-proxy client ID, read from the client Secret. The chart always adds the MCP resource URLs to it. |
 
    Group membership is read from the claim named by `api.jwt.groupsClaim` and
    `publisher.jwks.groupsClaim`, both `hermetiq/roles` by default. For example,
@@ -2301,7 +2313,8 @@ because that would produce duplicate or conflicting entries.
 `app.grpcAuthUserProvider`.
 
 Buildbarn's completed-action calls carry no token. They are admitted only
-through `publisher.trustedCalCidrs`, described next.
+through `publisher.trustedCalCidrs`; see
+[Completed Action Logger trust](#completed-action-logger-trust).
 
 ### Independent publisher signing keys and rotation
 
@@ -2399,10 +2412,8 @@ publisher enforcement back on requires appropriate project grants for publishing
 callers.
 
 **Publisher image compatibility:** the `v1.0.0` application rejects
-`ENFORCE_PUB_AUTHZ=false` with an enforced policy at startup. Disabling publisher
-enforcement requires a publisher image that supports this combination; select
-its tag and matching digest with `images.bepNats.pubTag` and
-`images.bepNats.pubDigest`. The chart keeps the policy enforced rather than
+`ENFORCE_PUB_AUTHZ=false` with an enforced policy at startup; the chart's
+default images support it. The chart keeps the policy enforced rather than
 switching the publisher to legacy authorization, which would also relax its
 query/project RPCs.
 
@@ -2555,16 +2566,18 @@ authorization; see [Grafana SSO](#grafana-sso).
 
 `api.jwt.profiles` and `publisher.jwks.profiles` optionally replace the
 single-issuer settings. Each entry supplies `name`, `issuer`, `audiences`,
-`principalKind: human|service`, `credentialUse: browser|build`, and exactly one
-of `jwksUrl`, `jwksInline` (JSON string), or `existingSecret` with optional
+`principalKind: human|service` (omitted with `classification: entra`, which
+also needs `userIdClaim: oid`), `credentialUse: browser|build|mcp`, and exactly
+one of `jwksUrl`, `jwksInline` (JSON string), or `existingSecret` with optional
 `existingSecretKey` (default `jwks.json`). Optional `userIdClaim`, `userIdPrefix`,
-`groupsClaim`, `allowedAlgs` and refresh durations apply independently. Preserve
+`groupsClaim`, `nameClaim`, `allowedAlgs` and refresh durations apply independently. Preserve
 existing IDs; reserve separate nonempty prefixes for distinct issuers. Project
 and groups claims are optional for CI credentials; current project grants still
 control authorization. The API sidecar delegates verification to the core in
 profile mode and strips asserted identity/XFCC. Secret directory mounts permit
-key rotation; inline keys require a rollout. See `ci-values/ci.yaml` for a
-render-only fixture; its image tags and credentials are not for deployment.
+key rotation; inline keys require a rollout. See
+[`custom-values/hermetiq-values-entra.yaml`](https://github.com/Hermetiq/hermetiq-k8s/blob/main/custom-values/hermetiq-values-entra.yaml)
+for a worked profile example.
 
 ### Optional SCIM provisioning
 
@@ -2633,6 +2646,11 @@ publisher:
   trustedCalCidrs: "10.244.0.0/16"
 ```
 
+If you enable `gateway.routes.bbcalGrpcEnabled`, external requests reach the
+publisher from your Gateway's proxy Pods. Keep those Pods' addresses out of
+`trustedCalCidrs`: use the Buildbarn workers' narrower range instead of the
+whole pod CIDR.
+
 `GRPC_AUTH_TRUSTED_XFCC_CIDRS`, which would let peers assert
 `x-forwarded-client-cert`, is deliberately never set. Nothing in this chart
 terminates mTLS in front of the publisher, so client-certificate identities
@@ -2673,7 +2691,9 @@ is a worked IdP example.
 
 Installation administrators manage access across Hermetiq. With the default
 single-issuer configuration and no `authorization.administratorGroups` override,
-the verified `hermetiq-admin` group grants this access. For example, the browser's
+the verified `hermetiq-admin` group grants this access. The starter values set
+an explicit `administratorGroups` entry, so replace its example group with
+yours. For example, the browser's
 verified ID token would include:
 
 ```json
@@ -2807,12 +2827,12 @@ not undo already stored group membership. The completed hook Job remains
 available until the next hook run. For release `hmq` in namespace `hermetiq`,
 inspect its result with `kubectl -n hermetiq logs job/hmq-admin-roster`.
 For a Google Workspace deployment,
-see [Assessing a Google Workspace administrator roster](../../docs/google-workspace-admin-roster.md).
+see [Assessing a Google Workspace administrator roster](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/google-workspace-admin-roster.md).
 
 ### Dashboard sign-in
 
 The dashboard runs behind an oauth2-proxy sidecar
-(`dashboard.oauth2Proxy.enabled`, default `true`). It reads its client
+(`dashboard.oauth2Proxy.enabled`, which must stay `true`). It reads its client
 credentials from the Secret named by
 `dashboard.oauth2Proxy.client.existingSecret`:
 
@@ -2903,8 +2923,7 @@ By default the chart puts an oauth2-proxy in front of Grafana.
 `grafana-oauth2-proxy` Deployment and Service and points the Grafana route at
 that proxy. It reuses `oauth2-proxy-config-web-ui` and the
 `oauth2-proxy-client` Secret, so it shares the dashboard session. The chart
-renders the shared ConfigMap whenever the Grafana proxy uses it, even with
-dashboard sign-in disabled.
+renders the shared ConfigMap whenever the Grafana proxy uses it.
 
 The proxy and the route render only while `gateway.routes.grafanaEnabled` is
 `true`, which is the default. The proxy forwards to the Grafana Service named
@@ -2947,7 +2966,7 @@ persistent storage or an external database. Restarting a pod whose database is
 on `emptyDir` discards its users, role assignments, and locally saved dashboards;
 preserve that data before applying configuration changes.
 
-The [starter VictoriaMetrics values](../../custom-values/victoriametrics-values.yaml)
+The [starter VictoriaMetrics values](https://github.com/Hermetiq/hermetiq-k8s/blob/main/custom-values/victoriametrics-values.yaml)
 also create a Grafana backend NetworkPolicy through the Grafana chart's
 `extraObjects`. It permits only the same-namespace Hermetiq Grafana proxy and
 the VictoriaMetrics agent belonging to that metrics release. The metrics agent
@@ -3216,7 +3235,8 @@ unknown fields and never renders raw HTML from this file.
 **Values:** `serviceAccount`, `rbac`. The starter keeps
 `rbac.mode: namespace`.
 
-All workloads share one ServiceAccount, `bep-nats`.
+All workloads share one ServiceAccount, `bep-nats`, except the optional
+administrator roster Job, which has its own.
 
 ### Token mounting
 
@@ -3776,7 +3796,7 @@ The input and output rates must be greater than zero. An entry replaces a
 built-in entry with the same key, so give all four rates. Models that a
 policy sets for an agent or a `modelRouting` tier need entries too.
 
-A model without a price no longer stops the API from starting. The API logs a
+A model without a price does not stop the API from starting. The API logs a
 warning that names the key to add and records that model's usage at zero
 cost, and the Barn Owl panel shows spend as not fully measured. The 24-hour
 token limits still apply to that model, but the cost limit does not cap its
@@ -3786,10 +3806,10 @@ spend.
 
 `assistant.streamTimeoutSeconds` (default 660) allows the default ten-minute
 turn deadline plus headroom. It applies to the API gRPC route for Envoy
-Gateway, Contour, and ingress-nginx, and to the API Service's GKE backend
-policy. GKE shares that Service policy across the API ports, including REST
-and MCP. Envoy Gateway also applies it to the dashboard route carrying
-same-origin browser gRPC-web streams. Publisher timeouts are unchanged.
+Gateway, kgateway, Contour, and ingress-nginx, and to the API Service's GKE
+backend policy. GKE shares that Service policy across the API ports, including
+REST and MCP. Envoy Gateway and kgateway also apply it to the dashboard route
+carrying same-origin browser gRPC-web streams. Publisher timeouts are unchanged.
 
 Raise the streaming timeout whenever you raise the assistant's turn deadline,
 and check the total response timeout of any external load balancer.
@@ -3953,9 +3973,9 @@ To work out the numbers from your own workload, start with the
 
 4. **PostgreSQL.**
 
-   - Partitions. With 15 time-partitioned analytics tables, a `6 hour`
-     interval creates 60 child partitions per day, or 1,800 child tables over
-     30 days, which keeps active B-tree indexes compact in memory for
+   - Partitions. More than 30 analytics tables follow
+     `bootstrap.partitionInterval`, so a `6 hour` interval creates about 130
+     child partitions per day, or about 3,800 child tables over 30 days, which keeps active B-tree indexes compact in memory for
      high-write clusters. For retention windows of 60 to 90 days or more,
      either choose `bootstrap.partitionInterval: 12 hour` or `1 day` before
      the first install, or raise PostgreSQL's `max_locks_per_transaction` to
@@ -4020,8 +4040,9 @@ another writable directory.
 > `pod-security.kubernetes.io/enforce: privileged`. Otherwise deploy Buildbarn
 > and its workers in a separate namespace, referenced through
 > `bootstrap.projectNamespace`, so that the Hermetiq namespace can enforce
-> `restricted`. The Buildbarn and worker operator READMEs describe which
-> configurations need which level.
+> `restricted`. Then grant the `bep-nats` ServiceAccount the same reads in that
+> namespace; see [RBAC rules](#rbac-rules). The Buildbarn and worker operator
+> READMEs describe which configurations need which level.
 
 On OpenShift, let the `restricted-v2` SCC assign IDs from the namespace range:
 
@@ -4084,7 +4105,7 @@ there the port admits `ingressFrom` plus `metricsFrom`, and any source while
 For egress rules or other selectors, add policies through `extraObjects` or
 alongside the release. Select Pods by `app.kubernetes.io/component`: `api`,
 `publisher`, `subscriber`, `dashboard`, `grafana-auth-proxy`, `maintenance`,
-or `bootstrap`.
+`bootstrap`, or `admin-roster`.
 
 Egress must reach:
 
@@ -4280,64 +4301,6 @@ kubectl -n hermetiq exec -it "$NATS_BOX" \
   -- nats stream purge BEP_DLQ_STREAM --force
 ```
 
-### Repair the BB CAL dead-letter stream
-
-Hermetiq v1.0.0 created `ACTION_DLQ_STREAM` with
-`bb_*.bbcal_dlq.>`, which does not match its published subjects such as
-`bb_3.bbcal_dlq.0`. In NATS, [`*` matches a whole subject token](https://docs.nats.io/nats-concepts/subjects),
-so it cannot match the partition suffix in `bb_*`. Failed DLQ publishes
-log `nats: no response from stream`.
-
-The v1.0.2 application fixes fresh stream creation: it publishes to
-`bb.bbcal_dlq.<partition>.<project>` and creates the stream with
-`bb.bbcal_dlq.>`. An upgrade to v1.0.2 preserves an existing stream's
-subjects, so an older stream still needs repair. A manual subject edit
-also survives subscriber restarts on v1.0.2; startup does not
-delete and recreate the stream.
-
-Hermetiq v1.0.3 repairs these subjects automatically at startup, preserving
-retained messages and unrelated subjects. Use the manual procedure below for
-older application images or to repair the stream before upgrading.
-
-Use explicit subjects to accept both versions during an upgrade:
-`bb.bbcal_dlq.>` plus `bb_0.bbcal_dlq.>` through
-`bb_15.bbcal_dlq.>` for 16 partitions. Adjust the prefix, stream name and
-partition count to the installation. Although `*.bbcal_dlq.>` matches both
-subject formats, it can overlap another installation's DLQ or be rejected
-by NATS for overlapping reserved JetStream API subjects. Keep the subjects
-scoped to this installation.
-
-Export the live configuration, remove the broken subject, and add the
-replacements while preserving other subject entries and settings. These
-commands use the `NATS_BOX` variable above, require local `jq`, and target
-the default stream and `bb` prefix with 16 partitions. Review the diff shown
-by `nats stream edit` before confirming it:
-
-```bash
-kubectl -n hermetiq exec "$NATS_BOX" \
-  -- nats stream info ACTION_DLQ_STREAM --json \
-  > ACTION_DLQ_STREAM.before.json
-jq '.config | .subjects |=
-  (map(select(. != "bb_*.bbcal_dlq.>")) + ["bb.bbcal_dlq.>"] +
-   [range(0; 16) | "bb_\(.).bbcal_dlq.>"] | unique)' \
-  ACTION_DLQ_STREAM.before.json > ACTION_DLQ_STREAM.config.json
-kubectl -n hermetiq exec -i "$NATS_BOX" \
-  -- sh -c 'cat > /tmp/action-dlq-config.json' \
-  < ACTION_DLQ_STREAM.config.json
-kubectl -n hermetiq exec -it "$NATS_BOX" \
-  -- nats stream edit ACTION_DLQ_STREAM --config /tmp/action-dlq-config.json
-kubectl -n hermetiq exec "$NATS_BOX" \
-  -- nats stream info ACTION_DLQ_STREAM
-```
-
-This updates the stream in place and preserves retained messages; no stream
-deletion is needed. Confirm its subjects and watch subscriber logs for new
-DLQ publish errors. Recovery of older failures depends on originals still
-being present in `ACTION_STREAM_<partition>`: the packaged defaults retain
-source action records for 30 minutes and DLQ records for 6 hours. Repairing
-the route does not restore expired records or automatically replay messages
-that have already exhausted their delivery attempts.
-
 ### Rotate Secrets
 
 Secrets injected as environment variables take effect only after the workload
@@ -4370,12 +4333,14 @@ rotated Secret.
 | `anthropic-api` | `grpc-api` |
 | `jev-api-key` | `grpc-api`, by changing `assistant.jev.rolloutChecksum` |
 
-Update a Secret without writing its value to disk:
+Update a Secret without writing its value to disk or shell history:
 
 ```bash
+read -rs DB_PASSWORD
 kubectl -n hermetiq create secret generic postgres-db \
-  --from-literal=password='<new-password>' \
+  --from-literal=password="$DB_PASSWORD" \
   --dry-run=client -o yaml | kubectl apply -f -
+unset DB_PASSWORD
 ```
 
 Coordinate database and cache credential changes with the corresponding
@@ -4393,7 +4358,7 @@ WEB_IMAGE=us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/hermetiq-web-ui:<tag>
 
 kubectl -n hermetiq set image deployment/grpc-api api="$CORE_IMAGE"
 kubectl -n hermetiq set image deployment/bep-nats-pub bep-nats="$CORE_IMAGE"
-kubectl -n hermetiq set image deployment/web-ui web-ui="$WEB_IMAGE"
+kubectl -n hermetiq set image deployment/web-ui prepare-dashboard-html="$WEB_IMAGE" web-ui="$WEB_IMAGE"
 
 for deployment in $(kubectl -n hermetiq get deploy \
   -l app.kubernetes.io/component=subscriber -o name); do
@@ -4424,6 +4389,14 @@ instead. Two points are specific to this chart:
   before the workloads roll. Back up PostgreSQL first.
 - `helm upgrade --wait` blocks while Pods are unready, which includes a
   lapsed license; see [Status and expiry](#status-and-expiry).
+- Upgrading from 1.0.x to 1.1.0 replaces the trend rollup tables and adds
+  partitioned tables, so the schema hook can run much longer than Helm's
+  default five-minute `--timeout`. Follow the
+  [PostgreSQL upgrade guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/database-upgrade-from-1.0.4.md)
+  and pass a `--timeout` that covers the hook.
+- With the BigQuery analytics store, upgrade Hermetiq first, then apply the
+  module from the 1.1.0 release; see
+  [Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.0.0](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#operations).
 
 ## Troubleshooting
 
@@ -4437,6 +4410,8 @@ README describes, by symptom.
 | Install fails with `no matches for kind "VMPodScrape"` | The VictoriaMetrics operator CRDs are not installed | [Dashboards and scrape objects](#dashboards-and-scrape-objects) |
 | Install fails on unknown kinds such as `BackendTrafficPolicy`, `SecurityPolicy` or `TrafficPolicy` | `gateway.policies` names an implementation that is not installed | Set `gateway.policies` to match your Gateway; see [Gateway policies](#gateway-policies) |
 | The schema bootstrap hook fails | The `postgres-db` Secret did not exist before the install, or the database prerequisites are not met | [PostgreSQL](#postgresql), [Bootstrap job](#bootstrap-job) |
+| `helm upgrade` times out while `database-schema-bootstrap` is still running | Helm's `--timeout` is shorter than the migrations | [Bootstrap job](#bootstrap-job), [PostgreSQL upgrade guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/database-upgrade-from-1.0.4.md) |
+| Trends are empty or cover a short window just after upgrading to 1.1.0 | The new rollups start at the next whole UTC hour, and the refresh job fills retained history over its next runs | [PostgreSQL upgrade guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/database-upgrade-from-1.0.4.md) |
 | Hermetiq Pods stay `Pending` | The default node selector requires amd64 Linux nodes | [Node scheduling](#node-scheduling) |
 | NATS Pods stay `Pending` | The JetStream PVCs are unbound because the StorageClass does not exist | [NATS JetStream](#nats-jetstream) |
 | Subscribers fail at startup and no builds appear | A single-server NATS cannot place the three-replica build stream | [Stream configuration](#stream-configuration) |
@@ -4457,7 +4432,7 @@ README describes, by symptom.
 | Signing out of the dashboard signs the user straight back in | `backendLogoutUrl` is not set | [Dashboard sign-in](#dashboard-sign-in) |
 | Dashboard API calls return HTTP 505 while `/auth/me` succeeds | Envoy translated gRPC-web before the dashboard's HTTP/1.1 BFF | [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding); verify the patch-policy extension, listener names, and `Programmed` status |
 | Subscriber logs show `no partition of relation "..." found for row` | No partition covers the row's time, usually because partition maintenance is failing and the premade partitions ran out | [Inspect database partitions](#inspect-database-partitions) |
-| The schema bootstrap hook fails after `olap.cdc` was set | The Datastream role doesn't exist, can read tables that aren't replicated, or its password Secret is missing | [BigQuery setup guide: Troubleshooting](../../iac/gcp-analytics/README.md#troubleshooting) |
+| The schema bootstrap hook fails after `olap.cdc` was set | The Datastream role doesn't exist, can read tables that aren't replicated, or its password Secret is missing | [BigQuery setup guide: Troubleshooting](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#troubleshooting) |
 | `partition-maintenance` fails with `not caught up` or `has no replication slot` | A Datastream stream is paused, stalled, not started or removed while `olap.cdc.publicationPrefix` is set | [Partition retention with replication](#partition-retention-with-replication) |
 | Targets or Test Analytics report analytics as unavailable with BigQuery on | The refresh marker is missing or older than 45 minutes | [Freshness alerts](#freshness-alerts) |
 | Cache views are empty | Shard counts differ, Action Cache Hit Tracker is off, or `app.cacheEventsEnabled` is `false` | [Cache-event analytics](#cache-event-analytics) |

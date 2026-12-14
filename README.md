@@ -72,6 +72,10 @@ configuration.
 > For staging replacement storage with Buildbarn chart 1.0.1, see the
 > [optional blue-green storage procedure](docs/migrate-to-1.0.0-buildbarn.md#optional-blue-green-storage-with-chart-101).
 
+Upgrading Hermetiq from 1.0.x to 1.1.0 runs one-time database migrations; follow
+the [PostgreSQL upgrade guide](docs/database-upgrade-from-1.0.4.md). See
+[Upgrading](#upgrading) for the BigQuery analytics module.
+
 ## Key features
 
 ### Hermetiq chart
@@ -237,11 +241,10 @@ configuration the Buildbarn chart renders, and the BB Worker Operator
 generates worker configuration for the same Buildbarn release, so mixing in
 another version of any one chart is not supported.
 
-The release PR updates the chart versions and README pins together. Tag the
-merged commit to publish the matching OCI packages. Maintenance PRs leave
-both version sets unchanged and describe their user-visible change in the
-chart's `artifacthub.io/changes` annotation. This guide documents the
-supported current state, not a cumulative release history.
+Each chart lists its user-visible changes in the `artifacthub.io/changes`
+annotation of its `Chart.yaml`, and each release has notes on the repository's
+GitHub Releases page. This guide documents the supported current state, not a
+cumulative release history.
 
 ## Installation
 
@@ -264,7 +267,7 @@ Clone this repository and copy the starter values into an environment-specific
 directory so future updates do not overwrite your configuration:
 
 ```bash
-git clone git@github.com:Hermetiq/hermetiq-k8s.git
+git clone https://github.com/Hermetiq/hermetiq-k8s.git
 cd hermetiq-k8s
 cp -R custom-values my-custom-values
 cd my-custom-values
@@ -339,7 +342,8 @@ namespace and should not be duplicated without explicit namespace scoping.
 Use your organization's OIDC provider (such as Auth0, Okta, or Microsoft Entra
 ID) when available. For Microsoft Entra ID, follow
 [Microsoft Entra ID](docs/entra-id.md): it covers the dashboard, builds, CI,
-Buildbarn and MCP clients, and replaces the two-application setup below. For a
+Buildbarn and MCP clients, and replaces the two-application setup below. Its
+Buildbarn settings need a Buildbarn chart release later than 1.0.2. For a
 test or evaluation deployment when a corporate IdP is not ready yet, create a
 free Auth0 developer tenant and follow the
 [Auth0 setup runbook](docs/mcp-auth0-runbook.md).
@@ -537,6 +541,7 @@ For Bazel client examples, start with [`examples/README.md`](examples/README.md)
 | [`docs/mcp-authentication.md`](docs/mcp-authentication.md) | MCP chart authentication, resource audiences, and IdP requirements |
 | [`docs/mcp-auth0-runbook.md`](docs/mcp-auth0-runbook.md) | Auth0 setup and MCP authentication troubleshooting |
 | [`docs/image-integrity.md`](docs/image-integrity.md) | Public signing keys and Cosign verification for charts and container images |
+| [`docs/database-upgrade-from-1.0.4.md`](docs/database-upgrade-from-1.0.4.md) | Database migrations, lock waits and post-upgrade checks when upgrading Hermetiq from 1.0.x to 1.1.0 |
 | [`docs/migrate-to-1.0.0.md`](docs/migrate-to-1.0.0.md) | Moving an installation from an earlier release to the `1.0.0` chart bundle |
 
 ## Shared chart conventions
@@ -581,7 +586,8 @@ An installation on a release older than `1.0.0` follows
 
 When a new chart version is released:
 
-1. Read the `Chart.yaml` release metadata and GitHub release notes.
+1. Read the release notes on the GitHub Releases page and the chart's
+   `artifacthub.io/changes` (`helm show chart oci://ghcr.io/hermetiq/<chart> --version <new-version>`).
 2. Compare the new defaults with the version currently deployed.
 3. Back up PostgreSQL and assess whether Buildbarn storage changes imply a cold
    cache; see
@@ -595,6 +601,16 @@ When a new chart version is released:
 5. Reuse the same custom values files, passed with `--values`, and verify
    every rollout before continuing. Do not use `--reuse-values` to change
    chart version: Helm then drops the new chart's defaults.
+
+**From Hermetiq 1.0.x to 1.1.0.** The Hermetiq upgrade runs one-time database
+migrations. Before you start, follow the
+[PostgreSQL upgrade guide](docs/database-upgrade-from-1.0.4.md): backup,
+partition check, a Helm `--timeout` that covers the schema hook, and the
+checks to run afterwards. With the optional BigQuery analytics store, upgrade
+Hermetiq first, then apply the module from `hermetiq-v1.1.0` as described in
+[Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.0.0](iac/gcp-analytics/README.md#operations).
+The Buildbarn and BB Worker Operator chart versions are unchanged in this
+release.
 
 Example defaults comparison:
 

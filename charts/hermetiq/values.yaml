@@ -303,9 +303,8 @@ olap:
     # A VictoriaMetrics VMRule that alerts when the Targets or Test Analytics
     # refresh marker isn't fresh, is missing, or stops being reported, so the
     # API refuses those reads. Rendered only with olap.bigquery.enabled.
-    # Needs the VictoriaMetrics operator CRDs, the API's OTLP
-    # metrics reaching that VictoriaMetrics (otel.endpoint), and application
-    # images that report hermetiq_olap_publication_status (v1.0.4 or later).
+    # Needs the VictoriaMetrics operator CRDs and the API's OTLP
+    # metrics reaching that VictoriaMetrics (otel.endpoint).
     alerts:
       enabled: false
       # Labels added to by (family) when several installs share one metrics
