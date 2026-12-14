@@ -153,6 +153,41 @@ tests:
               sizeLimit: 64Mi
         template: templates/deployment-dashboard.yaml
 
+  - it: directs subscriber temporary files to its writable mount with a read-only root filesystem
+    template: templates/deployment-subscribers.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[?(@.name == "bep-nats-sub")].env
+          content: {name: TMPDIR, value: /tmp/bep-tmp}
+          count: 1
+      - contains:
+          path: spec.template.spec.containers[?(@.name == "bep-nats-sub")].volumeMounts
+          content: {name: tmp-dir, mountPath: /tmp/bep-tmp}
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "bep-nats-sub")].volumeMounts[?(@.name == "tmp-dir")].readOnly
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: tmp-dir
+            emptyDir:
+              sizeLimit: 1Gi
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "bep-nats-sub")].securityContext.readOnlyRootFilesystem
+          value: true
+
+  - it: allows overriding subscriber TMPDIR without duplicate environment entries
+    template: templates/deployment-subscribers.yaml
+    set:
+      subscriber.env.TMPDIR: /tmp/bep-tmp/custom
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[?(@.name == "bep-nats-sub")].env
+          content: {name: TMPDIR, value: /tmp/bep-tmp/custom}
+          count: 1
+      - notContains:
+          path: spec.template.spec.containers[?(@.name == "bep-nats-sub")].env
+          content: {name: TMPDIR, value: /tmp/bep-tmp}
+
   - it: requests CPU for the API's grpc-auth-proxy sidecar
     asserts:
       - equal:

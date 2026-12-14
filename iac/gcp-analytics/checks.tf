@@ -3,8 +3,8 @@
 resource "terraform_data" "config_checks" {
   lifecycle {
     precondition {
-      condition     = split(".", local.manifest.contract_version)[0] == "1"
-      error_message = "unsupported OLAP contract version ${local.manifest.contract_version}; this module supports 1.x."
+      condition     = split(".", local.manifest.contract_version)[0] == "2"
+      error_message = "unsupported OLAP contract version ${local.manifest.contract_version}; this module supports 2.x."
     }
     precondition {
       condition = alltrue([

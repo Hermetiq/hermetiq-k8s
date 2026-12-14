@@ -38,12 +38,11 @@ tests:
     template: templates/gateway-routes.yaml
     set:
       gateway.policies: none
-      gateway.routes.bbcalGrpcEnabled: true
       assistant.enabled: true
       assistant.anthropic.apiKey.existingSecret: llm-key
     asserts:
       - hasDocuments:
-          count: 7
+          count: 6
       - isAPIVersion:
           of: gateway.networking.k8s.io/v1
 
@@ -186,23 +185,16 @@ tests:
           path: metadata.name
           value: mcp-traffic
 
-  - it: adds the bbcal route and drops CORS when it is off on kgateway
+  - it: drops CORS when it is off on kgateway
     template: templates/kgateway-policies.yaml
     set:
       gateway.policies: kgateway
-      gateway.routes.bbcalGrpcEnabled: true
       gateway.cors.enabled: false
     asserts:
       - hasDocuments:
-          count: 6
+          count: 5
       - notExists:
           path: spec.cors
-      - equal:
-          path: spec.timeouts.request
-          value: "0s"
-        documentSelector:
-          path: metadata.name
-          value: bbcal-grpc-traffic
 
   - it: refuses a CORS maxAge under one second on kgateway
     template: templates/kgateway-policies.yaml
