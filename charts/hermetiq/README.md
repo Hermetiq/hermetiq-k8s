@@ -34,7 +34,10 @@ How this README is organized:
 
 **Configure** (same order as `hermetiq-values.yaml`)
 
-- [Licensing and trials](#licensing-and-trials)
+- [Licensing and trials](#licensing-and-trials): agreement, trials, license
+  keys; the
+  [licensing guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md)
+  covers the rest
 - [Hosts](#hosts)
 - [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, optional declared project settings, partitions
 - [BigQuery analytics (optional)](#bigquery-analytics-optional): analytics coverage and the [BigQuery setup guide](../../iac/gcp-analytics/README.md)
@@ -57,6 +60,7 @@ How this README is organized:
 
 - [Progress log storage](#progress-log-storage)
 - [Cache-event analytics](#cache-event-analytics)
+- [Per-action detail without remote execution](#per-action-detail-without-remote-execution)
 - [RBE Infrastructure](#rbe-infrastructure)
 - [Barn Owl AI assistant](#barn-owl-ai-assistant)
 - [Cost reporting](#cost-reporting)
@@ -64,7 +68,8 @@ How this README is organized:
 **Production readiness**
 
 - [Large-scale deployments and high-throughput ingest](#large-scale-deployments-and-high-throughput-ingest)
-- [Security hardening](#security-hardening): pod security, network policies
+- [Security hardening](#security-hardening): pod security, network policies,
+  [outbound connections](#outbound-connections)
 
 **Operate**
 
@@ -372,7 +377,11 @@ afterwards, and the fourth fails without an error:
   [Stream partitions](#stream-partitions).
 - The license is bound to the UID of the release Namespace, which changes if
   the namespace is deleted and recreated; see
-  [License identity and state](#license-identity-and-state).
+  [License identity and state](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#license-identity-and-state).
+  Without a key, the install serves for 24 hours, so allow egress to the
+  license services or create the key Secret first; see
+  [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license)
+  and [Outbound connections](#outbound-connections).
 - An empty `publisher.trustedCalCidrs` drops Buildbarn's action telemetry; see
   [Completed Action Logger trust](#completed-action-logger-trust).
 
@@ -617,7 +626,8 @@ placeholder.
 With no license key configured, the application issues itself a 30-day trial
 against `license.contactEmail` on first start and stores the key in the
 `hermetiq-license-state` Secret. Trials are bound to the release Namespace;
-see [License identity and state](#license-identity-and-state).
+see
+[License identity and state](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#license-identity-and-state).
 
 Trial issuance needs outbound HTTPS to `license.saasUrl` (default
 `https://api.cloud-usc1.hermetiq.io`), and periodic validation needs
@@ -631,7 +641,8 @@ it up at their next scheduled validation: normally within 4 hours, or up to
 24 hours if the install has already lapsed. No cluster change is needed.
 
 Setting `license.trial.enabled: false` without a key leaves the install
-unlicensed, and its Pods go unready once the unlicensed tolerance lapses.
+unlicensed, and its Pods go unready once the unlicensed tolerance lapses; see
+[Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license).
 
 ### Paid license keys
 
@@ -655,37 +666,11 @@ the chart then creates the `hermetiq-license` Secret itself.
 
 ### Air-gapped licenses
 
-Set `license.airGapped: true` and `license.trial.enabled: false`, and name
-the license Secret in `license.key.existingSecret`. That Secret must carry
-both the license key and a checked-out license file, under the data keys
-`license.key` and `license.lic` by default (`license.key.existingSecretKey`
-and `license.licenseFileSecretKey`). Trials are online-only, so the chart
-refuses to render with trials enabled. No network calls are made in this
-mode.
-
-Renew by replacing the Secret with a freshly checked-out license file. The
-Pods reload it within about a minute, without a restart.
-
-### License identity and state
-
-Trial and paid licenses are identified by a hash of the release Namespace's
-UID. The chart's runtime RBAC therefore always grants the `bep-nats`
-ServiceAccount `get` on that one Namespace object, in either `rbac.mode`. The
-default `rbac.mode: namespace` creates no ClusterRole or ClusterRoleBinding
-for it.
-
-`rbac.rules.licenseState` (default `true`) adds a namespaced Role for the
-`hermetiq-license-state` Secret, where the application keeps the auto-issued
-trial key and the signed validation cache used for offline grace. The Role
-can read and update only that Secret. It also grants `create` on Secrets,
-which Kubernetes RBAC cannot restrict by name. With the rule disabled, trials
-do not persist across Pod restarts and the offline validation cache is lost.
-
-Both grants are used from inside the API and publisher Pods, so those Pods
-need a mounted ServiceAccount token. They inherit
-`serviceAccount.automountServiceAccountToken: true` by default; read
-[ServiceAccount tokens and RBAC](#serviceaccount-tokens-and-rbac) before
-turning that off.
+Set `license.airGapped: true` and `license.trial.enabled: false`, and name a
+Secret that holds both the license key and a checked-out license file in
+`license.key.existingSecret`. The
+[licensing guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#air-gapped-licenses)
+has the data keys and how to renew.
 
 ### Status and expiry
 
@@ -710,6 +695,19 @@ restarted Pods enter `CrashLoopBackOff` until a valid license is installed.
 window, and the fix. Subscribers and the dashboard keep running, no data is
 deleted, and ingest and API access resume where they left off. Note that
 `helm upgrade --wait` blocks while Pods are unready.
+
+### More about licensing
+
+The
+[licensing guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md)
+covers the rest:
+
+- [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license)
+- [How long an install keeps serving](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#how-long-an-install-keeps-serving)
+  when its license is missing, expired, rejected or can't be verified
+- [License identity and state](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#license-identity-and-state),
+  including the RBAC the license needs
+- [Moving a license to a new namespace or cluster](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#moving-a-license-to-a-new-namespace-or-cluster)
 
 ## Hosts
 
@@ -927,7 +925,7 @@ certificate, bucket and Secret key with your installation's values:
 | `description` | Project description |
 | `browserUrl` | Buildbarn Browser URL |
 | `dashboardUrl` | Grafana dashboard URL |
-| `storeSuccessfulActionsFromBepEnabled` | Store successful actions from BEP; default `false` |
+| `storeSuccessfulActionsFromBepEnabled` | Store every action of a build, from build events and from the trace profile, not only failed ones; default `false`. See [Per-action detail without remote execution](#per-action-detail-without-remote-execution). |
 | `completedActionLogEnabled` | Enable completed-action logs; default `true` |
 | `cacheEventsEnabled` | Enable cache events; default `true` |
 | `outputFilesEnabled` | Enable output files; default `false` |
@@ -1899,6 +1897,9 @@ although the build succeeded. To ride out a few minutes of backpressure:
   because the wait is on JetStream. Run three NATS servers with the CPU,
   memory and low-latency disk in
   [Large-scale deployments](#large-scale-deployments-and-high-throughput-ingest).
+
+To keep a CI job's own exit code when only the upload fails, see
+[CI jobs](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bazel-client-settings.md#ci-jobs).
 
 ## Observability
 
@@ -3262,7 +3263,7 @@ namespace only.
 
 | Rule | Default | Grants | Needed for |
 |---|---|---|---|
-| (always) | on | `get` on the release Namespace | [License identity](#license-identity-and-state) |
+| (always) | on | `get` on the release Namespace | [License identity](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#license-identity-and-state) |
 | `licenseState` | `true` | Read and update the `hermetiq-license-state` Secret; `create` on Secrets | Trial persistence and offline validation grace |
 | `deployments` | `true` | `get`, `list` on Deployments and StatefulSets | Buildbarn diagnostics: installed components and worker images |
 | `configMaps` | `true` | `get`, `list` on ConfigMaps | Buildbarn configuration context in MCP diagnostics |
@@ -3546,6 +3547,46 @@ the streams follow `cache.enabled` in the stream configuration, not
 exist. The sidecar's own configuration, including
 per-invocation opt-in, is in the
 [Buildbarn chart reference](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/README.md#hermetiq-grpc-cache-proxy-sidecar).
+
+## Per-action detail without remote execution
+
+With remote execution, Buildbarn's workers report every action they run. A
+build that uses only a remote cache, or none, reports only its failed actions
+by default, so the build's action list and Barn Owl's action search return
+failed actions only.
+
+The project setting *Store Successful Actions from BEP*,
+`storeSuccessfulActionsFromBepEnabled` in a
+[declared settings file](#declared-project-settings), stores every action.
+Despite its name, it controls two sources, and each needs Bazel flags:
+
+| Source | Bazel flags | Each action row has |
+|---|---|---|
+| Trace profile | `--experimental_profile_include_target_label` and `--experimental_profile_include_primary_output`; `--noslim_profile` keeps short actions | The action's label, mnemonic, primary output and profile timing. Rows that only the profile reports are recorded as successful. |
+| Build events | `--build_event_publish_all_actions` | Bazel's exit code, start and end time, and links to the primary output, stdout and stderr |
+
+The profile route also needs a trace profile that Hermetiq can read, which
+means a `bytestream://` profile in a cache the project's CAS or ByteStream
+client reaches; see the
+[Bazel client settings](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bazel-client-settings.md#features-and-what-they-need).
+Bazel leaves the target label and primary output out of the profile unless
+both flags are set, and without them the profile yields no action rows, even
+with the setting on.
+
+`--build_event_publish_all_actions` makes Bazel send one more build event for
+every action, through the publisher and NATS. With the setting off, the
+publisher drops the events for successful actions, so the flag alone stores
+nothing. With both routes, build event rows get the profile's timing, and
+actions that only the profile reports are added.
+
+Either route adds about one row per action of every build to the `actions`
+table, and the profile route also to `profile_action_metrics`. They are kept
+as long as the rest of the build data. Downloading, parsing and storing a
+profile share a two-minute limit, and storing every action adds database
+writes to it. A profile too large for the profile memory budget falls back to
+the usual bounded set of actions, and the subscriber logs a warning.
+
+A change to the setting applies to new builds without a restart.
 
 ## RBE Infrastructure
 
@@ -4054,6 +4095,51 @@ Egress must reach:
 - for the optional features you enable: object storage, Anthropic or your
   gateway, the JEV endpoint, VictoriaLogs, and OpenCost
 
+[Outbound connections](#outbound-connections) lists every destination, the
+data each one receives and the value that configures or turns it off.
+
+### Outbound connections
+
+Every install connects to the services it is configured with, wherever they
+run:
+
+| Destination | Called by | Data sent | Configured by |
+|---|---|---|---|
+| PostgreSQL | API, publisher, subscribers and the schema bootstrap Job | All build and project data | `postgres.host`, required |
+| Redis-compatible cache | API, publisher and subscribers | Cached project lookups, invocations and query results, and Barn Owl rate limits | `redis.host`, required |
+| NATS | Publisher and subscribers | Every build event, between ingest and storage | `nats.url`, required |
+| OTLP collector | API, publisher and subscribers | Metrics and traces | `otel.endpoint`, required; usually an in-cluster collector |
+
+The next table lists the connections that the chart's workloads and the
+dashboard open to destinations outside the cluster on their own. The last
+lists the destinations that exist only when you configure them. The licensing
+calls honor `HTTPS_PROXY`.
+
+| Destination | Called by, and when | Data sent | Turned off by |
+|---|---|---|---|
+| Trial issuance: `POST /api/v1/licenses/trial` on `license.saasUrl`, default `https://api.cloud-usc1.hermetiq.io` | API and publisher, on first start without a license key, retried from every 30 seconds up to every 15 minutes until a trial key is issued | `fingerprint`, a SHA-256 hash of the release Namespace's UID; `contactEmail`, from `license.contactEmail`; `fingerprintSource`, `self-namespace-uid`; `appVersion`; `chartVersion`; `kubeVersion`; and `namespace`, the release Namespace's name | A license key, `license.trial.enabled: false`, or `license.airGapped: true` |
+| License validation: `https://api.keygen.sh` | API and publisher, about every 4 hours. Machine activation runs when the license has no machine for this installation. | Validation: the license key and the fingerprint. Activation: the fingerprint, platform `kubernetes`, and metadata `fpSource`, `namespace`, `appVersion`, `chartVersion` and `kubeVersion`, authenticated with the license key. | `license.airGapped: true`, with an offline license file |
+| Barn Owl model: Anthropic's API, or the gateway in `ANTHROPIC_BASE_URL` | API and its prompt-runtime sidecar, on each Barn Owl turn | The conversation, Barn Owl's instructions, and the results of the tools it runs on the project's build data | `assistant.enabled: false`, the default |
+| JEV model routing: `assistant.jev.baseUrl`, default `https://api.typesafe.ai` | API, once per Barn Owl turn while a routing policy that uses JEV is active | The redacted latest user message; see [JEV model routing](#jev-model-routing) | `assistant.jev.enabled: false`, the default, or no routing policy |
+| GitHub: `https://api.github.com/users/<username>` | API, when a project administrator invites someone by GitHub username without an email address | The username, without credentials, to look up the user's public email address | No setting. Invite by email address to avoid it. |
+| Slack's API | API and publisher, when `slack.botToken` is set | Notices about project invitations and project creation, with the names, IDs, email addresses or GitHub usernames, and project names involved | `slack.botToken` left empty, the default |
+| Google Forms: `https://docs.google.com`, from the user's browser | Dashboard, only when a user submits the Feedback form or presses Report on an error | Feedback: the name typed, the feedback text and the signed-in user's email address. Report: the error message, the request URL and request data, and error details such as the gRPC status and stack trace. | No setting. The chart sets the form ID, and nothing is sent unless a user clicks. |
+
+These destinations exist only when you configure them:
+
+| Destination | Called by | Data sent | Configured by |
+|---|---|---|---|
+| OIDC provider | API, dashboard sign-in proxy and Grafana sign-in proxy | Discovery, key and sign-in requests | `oidc.*` |
+| BEP forwarding endpoints | Subscribers | A copy of the project's build events, including build output | The project's `forwardBepEndpoints`, empty by default |
+| Remote cache | Subscribers and API | Reads of trace profiles, test logs and output files by digest, with the client's credentials | The project's `casClient` and `bytestreamClient` |
+| Object storage | Subscribers write, API reads | Build logs, trace profiles and target graph data, as the project's settings select; with `app.rawBepExportEnabled`, an archive of raw build events | The project's `artifactStorage`; `app.rawBepExportBucket` |
+| BigQuery | API | Analytics queries | `olap.bigquery` |
+| VictoriaMetrics, VictoriaLogs, OpenCost | API; subscribers also query VictoriaMetrics when `subscriber.workerMetrics` is on | Queries | `victoriaMetrics.baseUrl`, `app.victoriaLogsEnabled`, `app.costReportTickerEnabled` |
+
+BB Config Editor, which stores Buildbarn configuration in a Git repository,
+is not part of this chart, so the chart opens no connection to a Git host for
+it.
+
 ## Operations
 
 Commands in this section pass `-n hermetiq`, so they do not depend on the
@@ -4356,6 +4442,10 @@ README describes, by symptom.
 | Builds appear, but remote-execution action data is missing | `publisher.trustedCalCidrs` is empty or does not cover the workers, so their calls are rejected with `UNAUTHENTICATED` | [Completed Action Logger trust](#completed-action-logger-trust) |
 | The application exits at startup over the contact email | `license.contactEmail` is still an `example.com` address | [Agreement and contact email](#agreement-and-contact-email) |
 | `grpc-api` and `bep-nats-pub` report 0/N ready on the `license` check, and restarted Pods crash-loop | The license lapsed, or the Pods cannot reach the license services | [Status and expiry](#status-and-expiry) |
+| `grpc-api` and `bep-nats-pub` go unready on the `license` check a day after the install, and the dashboard shows gateway errors | There is no license key, and the trial is off or cannot reach `license.saasUrl` | [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license) |
+| The license status is `invalid` after a move to a new Namespace or cluster | The license is still held by the old installation | [Moving a license to a new namespace or cluster](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#moving-a-license-to-a-new-namespace-or-cluster) |
+| CI jobs exit 38 or 45 | The build event upload failed, and Bazel replaced the build's own exit code | [CI jobs](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bazel-client-settings.md#ci-jobs) |
+| A build without remote execution lists only failed actions | Store Successful Actions from BEP is off, or the Bazel flags are missing | [Per-action detail without remote execution](#per-action-detail-without-remote-execution) |
 | `helm upgrade --wait` never returns | Pods are unready, often for the license reason above | [Status and expiry](#status-and-expiry) |
 | A BES upload fails at the end of an otherwise successful build | A route timeout shorter than the publisher's drain | [Route timeouts](#route-timeouts) |
 | Bazel exits with code 38 after a successful build, and the publisher logs `timeout waiting for ack` or `JetStream async publish capacity unavailable` | JetStream is slow to store events, and `--bes_timeout` is shorter than the backlog | [Build event backpressure](#build-event-backpressure) |
