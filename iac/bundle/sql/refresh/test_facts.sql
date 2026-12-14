@@ -79,7 +79,8 @@ SET refresh_dates = (SELECT ARRAY_AGG(DISTINCT DATE(bucket_start)) FROM test_fac
 IF ARRAY_LENGTH(refresh_dates) > 0 THEN
     SET refresh_dates_sql = (SELECT STRING_AGG(FORMAT("DATE '%t'", d), ', ' ORDER BY d) FROM UNNEST(refresh_dates) d);
     EXECUTE IMMEDIATE REPLACE(r"""CREATE TEMP TABLE test_summary_refresh_rows AS
-SELECT `project_id`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `status`, `first_start_time`, `total_run_duration_ms`, `total_num_cached`, `total_run_count`, `id`, `compact` FROM (WITH expanded AS (
+SELECT `project_id`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `status`, `first_start_time`, `total_run_duration_ms`, `total_num_cached`, `total_run_count`, `id`, `compact`, `tags` FROM (SELECT merged.* EXCEPT (compact), tag_rows.tags, merged.compact FROM (
+WITH expanded AS (
 SELECT id, project, invocation_id, invocation_start_time, configuration_id,
  cached_locally, cached_remotely, execution_strategy, start_micros, duration_ms,
  runs, shards, attempts, total_run_counts, total_num_cached,
@@ -120,9 +121,19 @@ SELECT id, project, invocation_id, invocation_start_time, label, configuration_i
 FROM combined
 )
 SELECT id, project, project AS project_id, invocation_id, invocation_start_time, label, configuration_id, status, total_run_count, total_num_cached, first_start_time, total_run_duration_ms, last_stop_time, run_count, attempt_count, shard_count, compact FROM ranked
-WHERE NOT compact OR (raw_count = 0 AND entry_rank = 1))""", '__TEST_FACT_PARTITION_DATES__', refresh_dates_sql) USING refresh_started_at AS refresh_started_at;
+WHERE NOT compact OR (raw_count = 0 AND entry_rank = 1)
+) merged
+LEFT JOIN (SELECT `project`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `tags`, `project` AS `project_id` FROM `${project}.${landing_dataset}.${source_schema}_test_tags` AS source
+WHERE source.invocation_start_time > TIMESTAMP '1970-01-01 00:00:00+00'
+  AND source.invocation_start_time < TIMESTAMP_ADD(@refresh_started_at, INTERVAL 1 HOUR)
+  AND DATE(source.invocation_start_time) IN (__TEST_FACT_PARTITION_DATES__)
+  AND EXISTS (SELECT 1 FROM test_fact_refresh_candidates c
+    WHERE c.project_id = source.project AND c.bucket_start = TIMESTAMP_TRUNC(source.invocation_start_time, HOUR))) tag_rows ON tag_rows.project = merged.project AND tag_rows.invocation_id = merged.invocation_id
+ AND tag_rows.invocation_start_time = merged.invocation_start_time AND tag_rows.label = merged.label
+ AND tag_rows.configuration_id = merged.configuration_id)""", '__TEST_FACT_PARTITION_DATES__', refresh_dates_sql) USING refresh_started_at AS refresh_started_at;
     EXECUTE IMMEDIATE REPLACE(r"""CREATE TEMP TABLE test_attempt_refresh_rows AS
-SELECT `project_id`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `status`, `start_time`, `duration_ms`, `cached_locally`, `cached_remotely`, `execution_wall_time_nanos`, `setup_time_nanos`, `network_time_nanos`, `parse_time_nanos`, `fetch_time_nanos`, `queue_time_nanos`, `upload_time_nanos`, `process_outputs_time_nanos`, `id`, `run`, `shard`, `attempt`, `compact` FROM (WITH expanded AS (
+SELECT `project_id`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `status`, `start_time`, `duration_ms`, `cached_locally`, `cached_remotely`, `execution_wall_time_nanos`, `setup_time_nanos`, `network_time_nanos`, `parse_time_nanos`, `fetch_time_nanos`, `queue_time_nanos`, `upload_time_nanos`, `process_outputs_time_nanos`, `id`, `run`, `shard`, `attempt`, `compact`, `tags` FROM (SELECT merged.* EXCEPT (compact), tag_rows.tags, merged.compact FROM (
+WITH expanded AS (
 SELECT id, project, invocation_id, invocation_start_time, configuration_id,
  cached_locally, cached_remotely, execution_strategy, start_micros, duration_ms,
  runs, shards, attempts, total_run_counts, total_num_cached,
@@ -172,7 +183,16 @@ SELECT id, project, invocation_id, invocation_start_time, label, configuration_i
 FROM combined
 )
 SELECT id, project, project AS project_id, invocation_id, invocation_start_time, label, configuration_id, status, invocation_id AS invocation_tests, attempt, run, shard, start_time, duration_ms, cached_locally, cached_remotely, execution_strategy, execution_wall_time_nanos, setup_time_nanos, network_time_nanos, parse_time_nanos, fetch_time_nanos, queue_time_nanos, upload_time_nanos, process_outputs_time_nanos, exit_code, compact FROM ranked
-WHERE NOT compact OR (raw_count = 0 AND entry_rank = 1))""", '__TEST_FACT_PARTITION_DATES__', refresh_dates_sql) USING refresh_started_at AS refresh_started_at;
+WHERE NOT compact OR (raw_count = 0 AND entry_rank = 1)
+) merged
+LEFT JOIN (SELECT `project`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `tags`, `project` AS `project_id` FROM `${project}.${landing_dataset}.${source_schema}_test_tags` AS source
+WHERE source.invocation_start_time > TIMESTAMP '1970-01-01 00:00:00+00'
+  AND source.invocation_start_time < TIMESTAMP_ADD(@refresh_started_at, INTERVAL 1 HOUR)
+  AND DATE(source.invocation_start_time) IN (__TEST_FACT_PARTITION_DATES__)
+  AND EXISTS (SELECT 1 FROM test_fact_refresh_candidates c
+    WHERE c.project_id = source.project AND c.bucket_start = TIMESTAMP_TRUNC(source.invocation_start_time, HOUR))) tag_rows ON tag_rows.project = merged.project AND tag_rows.invocation_id = merged.invocation_id
+ AND tag_rows.invocation_start_time = merged.invocation_start_time AND tag_rows.label = merged.label
+ AND tag_rows.configuration_id = merged.configuration_id)""", '__TEST_FACT_PARTITION_DATES__', refresh_dates_sql) USING refresh_started_at AS refresh_started_at;
 END IF;
 -- Active CDC sources cannot be read in a BigQuery transaction. Stage first;
 -- publish only ordinary fact tables and their shared marker atomically.
@@ -190,12 +210,12 @@ IF ARRAY_LENGTH(refresh_dates) > 0 THEN
     WHERE DATE(invocation_start_time) IN UNNEST(refresh_dates)
         AND EXISTS (SELECT 1 FROM test_fact_refresh_candidates c
             WHERE c.project_id = existing.project_id AND c.bucket_start = TIMESTAMP_TRUNC(existing.invocation_start_time, HOUR));
-    INSERT INTO `${project}.${analytics_dataset}.test_summary_facts_v1` (`project_id`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `status`, `first_start_time`, `total_run_duration_ms`, `total_num_cached`, `total_run_count`, `id`, `compact`) SELECT `project_id`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `status`, `first_start_time`, `total_run_duration_ms`, `total_num_cached`, `total_run_count`, `id`, `compact` FROM test_summary_refresh_rows;
+    INSERT INTO `${project}.${analytics_dataset}.test_summary_facts_v1` (`project_id`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `status`, `first_start_time`, `total_run_duration_ms`, `total_num_cached`, `total_run_count`, `id`, `compact`, `tags`) SELECT `project_id`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `status`, `first_start_time`, `total_run_duration_ms`, `total_num_cached`, `total_run_count`, `id`, `compact`, `tags` FROM test_summary_refresh_rows;
     DELETE FROM `${project}.${analytics_dataset}.test_attempt_facts_v1` AS existing
     WHERE DATE(invocation_start_time) IN UNNEST(refresh_dates)
         AND EXISTS (SELECT 1 FROM test_fact_refresh_candidates c
             WHERE c.project_id = existing.project_id AND c.bucket_start = TIMESTAMP_TRUNC(existing.invocation_start_time, HOUR));
-    INSERT INTO `${project}.${analytics_dataset}.test_attempt_facts_v1` (`project_id`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `status`, `start_time`, `duration_ms`, `cached_locally`, `cached_remotely`, `execution_wall_time_nanos`, `setup_time_nanos`, `network_time_nanos`, `parse_time_nanos`, `fetch_time_nanos`, `queue_time_nanos`, `upload_time_nanos`, `process_outputs_time_nanos`, `id`, `run`, `shard`, `attempt`, `compact`) SELECT `project_id`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `status`, `start_time`, `duration_ms`, `cached_locally`, `cached_remotely`, `execution_wall_time_nanos`, `setup_time_nanos`, `network_time_nanos`, `parse_time_nanos`, `fetch_time_nanos`, `queue_time_nanos`, `upload_time_nanos`, `process_outputs_time_nanos`, `id`, `run`, `shard`, `attempt`, `compact` FROM test_attempt_refresh_rows;
+    INSERT INTO `${project}.${analytics_dataset}.test_attempt_facts_v1` (`project_id`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `status`, `start_time`, `duration_ms`, `cached_locally`, `cached_remotely`, `execution_wall_time_nanos`, `setup_time_nanos`, `network_time_nanos`, `parse_time_nanos`, `fetch_time_nanos`, `queue_time_nanos`, `upload_time_nanos`, `process_outputs_time_nanos`, `id`, `run`, `shard`, `attempt`, `compact`, `tags`) SELECT `project_id`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `status`, `start_time`, `duration_ms`, `cached_locally`, `cached_remotely`, `execution_wall_time_nanos`, `setup_time_nanos`, `network_time_nanos`, `parse_time_nanos`, `fetch_time_nanos`, `queue_time_nanos`, `upload_time_nanos`, `process_outputs_time_nanos`, `id`, `run`, `shard`, `attempt`, `compact`, `tags` FROM test_attempt_refresh_rows;
     DELETE FROM `${project}.${analytics_dataset}.test_fact_snapshots_v1` AS existing
     WHERE DATE(bucket_start) IN UNNEST(refresh_dates)
         AND EXISTS (SELECT 1 FROM test_fact_refresh_candidates c

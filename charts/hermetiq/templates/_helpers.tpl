@@ -158,15 +158,9 @@ imagePullSecrets:
 {{- include "hermetiq-core.host" (dict "root" . "value" .Values.hosts.mcp "subdomain" "mcp" "name" "hosts.mcp") -}}
 {{- end -}}
 
-{{- define "hermetiq-core.bbcalGrpcHost" -}}
-{{- include "hermetiq-core.host" (dict "root" . "value" .Values.hosts.bbcalGrpc "subdomain" "bbcal" "name" "hosts.bbcalGrpc") -}}
-{{- end -}}
-
 {{- define "hermetiq-core.dashboardRemoteCacheUrl" -}}
 {{- if .Values.dashboard.remoteCacheUrl -}}
 {{- tpl .Values.dashboard.remoteCacheUrl . -}}
-{{- else if .Values.gateway.routes.bbcalGrpcEnabled -}}
-{{- printf "grpcs://%s" (include "hermetiq-core.bbcalGrpcHost" .) -}}
 {{- else if .Values.hosts.domainBase -}}
 {{- printf "grpcs://bb.%s" (tpl .Values.hosts.domainBase .) -}}
 {{- end -}}
@@ -737,16 +731,16 @@ values reused by an upgrade.
 {{- end -}}
 
 {{/*
-Fails when an image tag names a release older than 1.0.4, which BigQuery
-analytics needs. The tag is checked even when a digest is set: the published
-chart sets every digest, and keeps each one matching its tag. Custom tags that
-aren't release versions pass.
+Fails when an image tag names a release older than .minimum, the first
+release a BigQuery analytics feature works with. The tag is checked even when a
+digest is set: the published chart sets every digest, and keeps each one
+matching its tag. Custom tags that aren't release versions pass.
 */}}
 {{- define "hermetiq-core.validateOlapImage" -}}
 {{- $tag := toString (.tag | default "") -}}
 {{- if regexMatch "^v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag -}}
-{{- if semverCompare "<1.0.4" (regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) -}}
-{{- fail (printf "%s needs application images 1.0.4 or later, which understand the analytics module's contract; %s=%s is older" .feature .field $tag) -}}
+{{- if semverCompare (printf "<%s" .minimum) (regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) -}}
+{{- fail (printf "%s needs application images %s or later, which understand the analytics module's contract; %s=%s is older" .feature .minimum .field $tag) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

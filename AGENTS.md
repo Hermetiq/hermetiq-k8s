@@ -62,3 +62,12 @@ Rules for every diagram:
 - Text is at least 12px at 1x. No text overlaps a line or another label.
   Look at the rendered PNG at full size before you commit.
 - Never regenerate a diagram with an image model. It garbles text and ports.
+
+---
+
+## Chart releases
+
+The release PR updates the chart versions and README pins together. Tag the
+merged commit to publish the matching OCI packages. Maintenance PRs leave
+both version sets unchanged and describe their user-visible change in the
+chart's `artifacthub.io/changes` annotation.
