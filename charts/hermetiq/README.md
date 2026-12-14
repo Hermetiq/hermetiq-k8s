@@ -101,7 +101,8 @@ For upgrades from 1.0.x to 1.1.0, follow the [PostgreSQL upgrade guide](https://
 | `bep-nats-sub-<i>` | One Deployment per stream partition | Subscribers: each consumes one partition in order and writes to PostgreSQL. | none |
 | `web-ui` | Deployment | Dashboard, behind an oauth2-proxy sidecar. | 80 |
 | `grafana-oauth2-proxy` | Deployment | Single sign-on proxy in front of an existing Grafana. | 80 |
-| `database-schema-bootstrap` | Job (Helm hook) | Creates and migrates the database schema on install and upgrade. | none |
+| `database-schema-bootstrap` | Job (Helm hook) | Creates and migrates the database schema and required indexes on install and upgrade. | none |
+| `database-index-provisioning-<revision>` | Job | Builds and repairs analytics indexes after schema migration, without blocking the upgrade hook. | none |
 | `partition-maintenance`, `progresses-partition-maintenance`, `target-trends-refresh-short`, and `target-trends-refresh-long` when `targetTrendsRefresh.longSchedule` is set | CronJobs | Partition maintenance and trend refreshes. | none |
 
 The chart also renders the `bep-nats` ServiceAccount and its Roles, ConfigMaps
@@ -797,6 +798,45 @@ longer completes the migrations before it rolls the Deployments. In that mode
 the chart can create the database Secret for you: set
 `postgres.password.existingSecret: ""` and `postgres.password.value`, and it
 creates a Secret named `postgres`.
+
+
+### Background analytics indexes
+
+The schema hook builds and verifies only the indexes the services require before
+startup. The ordinary release Job `database-index-provisioning-<revision>` builds
+analytics indexes afterwards with `dbadmin provision-indexes`. It waits until the
+image's required schema migrations are recorded, including when bootstrap hooks
+are disabled. It skips valid indexes on retry and yields to later migrations.
+Queries over unfinished partitions can be slower until indexing completes.
+
+Keep `indexProvisioning.enabled: true` (the default) to finish indexes added by a
+release. Disabling it leaves analytics index provisioning to the operator. Helm
+normally does not wait for this ordinary Job; `helm upgrade --wait-for-jobs`
+waits for it when Job waiting is enabled, so omit that flag to keep background
+indexing out of upgrade completion.
+
+Each command attempt has a 24-hour budget. The Job allows three retries and has
+a **100-hour total deadline**, including all attempts and their backoff. Finished
+Jobs expire after 24 hours. A later Helm revision replaces the previous revision's
+Job, and the new process resumes from PostgreSQL's valid indexes.
+
+| Value | Default | Purpose |
+|---|---|---|
+| `indexProvisioning.enabled` | `true` | Create the analytics index Job on install and upgrade |
+| `indexProvisioning.backoffLimit` | `3` | Maximum Pod retries after failures |
+| `indexProvisioning.activeDeadlineSeconds` | `360000` | Total Job lifetime across retries |
+| `indexProvisioning.ttlSecondsAfterFinished` | `86400` | Retention of finished Jobs and their logs |
+| `indexProvisioning.env`, `resources`, `nodeSelector`, `tolerations` | see values | Extra environment and workload placement/resource settings |
+
+Inspect progress with `kubectl logs -f job/database-index-provisioning-<revision>`
+in the release namespace. The log identifies each partition and summarizes
+remaining work, including indexes that need manual repair.
+
+**Release prerequisite:** this template requires a bootstrap image containing
+`dbadmin provision-indexes` from cloud-native PR #1630. Before publishing the next
+chart release, pin its matching application/bootstrap release and clear or update
+any custom `bootstrapDigest` override. The existing v1.1.0 image does not contain
+the command; this maintenance change does not select an unpublished image.
 
 ### Default project
 
