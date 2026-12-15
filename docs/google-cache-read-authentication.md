@@ -5,12 +5,10 @@ to a cache that accepts Google service-account ID tokens. It covers profile
 reads that use those clients as well as other cache reads. Each RPC obtains a
 valid bearer credential; cached tokens are refreshed before they expire.
 
-**Release requirement:** application 1.0.4 does not support this feature.
-Use a future release containing both `googleIdTokenAudience` client settings
-and `RPC_GOOGLE_ID_TOKEN_TARGETS` enforcement, with matching API, publisher,
-subscriber, bootstrap and dashboard images. This guide and chart wiring do
-not release those images. Keep an existing token-injecting Envoy until the
-new application is deployed and direct reads have been verified.
+**Release requirement:** application images 1.1.0 or later, with matching
+API, publisher, subscriber, bootstrap and dashboard images. Application 1.0.4
+does not support this feature. Keep an existing token-injecting Envoy until
+1.1.0 is deployed and direct reads have been verified.
 
 ## Configure the workload identity
 

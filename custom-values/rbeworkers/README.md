@@ -151,7 +151,7 @@ scheduler:
         - { name: container-image, value: "docker://docker.io/mbolin491/codex-bazel@sha256:0a8e56bfaa3b2e5279db0d3bb2d62b44ba5e5d63a37d97eb8790f49da570af70" }
       sizeClasses: [0]
     - platform:
-        - { name: container-image, value: "docker://gcr.io/envoy-ci/envoy-build@sha256:7d3c99085fa5f1cff6b7293de256cc6c93ce61cd7ccb63432113a1f8fbf12a43" }
+        - { name: container-image, value: "docker://gcr.io/envoy-ci/envoy-build@sha256:cdc9388c68eb9d38360949a608a4d8e3baf4fa2e9ca2ab7cd2123aeb6127bfd2" }
         - { name: dockerAddCapabilities, value: "SYS_PTRACE,NET_RAW,NET_ADMIN" }
         - { name: dockerNetwork, value: standard }
         - { name: dockerPrivileged, value: "True" }

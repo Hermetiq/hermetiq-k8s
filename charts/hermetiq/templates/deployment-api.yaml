@@ -357,7 +357,7 @@ spec:
               value: "on-prem"
             # api mode serves query/MCP/REST only and drops the NATS
             # dependency; BES ingest is served exclusively by bep-nats-pub
-            # (all bep/bbcal routes target the publisher Service).
+            # (the BEP route targets the publisher Service).
             - name: APP_MODE
               value: api
             - name: HTTP_PORT

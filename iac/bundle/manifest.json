@@ -1,15 +1,15 @@
 {
-  "contract_version": "1.1.0",
+  "contract_version": "2.1.0",
   "docs": "docs/olap-bigquery-provisioning.md",
   "sources": {
     "schema": [
       {
         "path": "bep-nats/dbschema/baseline/001_base_schema.sql",
-        "sha256": "175524f461e798ff224209e32e891ed92755cea750f36cfcfa10f37fe1169f4b"
+        "sha256": "6250cdd07fc0db8f5d7c7685ef1f4ba66ba2daa0f47c23778fd695c68abbb962"
       },
       {
         "path": "bep-nats/dbschema/cdc_contract.json",
-        "sha256": "4cd4ad4359384991c2c44606c44a77959a1d72b70405f1215b3d27a63bb7d5ea"
+        "sha256": "30b2b8d0c5e0c489787e0159088de0597f7b05ca7df27ec28849280a2b7302b7"
       }
     ],
     "templates": [
@@ -90,6 +90,10 @@
         "sha256": "b5726c42b213f53e24c67b6e7d78918440ff600d3965fececdc2c3f4a0b40080"
       },
       {
+        "path": "sql/landing/test_tags.sql",
+        "sha256": "7d4ef4b57af31d2c5c1b5d754a624bca76a9961d42dd63ae8552b44caff478ea"
+      },
+      {
         "path": "sql/landing/tests.sql",
         "sha256": "0029c1895f76196636fd5a9024d45711d64c407a3be40679c43c13267dddc4eb"
       },
@@ -98,12 +102,16 @@
         "sha256": "8a55ea53925f4edc602b2c298443d435285208e0018d74f1f2548131f48a467e"
       },
       {
-        "path": "sql/refresh/target_trends.sql",
-        "sha256": "3e9b7869ca63532f13b86a915a6a33a49e1f4cedbf2370cc906dbc7cf9c08886"
+        "path": "sql/refresh/target_facts.sql",
+        "sha256": "d8ff6436307a68c97e4b0d56e04d307394e63c335ccc336045c7b11e03ee2dc5"
+      },
+      {
+        "path": "sql/refresh/target_trends_v2.sql",
+        "sha256": "07a7be98d87ef9c801ead2c5a924b9b85a2c28dc154b961d944f78e9a9111171"
       },
       {
         "path": "sql/refresh/test_facts.sql",
-        "sha256": "3e44e7c214bfe21d06963c37cd8f4cb21d324e3198a6b2dd97b1ae220379847f"
+        "sha256": "e19659c6534099c475be3b9795f0cc4bd128d0dc4f30a1012473e8545d3ae45a"
       },
       {
         "path": "sql/views/action_data.sql",
@@ -207,7 +215,11 @@
       },
       {
         "path": "sql/views/test_summaries_all.sql",
-        "sha256": "229eb2507de490454bf669bfaf848926ea55eb9983d29bf7049894bf65722345"
+        "sha256": "3f46beb20baf4c3d3c1ba82c5c002892af2a4c43538e614c9a678bd84911bdf1"
+      },
+      {
+        "path": "sql/views/test_tags.sql",
+        "sha256": "6807642ae717b02c15f9a13f6fdb2f220d60f58ed57b283d6041f44386c9b6ba"
       },
       {
         "path": "sql/views/tests.sql",
@@ -215,7 +227,7 @@
       },
       {
         "path": "sql/views/tests_all.sql",
-        "sha256": "bcca59eb84a49fd81c478961d2ec0fc75090c90a3cb973bb77161728406b3a79"
+        "sha256": "47eb36825baefcb69e4cd92e2f1ae834dd27839aafb35e6787f1c32627b3810b"
       },
       {
         "path": "sql/views/workers.sql",
@@ -1464,6 +1476,53 @@
         "ensure_sql": "sql/landing/test_summaries.sql"
       },
       {
+        "name": "test_tags",
+        "stream": "core",
+        "columns": [
+          {
+            "name": "project",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_id",
+            "type": "STRING"
+          },
+          {
+            "name": "invocation_start_time",
+            "type": "TIMESTAMP"
+          },
+          {
+            "name": "label",
+            "type": "STRING"
+          },
+          {
+            "name": "configuration_id",
+            "type": "STRING"
+          },
+          {
+            "name": "tags",
+            "type": "JSON"
+          }
+        ],
+        "primary_key": [
+          "invocation_start_time",
+          "project",
+          "invocation_id",
+          "label",
+          "configuration_id"
+        ],
+        "partition_column": "invocation_start_time",
+        "project_column": "project",
+        "invocation_column": "invocation_id",
+        "clustering": [
+          "project",
+          "invocation_start_time",
+          "invocation_id",
+          "label"
+        ],
+        "ensure_sql": "sql/landing/test_tags.sql"
+      },
+      {
         "name": "cache_events",
         "stream": "cache",
         "columns": [
@@ -2274,6 +2333,14 @@
       ]
     },
     {
+      "name": "test_tags",
+      "kind": "base",
+      "sql": "sql/views/test_tags.sql",
+      "requires": [
+        "test_tags"
+      ]
+    },
+    {
       "name": "cache_events",
       "kind": "base",
       "sql": "sql/views/cache_events.sql",
@@ -2376,7 +2443,8 @@
       "sql": "sql/views/test_summaries_all.sql",
       "requires": [
         "test_summaries",
-        "test_ledger"
+        "test_ledger",
+        "test_tags"
       ]
     },
     {
@@ -2385,7 +2453,8 @@
       "sql": "sql/views/tests_all.sql",
       "requires": [
         "tests",
-        "test_ledger"
+        "test_ledger",
+        "test_tags"
       ]
     },
     {
@@ -2432,8 +2501,8 @@
   ],
   "prepared_tables": [
     {
-      "name": "target_trend_refresh_state_v1",
-      "family": "target_trends",
+      "name": "target_trend_refresh_state_v2",
+      "family": "target_trends_v2",
       "description": "Global refresh concurrency fence; contains no tenant data and does not establish publication readiness",
       "columns": [
         {
@@ -2451,9 +2520,9 @@
       ]
     },
     {
-      "name": "target_trend_rollups_v1",
-      "family": "target_trends",
-      "description": "Hourly target trend aggregates; grouping_id=7 records the atomically published snapshot",
+      "name": "target_trend_rollups_v2",
+      "family": "target_trends_v2",
+      "description": "Hourly target trend aggregates without aspect rows; grouping_id=7 records the atomically published snapshot",
       "columns": [
         {
           "name": "project",
@@ -2604,6 +2673,10 @@
         {
           "name": "compact",
           "type": "BOOLEAN"
+        },
+        {
+          "name": "tags",
+          "type": "JSON"
         }
       ],
       "partition_field": "invocation_start_time",
@@ -2708,6 +2781,10 @@
         {
           "name": "compact",
           "type": "BOOLEAN"
+        },
+        {
+          "name": "tags",
+          "type": "JSON"
         }
       ],
       "partition_field": "invocation_start_time",
@@ -2742,19 +2819,116 @@
       "clustering": [
         "project_id"
       ]
+    },
+    {
+      "name": "target_fact_refresh_state_v1",
+      "family": "target_facts",
+      "description": "Global refresh concurrency fence; contains no tenant data and does not establish publication readiness",
+      "columns": [
+        {
+          "name": "started_at",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "owner_id",
+          "type": "STRING"
+        },
+        {
+          "name": "invalidated_at",
+          "type": "TIMESTAMP"
+        }
+      ]
+    },
+    {
+      "name": "target_facts_v1",
+      "family": "target_facts",
+      "columns": [
+        {
+          "name": "project_id",
+          "type": "STRING"
+        },
+        {
+          "name": "invocation_id",
+          "type": "STRING"
+        },
+        {
+          "name": "invocation_start_time",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "label",
+          "type": "STRING"
+        },
+        {
+          "name": "kind",
+          "type": "STRING"
+        },
+        {
+          "name": "success",
+          "type": "BOOLEAN"
+        },
+        {
+          "name": "executed",
+          "type": "BOOLEAN"
+        },
+        {
+          "name": "cached",
+          "type": "BOOLEAN"
+        },
+        {
+          "name": "duration_micros",
+          "type": "INTEGER"
+        },
+        {
+          "name": "tags",
+          "type": "JSON"
+        }
+      ],
+      "partition_field": "invocation_start_time",
+      "clustering": [
+        "project_id",
+        "label",
+        "invocation_id"
+      ]
+    },
+    {
+      "name": "target_fact_snapshots_v1",
+      "family": "target_facts",
+      "columns": [
+        {
+          "name": "project_id",
+          "type": "STRING"
+        },
+        {
+          "name": "bucket_start",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "snapshot_at",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "had_running",
+          "type": "BOOLEAN"
+        }
+      ],
+      "partition_field": "bucket_start",
+      "clustering": [
+        "project_id"
+      ]
     }
   ],
   "refresh_jobs": [
     {
-      "name": "target-trends-refresh",
-      "family": "target_trends",
-      "label_component": "target_trends_refresh",
-      "description": "Refresh hourly target trends with bounded BigQuery execution",
-      "schedule": "*/15 * * * *",
+      "name": "target-trends-refresh-v2",
+      "family": "target_trends_v2",
+      "label_component": "target_trends_refresh_v2",
+      "description": "Refresh hourly target trends without aspect rows with bounded BigQuery execution",
+      "schedule": "11,26,41,56 * * * *",
       "time_zone": "Etc/UTC",
       "timeout_ms": 600000,
       "maximum_bytes_billed": 2199023255552,
-      "sql": "sql/refresh/target_trends.sql",
+      "sql": "sql/refresh/target_trends_v2.sql",
       "required_landing_tables": [
         "invocations",
         "targets",
@@ -2763,10 +2937,10 @@
         "test_ledger"
       ],
       "tables_written": [
-        "target_trend_refresh_state_v1",
-        "target_trend_rollups_v1"
+        "target_trend_refresh_state_v2",
+        "target_trend_rollups_v2"
       ],
-      "state_table": "target_trend_refresh_state_v1"
+      "state_table": "target_trend_refresh_state_v2"
     },
     {
       "name": "test-facts-refresh",
@@ -2782,7 +2956,8 @@
         "invocations",
         "test_summaries",
         "tests",
-        "test_ledger"
+        "test_ledger",
+        "test_tags"
       ],
       "tables_written": [
         "test_fact_refresh_state_v1",
@@ -2791,12 +2966,37 @@
         "test_fact_snapshots_v1"
       ],
       "state_table": "test_fact_refresh_state_v1"
+    },
+    {
+      "name": "target-facts-refresh",
+      "family": "target_facts",
+      "label_component": "target_facts_refresh",
+      "description": "Refresh per-invocation target facts for filtered target trends with atomic hourly reconciliation",
+      "schedule": "9,24,39,54 * * * *",
+      "time_zone": "Etc/UTC",
+      "timeout_ms": 600000,
+      "maximum_bytes_billed": 2199023255552,
+      "sql": "sql/refresh/target_facts.sql",
+      "required_landing_tables": [
+        "invocations",
+        "targets",
+        "target_ledger",
+        "test_summaries",
+        "test_ledger",
+        "test_tags"
+      ],
+      "tables_written": [
+        "target_fact_refresh_state_v1",
+        "target_facts_v1",
+        "target_fact_snapshots_v1"
+      ],
+      "state_table": "target_fact_refresh_state_v1"
     }
   ],
   "publication": [
     {
-      "family": "target_trends",
-      "marker_table": "target_trend_rollups_v1",
+      "family": "target_trends_v2",
+      "marker_table": "target_trend_rollups_v2",
       "marker_predicate": "project IS NULL AND grouping_id = 7",
       "hold_predicate": "project IS NOT NULL AND grouping_id = 8",
       "project_column": "project",
@@ -2807,6 +3007,16 @@
     {
       "family": "test_facts",
       "marker_table": "test_fact_snapshots_v1",
+      "marker_predicate": "project_id IS NULL",
+      "hold_predicate": "project_id IS NOT NULL AND had_running IS NULL",
+      "project_column": "project_id",
+      "snapshot_column": "snapshot_at",
+      "max_age_seconds": 2700,
+      "clock_skew_seconds": 60
+    },
+    {
+      "family": "target_facts",
+      "marker_table": "target_fact_snapshots_v1",
       "marker_predicate": "project_id IS NULL",
       "hold_predicate": "project_id IS NOT NULL AND had_running IS NULL",
       "project_column": "project_id",

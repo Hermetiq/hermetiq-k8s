@@ -1,3 +1,4 @@
+SELECT merged.* EXCEPT (compact), tag_rows.tags, merged.compact FROM (
 WITH expanded AS (
 SELECT id, project, invocation_id, invocation_start_time, configuration_id,
  cached_locally, cached_remotely, execution_strategy, start_micros, duration_ms,
@@ -30,3 +31,7 @@ FROM combined
 )
 SELECT id, project, project AS project_id, invocation_id, invocation_start_time, label, configuration_id, status, total_run_count, total_num_cached, first_start_time, total_run_duration_ms, last_stop_time, run_count, attempt_count, shard_count, compact FROM ranked
 WHERE NOT compact OR (raw_count = 0 AND entry_rank = 1)
+) merged
+LEFT JOIN `${project}.${analytics_dataset}.test_tags` tag_rows ON tag_rows.project = merged.project AND tag_rows.invocation_id = merged.invocation_id
+ AND tag_rows.invocation_start_time = merged.invocation_start_time AND tag_rows.label = merged.label
+ AND tag_rows.configuration_id = merged.configuration_id

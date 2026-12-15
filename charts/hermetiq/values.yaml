@@ -29,27 +29,27 @@ images:
   bepNats:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bep-nats
     pullPolicy: IfNotPresent
-    apiTag: "v1.0.4"
+    apiTag: "v1.1.0"
     apiDigest: ""
-    pubTag: "v1.0.4"
+    pubTag: "v1.1.0"
     pubDigest: ""
-    subTag: "v1.0.4"
+    subTag: "v1.1.0"
     subDigest: ""
-    bootstrapTag: "v1.0.4"
+    bootstrapTag: "v1.1.0"
     bootstrapDigest: ""
   authProxy:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/grpc-auth-proxy
-    tag: "v1.0.4"
+    tag: "v1.1.0"
     digest: ""
     pullPolicy: IfNotPresent
   dashboard:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/hermetiq-web-ui
-    tag: "v1.0.4"
+    tag: "v1.1.0"
     digest: ""
     pullPolicy: IfNotPresent
   promptRuntime:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/prompt-runtime
-    tag: "v1.0.4"
+    tag: "v1.1.0"
     digest: ""
     pullPolicy: IfNotPresent
   oauth2Proxy:
@@ -186,8 +186,8 @@ app:
   # match ignoring case and the grpcs:// prefix, so list each endpoint once.
   # Empty disables Google ID-token authentication and hides the option in
   # Project Settings. A client must also set googleIdTokenAudience to the
-  # listed audience and use verified TLS. Requires application support newer
-  # than 1.0.4; see docs/google-cache-read-authentication.md. Shared by the
+  # listed audience and use verified TLS. Requires application images 1.1.0
+  # or later; see docs/google-cache-read-authentication.md. Shared by the
   # API, publisher, subscribers and the declared-settings bootstrap Job.
   rpcGoogleIdTokenTargets: {}
   streamPartitionCount: 9
@@ -284,7 +284,7 @@ olap:
   bigquery:
     # Serve supported analytics queries from BigQuery; see README for coverage.
     # Turn it on after the module's views and refresh jobs exist, with images
-    # 1.0.4 or later, which understand the module's contract 1.1.0. Needs
+    # 1.1.0 or later, which understand the module's contract 2.1.0. Needs
     # olap.cdc.publicationPrefix while partitionMaintenance is enabled. The
     # API's identity (gcpWorkloadIdentity.serviceAccount) needs READER on the
     # analytics dataset and roles/bigquery.jobUser. If gcpWorkloadIdentity is
@@ -303,9 +303,8 @@ olap:
     # A VictoriaMetrics VMRule that alerts when the Targets or Test Analytics
     # refresh marker isn't fresh, is missing, or stops being reported, so the
     # API refuses those reads. Rendered only with olap.bigquery.enabled.
-    # Needs the VictoriaMetrics operator CRDs, the API's OTLP
-    # metrics reaching that VictoriaMetrics (otel.endpoint), and application
-    # images that report hermetiq_olap_publication_status (v1.0.4 or later).
+    # Needs the VictoriaMetrics operator CRDs and the API's OTLP
+    # metrics reaching that VictoriaMetrics (otel.endpoint).
     alerts:
       enabled: false
       # Labels added to by (family) when several installs share one metrics
@@ -536,7 +535,6 @@ hosts:
   domainBase: ""
   bepGrpc: ""
   apiGrpc: ""
-  bbcalGrpc: ""
   api: ""
   dashboard: ""
   mcp: ""
@@ -651,8 +649,6 @@ gateway:
   routes:
     bepGrpcName: bep-cloud-grpc
     apiGrpcName: api-cloud-grpc
-    bbcalGrpcEnabled: false
-    bbcalGrpcName: bbcal-grpc
     apiWebName: api-web
     apiWebPathPrefix: /api/v1
     dashboardName: dashboard
@@ -727,17 +723,6 @@ gateway:
     apiGrpc:
       requestTimeout: "300s"
       maxStreamDuration: ""
-      connectionIdleTimeout: "1h"
-    # Only rendered when gateway.routes.bbcalGrpcEnabled. This route is handed
-    # to users as their Bazel --remote_cache endpoint (see
-    # dashboard.remoteCacheUrl), so it carries the same traffic as the
-    # Buildbarn frontend: server-streaming ByteStream/Read, client-streaming
-    # ByteStream/Write, and unary CAS/AC calls. ByteStream/Read is the worst
-    # case — the client half-closes immediately, so a 15s cap covers the entire
-    # blob download. Mirrors the buildbarn chart's frontend timeouts.
-    bbcalGrpc:
-      requestTimeout: "0s"
-      maxStreamDuration: "0s"
       connectionIdleTimeout: "1h"
     # External REST/gRPC-web API traffic gets the same 300s bound as apiGrpc.
     apiWeb:
@@ -874,13 +859,6 @@ contour:
       secretName: ""
     apiGrpc:
       secretName: ""
-    bbcalGrpc:
-      secretName: ""
-      clientValidation:
-        enabled: false
-        caSecret: ""
-        optionalClientCertificate: true
-        skipClientCertValidation: true
     apiWeb:
       secretName: ""
     dashboard:
@@ -990,8 +968,6 @@ ingress:
   bepGrpc:
     annotations: {}
   apiGrpc:
-    annotations: {}
-  bbcalGrpc:
     annotations: {}
   grafana:
     annotations: {}
@@ -1569,8 +1545,10 @@ subscriber:
     # (--metric-labels-allowlist=nodes=[*]) for them to reach the worker
     # record. Action ingestion does not require this enrichment.
     enabled: false
-  # Additional environment variables for subscriber deployments.
-  env: {}
+  # TMPDIR uses the subscriber's writable emptyDir with a read-only root filesystem.
+  # Add or override subscriber environment variables here.
+  env:
+    TMPDIR: /tmp/bep-tmp
   # Set to true/false to override serviceAccount.automountServiceAccountToken
   # for subscriber pods. null preserves the ServiceAccount default.
   automountServiceAccountToken: null
@@ -1604,7 +1582,7 @@ dashboard:
   appPort: 3000
   # Bazel --remote_cache URL shown on the dashboard Quickstart page. Leave
   # empty to derive the normal on-prem Buildbarn frontend endpoint
-  # (grpcs://bb.<hosts.domainBase>), or the bbcal route when enabled. Override
+  # (grpcs://bb.<hosts.domainBase>). Override
   # when Buildbarn uses a separate domain or explicit hosts.frontendGrpc value.
   remoteCacheUrl: ""
   # Additional environment variables for the dashboard deployment.

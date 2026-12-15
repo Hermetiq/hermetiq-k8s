@@ -3,7 +3,7 @@
 # Hermetiq chart README's "Licensing and trials" section for paid keys.
 license:
   # Work email for trial issuance and license notices. Replace this example:
-  # the application rejects example.com addresses on startup.
+  # the application refuses to start with this placeholder address.
   contactEmail: build-team@example.com
   # REQUIRED. Installing Hermetiq confirms acceptance of the Hermetiq Software
   # License Agreement (SOFTWARE-LICENSE-AGREEMENT.md in the chart package; URL
