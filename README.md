@@ -228,12 +228,12 @@ change-control policies to every example.
 
 ## Supported chart bundle
 
-The following versions are released and tested together:
+This guide uses the following chart bundle:
 
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
 | Hermetiq |       `1.1.0` |             `1.1.0` |
-| Buildbarn |       `1.0.2` |  `20261118T120531Z` |
+| Buildbarn |       `1.1.0` |  `20261118T120531Z` |
 | BB Worker Operator |       `1.0.1` |            `v1.0.1` |
 
 Run the three charts at these versions together. Hermetiq reads the
@@ -301,7 +301,8 @@ Most organizations already have a Kubernetes platform solution for ingress,
 DNS, and certificates. The Hermetiq and Buildbarn charts do not install a
 routing controller or manage public DNS. They attach application routes to the
 platform you choose, so use the Gateway, Contour, or Ingress setup your cluster
-already supports; Envoy Gateway is one option, not a requirement.
+already supports. For kgateway, follow the [kgateway installation guide](docs/kgateway.md)
+to create the HTTPS Gateway, configure both releases, and verify traffic before pointing DNS at it.
 
 Before installing the application charts, make sure the external hostnames
 resolve to your controller and have valid TLS certificates. Set
@@ -343,7 +344,7 @@ Use your organization's OIDC provider (such as Auth0, Okta, or Microsoft Entra
 ID) when available. For Microsoft Entra ID, follow
 [Microsoft Entra ID](docs/entra-id.md): it covers the dashboard, builds, CI,
 Buildbarn and MCP clients, and replaces the two-application setup below. Its
-Buildbarn settings need a Buildbarn chart release later than 1.0.2. For a
+Buildbarn settings require chart 1.1.0 or later. For a
 test or evaluation deployment when a corporate IdP is not ready yet, create a
 free Auth0 developer tenant and follow the
 [Auth0 setup runbook](docs/mcp-auth0-runbook.md).
