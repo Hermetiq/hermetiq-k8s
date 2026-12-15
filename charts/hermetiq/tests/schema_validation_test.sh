@@ -43,7 +43,37 @@ expect_schema_failure 'assistant.streamTimeoutSeconds=0' \
   "streamTimeoutSeconds: Must be greater than or equal to 1|streamTimeoutSeconds': minimum: got 0, want 1"
 expect_schema_failure 'subscriber.dropUnknownInvocations="true"' \
   "dropUnknownInvocations.*(boolean|type)"
+expect_schema_success --set-json 'subscriber.workerMetrics.enabled=false'
+expect_schema_success --set-json 'subscriber.workerMetrics.enabled=true' \
+  --set-string 'victoriaMetrics.baseUrl=http://prometheus.monitoring:9090'
+expect_schema_failure 'subscriber.workerMetrics.enabled="false"' \
+  "workerMetrics.*enabled.*(boolean|type)"
+expect_schema_failure 'subscriber.workerMetrics=true' \
+  "workerMetrics.*(object|type)"
+expect_schema_failure 'subscriber.workerMetrics.enable=true' \
+  "enable.*(not allowed|additionalProperties)|additional properties.*enable"
 expect_schema_success --set-json 'api.grpc.maxSendMessageBytes=33554432'
+expect_schema_success --set-json 'app.rpcGoogleIdTokenTargets={"cache.example.com:443":"https://cache.example.com","grpcs://Profiles.example.com:8980":"profiles","[2001:db8::1]:443":"ipv6"}'
+expect_schema_failure 'app.rpcGoogleIdTokenTargets=["https://cache.example.com"]' \
+  "rpcGoogleIdTokenTargets.*(object|type)"
+expect_schema_failure 'app.rpcGoogleIdTokenTargets={"cache.example.com:443":""}' \
+  "rpcGoogleIdTokenTargets.*(length|minLength|pattern)"
+expect_schema_failure 'app.rpcGoogleIdTokenTargets={"cache.example.com:443":true}' \
+  "rpcGoogleIdTokenTargets.*(string|type)"
+expect_schema_failure 'app.rpcGoogleIdTokenTargets={"cache.example.com:443":" audience "}' \
+  "rpcGoogleIdTokenTargets.*pattern"
+expect_schema_failure 'app.rpcGoogleIdTokenTargets={"cache.example.com:443":"aud\u0001ience"}' \
+  "rpcGoogleIdTokenTargets.*pattern"
+expect_schema_failure "app.rpcGoogleIdTokenTargets={\"cache.example.com:443\":\"$(printf 'a%.0s' $(seq 2049))\"}" \
+  "rpcGoogleIdTokenTargets.*(length|maxLength)"
+# Addresses the application refuses at startup: whitespace, no port, port
+# out of range, a resolver or plaintext scheme, and a path.
+for address in ' cache.example.com:443' 'cache.example.com' 'cache.example.com:0' \
+  'cache.example.com:65536' 'dns:cache.example.com:443' 'dns:///cache.example.com:443' \
+  'http://cache.example.com:443' 'cache.example.com/path:443'; do
+  expect_schema_failure "app.rpcGoogleIdTokenTargets={\"${address}\":\"audience\"}" \
+    "propertyName|Property name|does not match"
+done
 expect_schema_failure 'api.grpc.maxSendMessageBytes=0' \
   "maxSendMessageBytes.*(greater than or equal|minimum)"
 expect_schema_failure 'api.grpc.maxSendMessageBytes=-1' \

@@ -17,7 +17,7 @@ import yaml
 
 CHART = pathlib.Path(__file__).resolve().parent.parent
 BASE = [
-    "--set", "images.bepNats.apiTag=v1.0.4",
+    "--set", "images.bepNats.apiTag=v1.1.0",
     "--set", "images.bepNats.bootstrapTag=v1.0.4",
 ]
 BIGQUERY = [

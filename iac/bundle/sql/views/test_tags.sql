@@ -1,0 +1,1 @@
+SELECT `project`, `invocation_id`, `invocation_start_time`, `label`, `configuration_id`, `tags`, `project` AS `project_id` FROM `${project}.${landing_dataset}.${source_schema}_test_tags`

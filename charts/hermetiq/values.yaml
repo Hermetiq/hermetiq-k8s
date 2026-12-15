@@ -29,27 +29,27 @@ images:
   bepNats:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bep-nats
     pullPolicy: IfNotPresent
-    apiTag: "v1.0.4"
+    apiTag: "v1.1.0"
     apiDigest: ""
-    pubTag: "v1.0.4"
+    pubTag: "v1.1.0"
     pubDigest: ""
-    subTag: "v1.0.4"
+    subTag: "v1.1.0"
     subDigest: ""
-    bootstrapTag: "v1.0.4"
+    bootstrapTag: "v1.1.0"
     bootstrapDigest: ""
   authProxy:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/grpc-auth-proxy
-    tag: "v1.0.4"
+    tag: "v1.1.0"
     digest: ""
     pullPolicy: IfNotPresent
   dashboard:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/hermetiq-web-ui
-    tag: "v1.0.4"
+    tag: "v1.1.0"
     digest: ""
     pullPolicy: IfNotPresent
   promptRuntime:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/prompt-runtime
-    tag: "v1.0.4"
+    tag: "v1.1.0"
     digest: ""
     pullPolicy: IfNotPresent
   oauth2Proxy:
@@ -181,6 +181,15 @@ app:
   # for chart deployments (see the chart README). Rendered into the shared
   # env ConfigMap so publisher and subscriber always agree.
   invocationStartEvent: "build_tool"
+  # RPC client address (host:port or grpcs://host:port) -> the Google
+  # ID-token audience the operator allows Hermetiq to send to it. Addresses
+  # match ignoring case and the grpcs:// prefix, so list each endpoint once.
+  # Empty disables Google ID-token authentication and hides the option in
+  # Project Settings. A client must also set googleIdTokenAudience to the
+  # listed audience and use verified TLS. Requires application images 1.1.0
+  # or later; see docs/google-cache-read-authentication.md. Shared by the
+  # API, publisher, subscribers and the declared-settings bootstrap Job.
+  rpcGoogleIdTokenTargets: {}
   streamPartitionCount: 9
   taskQueueName: ""
   rawBepExportEnabled: false
@@ -275,7 +284,7 @@ olap:
   bigquery:
     # Serve supported analytics queries from BigQuery; see README for coverage.
     # Turn it on after the module's views and refresh jobs exist, with images
-    # 1.0.4 or later, which understand the module's contract 1.1.0. Needs
+    # 1.1.0 or later, which understand the module's contract 2.1.0. Needs
     # olap.cdc.publicationPrefix while partitionMaintenance is enabled. The
     # API's identity (gcpWorkloadIdentity.serviceAccount) needs READER on the
     # analytics dataset and roles/bigquery.jobUser. If gcpWorkloadIdentity is
@@ -294,9 +303,8 @@ olap:
     # A VictoriaMetrics VMRule that alerts when the Targets or Test Analytics
     # refresh marker isn't fresh, is missing, or stops being reported, so the
     # API refuses those reads. Rendered only with olap.bigquery.enabled.
-    # Needs the VictoriaMetrics operator CRDs, the API's OTLP
-    # metrics reaching that VictoriaMetrics (otel.endpoint), and application
-    # images that report hermetiq_olap_publication_status (v1.0.4 or later).
+    # Needs the VictoriaMetrics operator CRDs and the API's OTLP
+    # metrics reaching that VictoriaMetrics (otel.endpoint).
     alerts:
       enabled: false
       # Labels added to by (family) when several installs share one metrics
@@ -439,8 +447,10 @@ victoriaMetrics:
   # the project ID. Buildbarn chart metrics carry no hermetiq_project_id label.
   # Surfaced as the METRICS_PROJECT_LABEL env var on the API container.
   projectLabel: namespace
-  # VictoriaMetrics vmselect Prometheus read endpoint. The app default
-  # (http://vmselect-vm.obs.svc.cluster.local:8481/select/0/prometheus) only
+  # VictoriaMetrics vmselect read endpoint for the API's packaged MetricsQL
+  # queries, shared with optional subscriber worker metrics. Worker enrichment
+  # also supports a Prometheus base URL. Do not include /api/v1/query.
+  # The app default (http://vmselect-vm.obs.svc.cluster.local:8481/select/0/prometheus) only
   # works for stacks installed as `vm` in the `obs` namespace; override to
   # match your install, e.g.
   #   http://vmselect-<vm-release>.<namespace>.svc.cluster.local:8481/select/<tenant>/prometheus
@@ -496,7 +506,6 @@ hosts:
   domainBase: ""
   bepGrpc: ""
   apiGrpc: ""
-  bbcalGrpc: ""
   api: ""
   dashboard: ""
   mcp: ""
@@ -611,8 +620,6 @@ gateway:
   routes:
     bepGrpcName: bep-cloud-grpc
     apiGrpcName: api-cloud-grpc
-    bbcalGrpcEnabled: false
-    bbcalGrpcName: bbcal-grpc
     apiWebName: api-web
     apiWebPathPrefix: /api/v1
     dashboardName: dashboard
@@ -687,17 +694,6 @@ gateway:
     apiGrpc:
       requestTimeout: "300s"
       maxStreamDuration: ""
-      connectionIdleTimeout: "1h"
-    # Only rendered when gateway.routes.bbcalGrpcEnabled. This route is handed
-    # to users as their Bazel --remote_cache endpoint (see
-    # dashboard.remoteCacheUrl), so it carries the same traffic as the
-    # Buildbarn frontend: server-streaming ByteStream/Read, client-streaming
-    # ByteStream/Write, and unary CAS/AC calls. ByteStream/Read is the worst
-    # case — the client half-closes immediately, so a 15s cap covers the entire
-    # blob download. Mirrors the buildbarn chart's frontend timeouts.
-    bbcalGrpc:
-      requestTimeout: "0s"
-      maxStreamDuration: "0s"
       connectionIdleTimeout: "1h"
     # External REST/gRPC-web API traffic gets the same 300s bound as apiGrpc.
     apiWeb:
@@ -834,13 +830,6 @@ contour:
       secretName: ""
     apiGrpc:
       secretName: ""
-    bbcalGrpc:
-      secretName: ""
-      clientValidation:
-        enabled: false
-        caSecret: ""
-        optionalClientCertificate: true
-        skipClientCertValidation: true
     apiWeb:
       secretName: ""
     dashboard:
@@ -950,8 +939,6 @@ ingress:
   bepGrpc:
     annotations: {}
   apiGrpc:
-    annotations: {}
-  bbcalGrpc:
     annotations: {}
   grafana:
     annotations: {}
@@ -1517,8 +1504,19 @@ subscriber:
   # Requires a service image supporting BBCAL_DROP_UNKNOWN_INVOCATIONS;
   # the v1.0.2 image does not implement this option. Backend errors still retry.
   dropUnknownInvocations: false
-  # Additional environment variables for subscriber deployments.
-  env: {}
+  workerMetrics:
+    # Enrich completed-action workers from the metrics store. Independent of
+    # victoriaMetrics.metricsEnabled, which controls the API's metrics tools.
+    # Requires victoriaMetrics.baseUrl and kube_node_labels keyed by the
+    # worker's Kubernetes node name, or an equivalent costNodeLabels override
+    # in promqlQueries. kube-state-metrics must allowlist the node labels
+    # (--metric-labels-allowlist=nodes=[*]) for them to reach the worker
+    # record. Action ingestion does not require this enrichment.
+    enabled: false
+  # TMPDIR uses the subscriber's writable emptyDir with a read-only root filesystem.
+  # Add or override subscriber environment variables here.
+  env:
+    TMPDIR: /tmp/bep-tmp
   # Set to true/false to override serviceAccount.automountServiceAccountToken
   # for subscriber pods. null preserves the ServiceAccount default.
   automountServiceAccountToken: null
@@ -1552,7 +1550,7 @@ dashboard:
   appPort: 3000
   # Bazel --remote_cache URL shown on the dashboard Quickstart page. Leave
   # empty to derive the normal on-prem Buildbarn frontend endpoint
-  # (grpcs://bb.<hosts.domainBase>), or the bbcal route when enabled. Override
+  # (grpcs://bb.<hosts.domainBase>). Override
   # when Buildbarn uses a separate domain or explicit hosts.frontendGrpc value.
   remoteCacheUrl: ""
   # Additional environment variables for the dashboard deployment.
@@ -1703,15 +1701,16 @@ cacheTtl:
   rolloutChecksum: ""
 
 promqlQueries:
-  # PromQL templates for the MCP Buildbarn infra tools are loaded from
-  # files/config/promql.json and rendered into the bep-promql-config ConfigMap by
+  # PromQL templates for the MCP Buildbarn infra tools and optional subscriber
+  # worker enrichment are loaded from files/config/promql.json and rendered into
+  # the bep-promql-config ConfigMap by
   # default. Override these only if your Buildbarn recording-rule names differ from
   # Hermetiq's defaults (common with self-managed Buildbarn). Set existingConfigMap
   # to mount an externally managed ConfigMap instead.
   existingConfigMap: ""
   # ConfigMap key to mount as /config/promql/promql.json.
   configMapKey: promql.json
-  # Optional value included in the api pod checksum annotation. When using
-  # existingConfigMap, set this to a hash or version of the external data to
-  # force a rollout when the ConfigMap contents change.
+  # Optional value included in the API and enabled subscriber pod checksums.
+  # When using existingConfigMap, set this to a hash or version of the external
+  # data to force a rollout when the ConfigMap contents change.
   rolloutChecksum: ""

@@ -11,7 +11,7 @@ WHERE project IS NOT NULL AND start_time > TIMESTAMP '1970-01-01 00:00:00+00'
 GROUP BY project, bucket_start;
 CREATE TEMP TABLE target_trend_headers AS
 SELECT project, bucket_start, snapshot_at, had_running
-FROM `${project}.${analytics_dataset}.target_trend_rollups_v1`
+FROM `${project}.${analytics_dataset}.target_trend_rollups_v2`
 WHERE project IS NOT NULL AND grouping_id = 3 AND bucket_start >= TIMESTAMP '1970-01-01 00:00:00+00'
     AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR);
 CREATE TEMP TABLE target_trend_missing_hours AS
@@ -44,14 +44,14 @@ WHERE b.project IS NOT NULL AND (h.project IS NULL OR h.running OR b.had_running
 UNION DISTINCT SELECT project, bucket_start FROM target_trend_selected_missing_hours
 UNION DISTINCT SELECT project, bucket_start FROM cold;
 BEGIN TRANSACTION;
-ASSERT NOT EXISTS (SELECT 1 FROM `${project}.${analytics_dataset}.target_trend_refresh_state_v1` AS state WHERE state.started_at > refresh_started_at)
+ASSERT NOT EXISTS (SELECT 1 FROM `${project}.${analytics_dataset}.target_trend_refresh_state_v2` AS state WHERE state.started_at > refresh_started_at)
  AS 'A newer analytics refresh has already claimed publication';
-ASSERT NOT EXISTS (SELECT 1 FROM `${project}.${analytics_dataset}.target_trend_rollups_v1` WHERE project IS NULL AND grouping_id = 7 AND bucket_start >= TIMESTAMP '1970-01-01' AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR) AND snapshot_at > refresh_started_at)
+ASSERT NOT EXISTS (SELECT 1 FROM `${project}.${analytics_dataset}.target_trend_rollups_v2` WHERE project IS NULL AND grouping_id = 7 AND bucket_start >= TIMESTAMP '1970-01-01' AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR) AND snapshot_at > refresh_started_at)
  AS 'A newer analytics refresh has already published';
-DELETE FROM `${project}.${analytics_dataset}.target_trend_refresh_state_v1` WHERE TRUE;
-INSERT INTO `${project}.${analytics_dataset}.target_trend_refresh_state_v1` (started_at, owner_id, invalidated_at)
+DELETE FROM `${project}.${analytics_dataset}.target_trend_refresh_state_v2` WHERE TRUE;
+INSERT INTO `${project}.${analytics_dataset}.target_trend_refresh_state_v2` (started_at, owner_id, invalidated_at)
  VALUES (refresh_started_at, refresh_id, NULL);
-INSERT INTO `${project}.${analytics_dataset}.target_trend_rollups_v1` (`project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running`)
+INSERT INTO `${project}.${analytics_dataset}.target_trend_rollups_v2` (`project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running`)
 SELECT project, TIMESTAMP_TRUNC(refresh_started_at, HOUR), NULL, NULL, 8,
     0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, refresh_started_at, NULL
 FROM target_trend_held_projects;
@@ -157,7 +157,7 @@ WHERE NOT compact OR (raw_count = 0 AND entry_rank = 1)
       AND s.invocation_start_time = t.invocation_start_time
       AND s.label = t.label AND s.configuration_id = t.configuration_id
       AND COALESCE(t.aspect, '') = ''
-    WHERE t.configured_at IS NOT NULL OR t.completed_at IS NOT NULL
+    WHERE (t.configured_at IS NOT NULL OR t.completed_at IS NOT NULL) AND COALESCE(t.aspect, '') = ''
 ), aggregated AS (
 SELECT project, bucket_start, label, kind,
     GROUPING(label) * 2 + GROUPING(kind) AS grouping_id,
@@ -191,29 +191,29 @@ END IF;
 -- CDC tables cannot be read inside a BigQuery transaction. Finish source reads
 -- first, then atomically publish only ordinary destination-table mutations.
 BEGIN TRANSACTION;
-ASSERT (SELECT COUNT(*) FROM `${project}.${analytics_dataset}.target_trend_refresh_state_v1` WHERE owner_id = refresh_id) = 1
+ASSERT (SELECT COUNT(*) FROM `${project}.${analytics_dataset}.target_trend_refresh_state_v2` WHERE owner_id = refresh_id) = 1
  AS 'A newer analytics refresh has replaced this publication claim';
 ASSERT NOT EXISTS (
-    SELECT 1 FROM `${project}.${analytics_dataset}.target_trend_rollups_v1` WHERE project IS NULL AND grouping_id = 7
+    SELECT 1 FROM `${project}.${analytics_dataset}.target_trend_rollups_v2` WHERE project IS NULL AND grouping_id = 7
         AND bucket_start >= TIMESTAMP '1970-01-01 00:00:00+00'
         AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR)
         AND snapshot_at > refresh_started_at
 ) AS 'A newer target trend refresh has already published';
 IF ARRAY_LENGTH(refresh_dates) > 0 THEN
-    DELETE FROM `${project}.${analytics_dataset}.target_trend_rollups_v1` AS existing
+    DELETE FROM `${project}.${analytics_dataset}.target_trend_rollups_v2` AS existing
     WHERE DATE(bucket_start) IN UNNEST(refresh_dates)
         AND EXISTS (SELECT 1 FROM target_trend_refresh_candidates c
             WHERE c.project = existing.project AND c.bucket_start = existing.bucket_start);
-    INSERT INTO `${project}.${analytics_dataset}.target_trend_rollups_v1` (`project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running`) SELECT `project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running` FROM target_trend_refresh_rows;
+    INSERT INTO `${project}.${analytics_dataset}.target_trend_rollups_v2` (`project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running`) SELECT `project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running` FROM target_trend_refresh_rows;
 END IF;
-DELETE FROM `${project}.${analytics_dataset}.target_trend_rollups_v1` WHERE ((project IS NULL AND grouping_id = 7) OR (project IS NOT NULL AND grouping_id = 8))
+DELETE FROM `${project}.${analytics_dataset}.target_trend_rollups_v2` WHERE ((project IS NULL AND grouping_id = 7) OR (project IS NOT NULL AND grouping_id = 8))
     AND bucket_start >= TIMESTAMP '1970-01-01 00:00:00+00'
     AND bucket_start < TIMESTAMP_ADD(refresh_started_at, INTERVAL 1 HOUR);
-INSERT INTO `${project}.${analytics_dataset}.target_trend_rollups_v1` (`project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running`) VALUES (
+INSERT INTO `${project}.${analytics_dataset}.target_trend_rollups_v2` (`project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running`) VALUES (
     NULL, TIMESTAMP_TRUNC(refresh_started_at, HOUR), NULL, NULL, 7,
     0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, refresh_started_at, NULL
 );
-INSERT INTO `${project}.${analytics_dataset}.target_trend_rollups_v1` (`project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running`)
+INSERT INTO `${project}.${analytics_dataset}.target_trend_rollups_v2` (`project`, `bucket_start`, `label`, `kind`, `grouping_id`, `configured`, `runs`, `invocations`, `successes`, `failures`, `executed_runs`, `cached_runs`, `timed_runs`, `test_micros_sum`, `test_micros_min`, `test_micros_max`, `snapshot_at`, `had_running`)
 SELECT project, TIMESTAMP_TRUNC(refresh_started_at, HOUR), NULL, NULL, 8,
     0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, refresh_started_at, NULL
 FROM target_trend_held_projects;

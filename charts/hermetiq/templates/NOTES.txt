@@ -15,9 +15,6 @@ EXTERNAL ENDPOINTS — via {{ $provider }}
 {{- end }}
   API gRPC:   grpcs://{{ include "hermetiq-core.apiGrpcHost" . }}
   BEP gRPC:   grpcs://{{ include "hermetiq-core.bepGrpcHost" . }}
-{{- if .Values.gateway.routes.bbcalGrpcEnabled }}
-  BBCal gRPC: grpcs://{{ include "hermetiq-core.bbcalGrpcHost" . }}
-{{- end }}
 {{- else -}}
 EXTERNAL ENDPOINTS — none (chart-managed routing is disabled).
 {{- end }}

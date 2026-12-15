@@ -1,5 +1,5 @@
 # Starter overrides. Full chart defaults:
-# helm show values oci://ghcr.io/dragonflydb/dragonfly/helm/dragonfly --version v1.38.0
+# helm show values oci://ghcr.io/dragonflydb/dragonfly/helm/dragonfly --version v1.40.0
 command:
   - /bin/sh
   - -ec

@@ -220,14 +220,17 @@ render instead of losing blobs.
 - **Partition interval.** Pick `bootstrap.partitionInterval` so each partition
   holds tens of thousands of invocations and the active partition's indexes stay
   in memory: `6 hour` suits most installations, `4 hour` suits several hundred
-  thousand invocations a day. There are 15 partitioned tables, so the number of
-  child tables is `15 × partitions per day × retention days`, plus premade ones.
+  thousand invocations a day. More than 30 tables follow this interval, so the
+  number of child tables is about `30 × partitions per day × retention days`,
+  plus premade ones.
   When that reaches a few thousand, raise `max_locks_per_transaction` to 256–512.
   The interval cannot change after the first install; see
   [Partition policy](../charts/hermetiq/README.md#partition-policy).
 - **Build logs.** Store them in object storage (Google Cloud Storage, Azure Blob,
   or S3-compatible). In PostgreSQL they are most of the write load at high
-  volume; see [Progress log storage](../charts/hermetiq/README.md#progress-log-storage).
+  volume, and they are kept for `bootstrap.retentionDays` like the rest of the
+  data, so they are usually most of the disk too; see
+  [Progress log storage](../charts/hermetiq/README.md#progress-log-storage).
 - **Action Cache Hit Tracker.** It writes one record per cache hit. At thousands
   of hits a second it becomes the largest table, so size PostgreSQL for it before
   turning it on.

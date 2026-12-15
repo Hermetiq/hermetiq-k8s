@@ -66,7 +66,7 @@ def validate_message(fqn, obj, registry, path=""):
 
 # See testdata/schema-descriptors.md for immutable source commits and the
 # fork fixture regeneration command. The base descriptors are the exact bytes
-# copied from cloud-native's pre-CDC / CDC schemas, not locally edited schemas.
+# used by the application validator for pre-CDC / CDC configurations.
 # The fork fixture compiles its pinned source against the same CDC imports.
 import hashlib
 EXPECTED_DESCRIPTOR_SHA256 = {

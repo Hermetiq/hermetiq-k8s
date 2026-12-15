@@ -1,10 +1,14 @@
-# Assessing a Google Workspace administrator roster
+# Configuring a Google Workspace administrator roster
 
 The optional Helm administrator roster grants installation administration to
 an explicit list of verified identities. Google Workspace remains the login
 provider. Hermetiq uses its existing SCIM API and an issuer-qualified SCIM
 group grant to determine who is an administrator, so the roster needs no
 custom group claim in a Google token and no backend application change.
+
+This support ships in Hermetiq chart 1.0.3 and later, including 1.0.4. An
+installation already on 1.0.4 only needs to adopt the values and provisioning
+Secret below; no additional application feature is required.
 
 The feature is disabled by default. Ordinary installation and UI project
 configuration do not require it. This guide describes the values change to
@@ -26,7 +30,7 @@ that mapping. Dashboard domain/email admission still controls who may sign
 in; it does not grant installation administration, and `app.adminEmails` does
 not grant it either.
 
-## Proposed values change
+## Values change
 
 This example assumes the API already verifies issuer
 `https://accounts.google.com`, uses `sub` as the stable identity claim and
@@ -75,6 +79,34 @@ roster Job mount it; the value stays out of Helm values and policy JSON.
 If SCIM is already enabled, use its existing token Secret and identity
 mapping. Token rotation follows the chart's existing `api.scim.rolloutVersion`
 procedure.
+
+## Replacing an administrator-sync CronJob
+
+Use a new, dedicated roster group when moving from an existing SCIM sync so
+the two writers cannot replace each other's members:
+
+1. Record the intended administrators' stable subjects and the issuer and
+   prefix currently used by the API. Keep the existing administrator-group
+   grant during the handoff.
+2. Add the values above to the complete release values, preserving existing
+   SCIM groups and administrator grants. Reuse the current SCIM token Secret
+   and identity mapping if SCIM is already enabled.
+3. Apply a Helm upgrade with those complete values and an adequate timeout.
+   The hook runs even when the chart version stays at 1.0.4. Verify that
+   `<release>-admin-roster` completes successfully and that its logs report
+   the desired membership count.
+4. Verify administration using a listed account through the normal Google
+   login, and verify an unlisted account without another administrator grant
+   is denied. To establish which grant is effective, remove the old grant in
+   a separate reviewed values change after the hook has succeeded, and repeat
+   the access checks.
+5. Retire the old CronJob once the new roster is confirmed. If the CronJob
+   also provisions other groups, remove
+   only its administrator-group management.
+
+Do not point both the CronJob and the Helm roster at the same group. Existing
+group memberships remain in the database when a CronJob is removed; removing
+an obsolete administrator-policy grant is what stops trusting that group.
 
 ## What the change does
 

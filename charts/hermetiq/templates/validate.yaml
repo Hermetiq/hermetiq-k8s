@@ -5,6 +5,9 @@
 {{- if hasKey .Values.license "fingerprintOverride" -}}
 {{- fail "license.fingerprintOverride is no longer supported; licensing uses the release Namespace UID" -}}
 {{- end -}}
+{{- if .Values.gateway.routes.bbcalGrpcEnabled -}}
+{{- fail "gateway.routes.bbcalGrpcEnabled is no longer supported: the chart no longer publishes an external completed-action route. Point Buildbarn's completed-action logger at the publisher Service inside the cluster and remove this setting" -}}
+{{- end -}}
 {{- $validRoutingProviders := list "gateway" "gateway-httproute-only" "contour" "ingress" "none" -}}
 {{- $requestedRoutingProvider := default "" .Values.routing.provider -}}
 {{- if and $requestedRoutingProvider (not (has $requestedRoutingProvider $validRoutingProviders)) -}}
@@ -53,6 +56,20 @@
 {{- $subscriberEnv := default (dict) .Values.subscriber.env -}}
 {{- if hasKey $subscriberEnv "BBCAL_DROP_UNKNOWN_INVOCATIONS" -}}
 {{- fail "subscriber.env must not set BBCAL_DROP_UNKNOWN_INVOCATIONS; use subscriber.dropUnknownInvocations" -}}
+{{- end -}}
+{{- range $name := list "METRICS_ENABLED" "VM_BASE_URL" "PROMQL_CONFIG" -}}
+  {{- if hasKey $subscriberEnv $name -}}
+  {{- fail (printf "subscriber.env must not set %s; use subscriber.workerMetrics, victoriaMetrics.baseUrl, and promqlQueries" $name) -}}
+  {{- end -}}
+{{- end -}}
+{{- if include "hermetiq-core.subscriberWorkerMetricsEnabled" . -}}
+  {{- $metricsURL := .Values.victoriaMetrics.baseUrl -}}
+  {{- if or (not (regexMatch "^https?://[^/?#@[:space:]]+(/[^?#[:space:]]*)?$" $metricsURL)) (regexMatch "/api/v1(/.*)?$" $metricsURL) -}}
+  {{- fail "subscriber.workerMetrics.enabled requires victoriaMetrics.baseUrl to be an HTTP(S) Prometheus-compatible base URL, without credentials, query, fragment, or /api/v1" -}}
+  {{- end -}}
+  {{- if not (trim .Values.promqlQueries.configMapKey) -}}
+  {{- fail "promqlQueries.configMapKey is required when subscriber.workerMetrics.enabled=true" -}}
+  {{- end -}}
 {{- end -}}
 {{- if hasKey .Values.authorization "mode" -}}
 {{- fail "authorization.mode is not supported; this Helm chart always enforces API project authorization" -}}
@@ -370,6 +387,27 @@
 {{- include "hermetiq-core.validateOauth2Admission" . -}}
 {{- include "hermetiq-core.validateAuthorizationImages" . -}}
 
+{{- range $workload := list "api" "publisher" "subscriber" "bootstrap" -}}
+  {{- if hasKey ((index $.Values $workload).env | default dict) "RPC_GOOGLE_ID_TOKEN_TARGETS" -}}
+    {{- fail (printf "%s.env must not set RPC_GOOGLE_ID_TOKEN_TARGETS: use app.rpcGoogleIdTokenTargets so runtime clients and declared-settings validation share the same allowlist" $workload) -}}
+  {{- end -}}
+{{- end -}}
+
+{{- /* The schema checks each entry's shape. The application also refuses two
+     keys naming one endpoint and audiences over 2048 bytes (the schema's
+     maxLength counts characters), so fail here rather than at Pod startup. */ -}}
+{{- $googleIdTokenAddresses := dict -}}
+{{- range $address, $audience := (.Values.app.rpcGoogleIdTokenTargets | default dict) -}}
+  {{- $canonical := $address | trimPrefix "grpcs://" | lower -}}
+  {{- if hasKey $googleIdTokenAddresses $canonical -}}
+    {{- fail (printf "app.rpcGoogleIdTokenTargets lists %s more than once: addresses match ignoring case and the grpcs:// prefix" $canonical) -}}
+  {{- end -}}
+  {{- $_ := set $googleIdTokenAddresses $canonical true -}}
+  {{- if gt (len (toString $audience)) 2048 -}}
+    {{- fail (printf "app.rpcGoogleIdTokenTargets audience for %s exceeds 2048 bytes" $address) -}}
+  {{- end -}}
+{{- end -}}
+
 {{- with .Values.bootstrap.administratorRoster -}}
   {{- if .enabled -}}
     {{- if not $.Values.api.scim.enabled -}}
@@ -410,10 +448,9 @@
   {{- if and $olapBigQuery.landingTablePrefix (not (regexMatch "^[A-Za-z0-9_]+$" (toString $olapBigQuery.landingTablePrefix))) -}}
     {{- fail "olap.bigquery.landingTablePrefix may only contain letters, digits and underscores" -}}
   {{- end -}}
-  {{- /* Contract 1.1.0 holds back a project whose backfill is behind; an older
-       API doesn't see the hold and serves that project's partial data as
-       complete. */ -}}
-  {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.apiTag "field" "images.bepNats.apiTag" "feature" "olap.bigquery.enabled") -}}
+  {{- /* The module's contract 2.x replaced the target trend tables and added
+       test tags; an older API reads the retired tables, which stop refreshing. */ -}}
+  {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.apiTag "field" "images.bepNats.apiTag" "feature" "olap.bigquery.enabled" "minimum" "1.1.0") -}}
   {{- /* Without the prefix, retention doesn't wait for the CDC streams and can
        drop partitions Datastream hasn't copied yet. */ -}}
   {{- if and .Values.partitionMaintenance.enabled (not ($olap.cdc | default dict).publicationPrefix) -}}
@@ -446,7 +483,7 @@
   {{- if not (dig "password" "existingSecret" "" $olapCDCSlots) -}}
     {{- fail "olap.cdc.replicationSlots.enabled requires olap.cdc.replicationSlots.password.existingSecret (the Secret holding olap.cdc.role's password)" -}}
   {{- end -}}
-  {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.bootstrapTag "field" "images.bepNats.bootstrapTag" "feature" "olap.cdc.replicationSlots.enabled (dbadmin ensure-cdc-slots)") -}}
+  {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.bootstrapTag "field" "images.bepNats.bootstrapTag" "feature" "olap.cdc.replicationSlots.enabled (dbadmin ensure-cdc-slots)" "minimum" "1.0.4") -}}
 {{- end -}}
 {{- /* With QUERY_OLAP_MODE=on, run-maintenance requires the CDC guard and
      exits before creating any partition when it has no publication prefix.

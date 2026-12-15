@@ -47,25 +47,6 @@ tests:
           path: metadata.name
           value: api-cloud-grpc-health-check
 
-  - it: gives the optional Bazel remote-cache route the streaming treatment
-    set:
-      routing.provider: gateway
-      gateway.name: test-gateway
-      gateway.routes.bbcalGrpcEnabled: true
-    asserts:
-      - equal:
-          path: spec.timeout.http.requestTimeout
-          value: "0s"
-        documentSelector:
-          path: metadata.name
-          value: bbcal-grpc-health-check
-      - equal:
-          path: spec.timeout.http.maxStreamDuration
-          value: "0s"
-        documentSelector:
-          path: metadata.name
-          value: bbcal-grpc-health-check
-
   # Envoy Gateway applies the oldest policy and marks same-level duplicates
   # Overridden, so the health check and the timeouts MUST share one resource
   # per route. Two policies targeting one route would silently drop one.
@@ -73,12 +54,11 @@ tests:
     set:
       routing.provider: gateway
       gateway.name: test-gateway
-      gateway.routes.bbcalGrpcEnabled: true
     asserts:
-      # 9 routes + 6 policies (bep, api, bbcal, api-web, dashboard, mcp).
+      # 8 routes + 5 policies (bep, api, api-web, dashboard, mcp).
       # Health checks and timeouts must not create duplicate route policies.
       - hasDocuments:
-          count: 15
+          count: 13
       - equal:
           path: spec.healthCheck.active.type
           value: TCP
@@ -171,7 +151,7 @@ tests:
       gateway.healthChecks.enabled: false
       gateway.timeouts.enabled: false
     asserts:
-      # Routes still render; the five policies drop out, with bbcal off.
+      # Routes still render; the five policies drop out.
       - hasDocuments:
           count: 8
 

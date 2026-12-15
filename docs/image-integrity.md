@@ -57,7 +57,7 @@ copy its Cosign signature artifacts too; verify again at the destination.
 
 ## Release image inventories and chart pins
 
-The cloud-native and bb-worker-operator release signing jobs upload
+The application and worker-operator release signing jobs upload
 `artifacts/release-images.json` and `artifacts/image-digests.txt` to their
 Buildkite builds after all image signatures and release-tag digests pass
 verification. The build annotation links both downloads. The JSON records the

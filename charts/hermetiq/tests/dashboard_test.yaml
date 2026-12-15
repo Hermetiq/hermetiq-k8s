@@ -35,14 +35,13 @@ tests:
           path: spec.template.spec.containers[?(@.name == "web-ui")].env[?(@.name == "REACT_APP_HMQ_REMOTE_CACHE")].value
           value: grpcs://cache.internal.example.com:443
 
-  - it: keeps the bbcal route as the remote cache fallback when enabled
+  - it: derives the Buildbarn frontend as the remote cache URL, ignoring retired bbcal hosts
     set:
-      gateway.routes.bbcalGrpcEnabled: true
       hosts.bbcalGrpc: bbcal.example.com
     asserts:
       - equal:
           path: spec.template.spec.containers[?(@.name == "web-ui")].env[?(@.name == "REACT_APP_HMQ_REMOTE_CACHE")].value
-          value: grpcs://bbcal.example.com
+          value: grpcs://bb.ci.hermetiq.test
   - it: lets slow dashboard API calls outlive the oauth2-proxy default upstream timeout
     asserts:
       - equal:

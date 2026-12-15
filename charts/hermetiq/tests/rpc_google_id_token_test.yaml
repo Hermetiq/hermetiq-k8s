@@ -1,0 +1,136 @@
+suite: Google ID-token cache reader authentication
+templates:
+  - templates/configmaps.yaml
+  - templates/deployment-api.yaml
+  - templates/deployment-publisher.yaml
+  - templates/deployment-subscribers.yaml
+  - templates/job-schema-bootstrap.yaml
+  - templates/serviceaccount.yaml
+  - templates/validate.yaml
+values:
+  - ../ci-values/ci.yaml
+tests:
+  - it: leaves Google ID-token authentication disabled by default
+    template: templates/configmaps.yaml
+    documentSelector:
+      path: metadata.name
+      value: bep-nats-shared-env
+    asserts:
+      - notExists:
+          path: data.RPC_GOOGLE_ID_TOKEN_TARGETS
+
+  - it: shares exact target and audience strings with every RPC client runtime
+    set:
+      app.rpcGoogleIdTokenTargets:
+        "cache.example.com:443": https://cache.example.com
+        "grpcs://profiles.example.com:443": profiles-audience
+      app.streamPartitionCount: 1
+    asserts:
+      - equal:
+          path: data.RPC_GOOGLE_ID_TOKEN_TARGETS
+          value: '{"cache.example.com:443":"https://cache.example.com","grpcs://profiles.example.com:443":"profiles-audience"}'
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: bep-nats-shared-env
+      - contains:
+          path: spec.template.spec.containers[?(@.name == "api")].envFrom
+          content:
+            configMapRef:
+              name: bep-nats-shared-env
+        template: templates/deployment-api.yaml
+      - contains:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].envFrom
+          content:
+            configMapRef:
+              name: bep-nats-shared-env
+        template: templates/deployment-publisher.yaml
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            configMapRef:
+              name: bep-nats-shared-env
+        template: templates/deployment-subscribers.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RPC_GOOGLE_ID_TOKEN_TARGETS
+            value: '{"cache.example.com:443":"https://cache.example.com","grpcs://profiles.example.com:443":"profiles-audience"}'
+        template: templates/job-schema-bootstrap.yaml
+
+  - it: uses the annotated workload identity account for cache readers
+    set:
+      app.rpcGoogleIdTokenTargets:
+        "cache.example.com:443": https://cache.example.com
+      gcpWorkloadIdentity.enabled: true
+      gcpWorkloadIdentity.serviceAccount: cache-reader@example.iam.gserviceaccount.com
+    asserts:
+      - equal:
+          path: metadata.annotations["iam.gke.io/gcp-service-account"]
+          value: cache-reader@example.iam.gserviceaccount.com
+        template: templates/serviceaccount.yaml
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: bep-nats
+        template: templates/deployment-api.yaml
+
+  - it: rejects a separate API allowlist
+    template: templates/validate.yaml
+    set:
+      api.env.RPC_GOOGLE_ID_TOKEN_TARGETS: '{}'
+    asserts:
+      - failedTemplate:
+          errorPattern: api.env.*use app.rpcGoogleIdTokenTargets
+
+  - it: rejects a separate publisher allowlist
+    template: templates/validate.yaml
+    set:
+      publisher.env.RPC_GOOGLE_ID_TOKEN_TARGETS: '{}'
+    asserts:
+      - failedTemplate:
+          errorPattern: publisher.env.*use app.rpcGoogleIdTokenTargets
+
+  - it: rejects a separate subscriber allowlist
+    template: templates/validate.yaml
+    set:
+      subscriber.env.RPC_GOOGLE_ID_TOKEN_TARGETS: '{}'
+    asserts:
+      - failedTemplate:
+          errorPattern: subscriber.env.*use app.rpcGoogleIdTokenTargets
+
+  - it: rejects a separate bootstrap allowlist
+    template: templates/validate.yaml
+    set:
+      bootstrap.env.RPC_GOOGLE_ID_TOKEN_TARGETS: '{}'
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap.env.*use app.rpcGoogleIdTokenTargets
+
+  - it: rejects two spellings of one address
+    template: templates/validate.yaml
+    set:
+      app.rpcGoogleIdTokenTargets:
+        "cache.example.com:443": https://cache.example.com
+        "grpcs://CACHE.example.com:443": https://cache.example.com
+    asserts:
+      - failedTemplate:
+          errorPattern: lists cache.example.com:443 more than once
+
+  - it: rejects an audience over 2048 bytes
+    template: templates/validate.yaml
+    set:
+      app.rpcGoogleIdTokenTargets:
+        "cache.example.com:443": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    asserts:
+      - failedTemplate:
+          errorPattern: audience for cache.example.com:443 exceeds 2048 bytes
+
+  - it: accepts distinct endpoints in both spellings
+    template: templates/validate.yaml
+    set:
+      app.rpcGoogleIdTokenTargets:
+        "cache.example.com:443": https://cache.example.com
+        "grpcs://profiles.example.com:443": https://profiles.example.com
+        "[2001:db8::1]:8980": https://ipv6.example.com
+    asserts:
+      - notFailedTemplate: {}

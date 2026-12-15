@@ -1,6 +1,6 @@
-# Envoy CI pool. The advertised container-image platform property is
-# intentionally different from the runner image; clients match on the platform
-# property while the runner provides an equivalent Envoy toolchain.
+# Envoy worker-v0.2.8. Keep the runner and advertised container-image on the
+# same multi-platform index digest requested by Envoy. The scheduler queue
+# must advertise these exact platform properties too.
 apiVersion: bb.hermetiq.com/v1
 kind: RbeWorker
 metadata:
@@ -17,7 +17,7 @@ spec:
         PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       platformProperties:
         - name: container-image
-          value: docker://gcr.io/envoy-ci/envoy-build@sha256:7d3c99085fa5f1cff6b7293de256cc6c93ce61cd7ccb63432113a1f8fbf12a43
+          value: docker://gcr.io/envoy-ci/envoy-build@sha256:cdc9388c68eb9d38360949a608a4d8e3baf4fa2e9ca2ab7cd2123aeb6127bfd2
         - name: dockerAddCapabilities
           value: SYS_PTRACE,NET_RAW,NET_ADMIN
         - name: dockerNetwork
@@ -48,7 +48,7 @@ spec:
         maximumFilePoolSizeBytes: 25769803776 # 24 GiB
     rolloutOnChange: true
   images:
-    runner: gcr.io/envoy-ci/envoy-build@sha256:7d3c99085fa5f1cff6b7293de256cc6c93ce61cd7ccb63432113a1f8fbf12a43
+    runner: gcr.io/envoy-ci/envoy-build@sha256:cdc9388c68eb9d38360949a608a4d8e3baf4fa2e9ca2ab7cd2123aeb6127bfd2
     volumeInit: busybox:1.31.1-uclibc
   pod:
     nodeSelector:

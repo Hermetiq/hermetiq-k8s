@@ -29,7 +29,7 @@ def render(*settings):
         "--set", "olap.bigquery.dataset=hermetiq_analytics",
         "--set", "olap.bigquery.location=europe-west1",
         "--set", "olap.cdc.publicationPrefix=hermetiq_analytics",
-        "--set", "images.bepNats.apiTag=v1.0.4",
+        "--set", "images.bepNats.apiTag=v1.1.0",
         "--set", "olap.bigquery.alerts.enabled=true",
     ]
     for setting in settings:

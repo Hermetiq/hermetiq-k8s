@@ -15,13 +15,11 @@
 # tags — disable it when adopting this step, or the two will race (this one's
 # refuse-overwrite makes the loser fail).
 #
-# NOTE on the SA name: this repo was renamed on-prem-helm → hermetiq-k8s, but the
-# service account is still `bk-on-prem-helm` on purpose — renaming it would
+# The release service account retains its existing name: renaming it would
 # recreate the SA and every secret-accessor grant it holds. Its WIF binding is
 # keyed to `attribute.chart_publisher` (`pipeline_slug == 'hermetiq-k8s'`, a
 # release tag, and `step_key == 'publish-chart'`), while the scheduled upstream
-# poller uses `bk-hermetiq-k8s-upstream` (cloud-native
-# pulumi-iac/buildkite-oidc/main.go).
+# poller uses a separate service account, `bk-hermetiq-k8s-upstream`.
 
 agents:
   queue: "linux-medium"
@@ -108,9 +106,8 @@ steps:
     concurrency_group: "onprem-helm/publish"
     plugins:
       - gcp-workload-identity-federation#v1.5.0:
-          # Same WIF provider as cloud-native; the SA differs (impersonable by the
-          # `hermetiq-k8s` pipeline slug). Verify the audience with:
-          #   pulumi stack output workloadIdentityAudience -s buildkite-oidc/prod-usc1
+          # The chart publisher uses the shared WIF provider and a service
+          # account restricted to the `hermetiq-k8s` pipeline slug.
           audience: "//iam.googleapis.com/projects/896176954734/locations/global/workloadIdentityPools/buildkite/providers/buildkite-oidc"
           service-account: "bk-on-prem-helm@hermetiq-cloud.iam.gserviceaccount.com"
       - docker#v5.13.0:
