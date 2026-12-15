@@ -15,6 +15,8 @@ annotations:
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
     - kind: changed
+      description: "Include query templates for queue bursts, worker stages and historical autoscaler conditions, and the leaderboard cache TTL"
+    - kind: changed
       description: "Update Hermetiq application images to v1.1.0"
     - kind: added
       description: "Filter and group Test Analytics, test results and MCP test tools by Bazel test tag"
