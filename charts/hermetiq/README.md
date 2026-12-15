@@ -1373,18 +1373,24 @@ Monitoring alert covers a refresh that fails; see
 
 **Values:** `olap.clickhouse`. Off by default.
 
-ClickHouse will be the long-term store for finished builds: build lists, build
-pages, History and trends beyond PostgreSQL's retention. This release creates
-and checks its schema, and loads finished builds into it every hour. Nothing
-reads them yet, so enabling it changes nothing you can see in the product.
+ClickHouse is the long-term store for finished builds: trends, cache and remote
+execution analytics, target and test analytics, critical path, build metrics,
+failed actions, and Build History charts beyond PostgreSQL's retention. When
+enabled, the chart applies the ClickHouse schema on upgrade, runs the hourly
+`olap-ship` mover CronJob, and configures the API to probe ClickHouse
+publication freshness. Setting `olap.clickhouse.serveReads: true` routes
+supported analytics queries to ClickHouse once the mover has caught up.
 
 You run the server; the chart creates no ClickHouse resources. It needs:
 
 - ClickHouse 26.8 or later, reachable from the chart's namespace over HTTP or
   HTTPS (port 8123 or 8443 by default).
-- A user whose password is in a Kubernetes Secret.
-- These grants for that user on `<database>.*` (`hermetiq` by default), plus
-  `CREATE DATABASE` if you don't create the database yourself:
+- A writer user (for `ensure-schema` and `olap-ship`) whose password is in a
+  Kubernetes Secret, and optionally a separate read-only user
+  (`olap.clickhouse.reader`, with `GRANT SELECT ON <database>.*`) for the API
+  Deployment and `olap-parity` Job.
+- These grants for the writer user on `<database>.*` (`hermetiq` by default),
+  plus `CREATE DATABASE` if you don't create the database yourself:
 
   ```sql
   GRANT CREATE TABLE, ALTER ADD COLUMN, SELECT, INSERT, ALTER DELETE, TRUNCATE
@@ -1392,10 +1398,12 @@ You run the server; the chart creates no ClickHouse resources. It needs:
   GRANT SELECT ON system.processes TO hermetiq;
   CREATE ROW POLICY hermetiq_own_statements ON system.processes
     FOR SELECT USING user = currentUser() TO hermetiq;
+  -- Optional read-only user for the API and olap-parity:
+  GRANT SELECT ON hermetiq.* TO hermetiq_reader;
   ```
 
   The schema Job needs `CREATE TABLE`, `ALTER ADD COLUMN` and `SELECT`. The
-  mover needs the rest:
+  mover needs the rest, and the API / parity reader needs `SELECT` only:
 
   | Statement | Grants it checks |
   |---|---|
@@ -1416,10 +1424,20 @@ olap:
     password:
       existingSecret: clickhouse-auth
       existingSecretKey: password
+    # Recommended: separate SELECT-only user for the API and olap-parity:
+    reader:
+      user: hermetiq_reader
+      password:
+        existingSecret: clickhouse-reader-auth
+        existingSecretKey: password
     # Only for a certificate signed by a private CA:
     caCertificate:
       existingSecret: clickhouse-ca
       existingSecretKey: ca.crt
+    # Turn on after the first olap-ship pass catches up and olap-parity passes:
+    serveReads: false
+    # Optional project allowlist (empty serves all projects when BigQuery is off):
+    projects: []
 ```
 
 The schema Job runs `dbadmin clickhouse ensure-schema` after the PostgreSQL
@@ -1448,6 +1466,31 @@ A batch is counted in PostgreSQL and checked in ClickHouse before it counts
 as loaded. A batch whose counts disagree is removed from ClickHouse and its
 builds load again in a later batch. A failed run fails its Job
 (`backoffLimit: 0`) and the next hourly run carries on from there.
+
+### Parity, shadow reads, and serving queries
+
+Before turning on `olap.clickhouse.serveReads`, you can verify the loaded data:
+
+- **Parity (`olap.clickhouse.parity.enabled: true`):** Renders a suspended
+  `olap-parity` CronJob (`dbadmin olap-parity --family all`). Trigger a run by
+  hand once `olap-ship` has caught up:
+  ```bash
+  kubectl -n hermetiq create job --from=cronjob/olap-parity olap-parity-manual-1
+  kubectl -n hermetiq logs -f job/olap-parity-manual-1
+  ```
+- **Shadow comparisons (`olap.clickhouse.shadow`):** Setting `sampleRate` (between
+  `0` and `1`) and `projects` samples settled family-1 reads on the API and
+  compares ClickHouse against PostgreSQL in the background, reporting outcomes
+  on `hermetiq_olap_shadow_comparisons_total`.
+- **Serving reads (`olap.clickhouse.serveReads: true`):** When `olap.bigquery.enabled`
+  is `false`, sets `QUERY_OLAP_PROVIDER=clickhouse` and `QUERY_OLAP_MODE=on` on
+  `grpc-api` (restricted to `olap.clickhouse.projects` if non-empty). When
+  BigQuery is also enabled, sets `QUERY_OLAP_CH_PROJECTS` so listed projects
+  route to ClickHouse while others stay on BigQuery.
+- **Freshness alerts (`olap.clickhouse.alerts.enabled: true`):** Renders the
+  `hermetiq-olap-publication` `VMRule` grouped by `(backend, family)`. While
+  `serveReads` is `false`, `OLAPPublicationNotFresh` fires at `warning` severity;
+  when `serveReads` is `true`, it fires at `critical` severity.
 
 ## Routing
 

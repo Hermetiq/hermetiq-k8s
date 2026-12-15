@@ -225,5 +225,13 @@ expect_schema_failure 'olap.clickhouse.ship.backoffLimit=-1' \
   "backoffLimit.*(greater than or equal|minimum)"
 expect_schema_failure 'olap.clickhouse.ship.batchBuilds=1000' \
   "batchBuilds.*(not allowed|additionalProperties)|additional properties.*batchBuilds"
+expect_schema_success --set-json 'olap.clickhouse.reader={"user":"hermetiq_reader","password":{"existingSecret":"ch-reader","existingSecretKey":"password"}}'
+expect_schema_success --set-json 'olap.clickhouse.shadow={"sampleRate":0.05,"projects":["proj-a"],"maxWindow":"6d"}'
+expect_schema_failure 'olap.clickhouse.shadow.sampleRate=1.5' \
+  "sampleRate.*(less than or equal|maximum)"
+expect_schema_failure 'olap.clickhouse.alerts.groupBy=["backend"]' \
+  "groupBy\.0: Must not validate the schema|groupBy/0': 'not' failed"
+expect_schema_failure 'olap.clickhouse.parity.family="unknown"' \
+  "family.*(one of|enum|must be)"
 echo 'Assistant, RBE, publisher, authorization, OAuth admission, artifact storage, declared project settings, administrator roster, BigQuery alert and ClickHouse values schema checks passed'
 

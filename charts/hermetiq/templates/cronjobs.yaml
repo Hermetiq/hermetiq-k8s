@@ -57,4 +57,13 @@
 {{- end }}
 {{ include "hermetiq-core.dbadminCronJob" (dict "root" . "name" (include "hermetiq-core.olapShipName" .) "schedule" (required "olap.clickhouse.ship.schedule is required when olap.clickhouse.enabled=true" $ship.schedule) "workload" $ship "args" (list "olap-ship") "extraEnv" $shipEnv "extraVolumeMounts" $shipMounts "extraVolumes" $shipVolumes) }}
 ---
+{{- $parity := $clickhouse.parity | default dict }}
+{{- if $parity.enabled }}
+{{- $parityEnv := include "hermetiq-core.olapClickHouseReaderEnv" . | trim }}
+{{- with include "hermetiq-core.olapBigQueryEnv" (dict "root" $ "env" $parity.env) | trim }}
+{{- $parityEnv = printf "%s\n%s" $parityEnv . }}
+{{- end }}
+{{ include "hermetiq-core.dbadminCronJob" (dict "root" . "name" (include "hermetiq-core.olapParityName" .) "schedule" (required "olap.clickhouse.parity.schedule is required when olap.clickhouse.parity.enabled=true" $parity.schedule) "workload" $parity "args" (list "olap-parity" "--family" ($parity.family | default "all" | quote)) "extraEnv" $parityEnv "extraVolumeMounts" $shipMounts "extraVolumes" $shipVolumes) }}
+---
+{{- end }}
 {{- end }}
