@@ -12,6 +12,7 @@ forward_pid=''
 cleanup() {
   local status=$?
   if ((status != 0)) && [[ -s "$KUBECONFIG" ]]; then
+    if [[ -s "$work/forward.log" ]]; then cat "$work/forward.log" >&2; fi
     kubectl get pods -A -o wide || true
     kubectl get events -A --sort-by=.lastTimestamp | tail -30 || true
   fi
@@ -64,12 +65,14 @@ kubectl -n "$TEST_NAMESPACE" create configmap dashboard-fixture --from-file=test
 kubectl -n "$TEST_NAMESPACE" apply -f tests/kgateway/dashboard.yaml
 kubectl -n "$TEST_NAMESPACE" rollout status deployment/dashboard-fixture --timeout=120s
 kubectl -n "$TEST_NAMESPACE" wait --for=condition=Programmed "gateway/$TEST_GATEWAY" --timeout=180s
+kubectl -n "$TEST_NAMESPACE" rollout status "deployment/$TEST_GATEWAY" --timeout=3m
 
 kubectl -n "$TEST_NAMESPACE" port-forward "svc/$TEST_GATEWAY" :80 --address=127.0.0.1 > "$work/forward.log" 2>&1 &
 forward_pid=$!
 for ((i=0; i<30; i++)); do
   port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$work/forward.log")
   if [[ -n "$port" ]]; then break; fi
+  kill -0 "$forward_pid" 2>/dev/null || break
   sleep 1
 done
 export TEST_GATEWAY_URL="http://127.0.0.1:${port:?Gateway port-forward did not start}"
