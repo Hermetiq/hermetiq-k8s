@@ -187,6 +187,7 @@ gateway:
   name: hermetiq-gateway
   # Policies for your Gateway implementation: envoyGateway, kgateway, or none
   # for any other. Use the same value in hermetiq-values.yaml.
+  # For kgateway, pass gateway-kgateway.yaml after this file in both releases.
   policies: envoyGateway
   cors:
     # Allow the Hermetiq dashboard to call Buildbarn Browser across origins.
