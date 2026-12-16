@@ -1349,7 +1349,7 @@ You run the server; the chart creates no ClickHouse resources. It needs:
 - These grants for that user on the database (`hermetiq` by default):
   `CREATE TABLE`, `ALTER ADD COLUMN` and `SELECT` on `<database>.*`, and
   `CREATE DATABASE` if you don't create the database yourself.
-- Application images 1.0.6 or later.
+- Application images 1.2.0 or later.
 
 ```yaml
 olap:
