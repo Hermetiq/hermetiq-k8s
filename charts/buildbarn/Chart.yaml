@@ -6,12 +6,14 @@ home: https://www.hermetiq.com
 icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
-version: 1.0.2
+version: 1.1.0
 appVersion: "20261118T120531Z"
 annotations:
   artifacthub.io/displayName: Buildbarn Helm Chart
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
+    - kind: added
+      description: "Advertise HTTP/2 on the scheduler worker Service port for external gRPC workers. The kgateway example restricts the worker method by JWT identity and source network."
     - kind: added
       description: "gateway.policies chooses the Gateway API implementation the chart renders policies for: envoyGateway (default), kgateway, or none. With kgateway, the route timeouts, circuit breakers and browser CORS render as kgateway TrafficPolicy and BackendConfigPolicy resources; with none, only the standard routes render"
     - kind: changed
@@ -31,16 +33,11 @@ annotations:
     - kind: added
       description: "frontend.jwks.allowAnonymous and metadataExtractionExpression, configurable CAS and Action Cache read and FindMissingBlobs authorizers, and browser.backendAuth.oauth2 so bb-browser can read CAS when anonymous access is off; see docs/entra-id.md"
     - kind: fixed
-      description: "Frontend rollouts retain active RPCs with graceful gRPC shutdown, ordered proxy/backend draining and configurable shutdown budgets; install this fix while clients are idle because old pods retain their previous shutdown behavior"
-    - kind: changed
-      description: "The grpc-cache-proxy sidecar uses v1.0.2; its digest is resolved and pinned when the chart is published"
-    - kind: added
-      description: "Document workload sizing and size the Ubuntu worker example for the chunk cache"
-    - kind: fixed
       description: "Changing storage.replicas with helm upgrade no longer restarts every storage pod. The storage checksum is rendered with the shard count recorded on the StatefulSet (hermetiq.com/storage-checksum-shards); the first upgrade records the live replica count, so the checksum stays as it is and the upgrade restarts no storage pod. Offline renders (helm template, Argo CD) still restart storage on a shard-count change"
 
 keywords:
   - buildbarn
+  - kgateway
   - buildbarn-helm-chart
   - helm-chart
   - bazel
