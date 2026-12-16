@@ -480,6 +480,36 @@ storage:
   #     worker: {replicationFactor: 2}
   sharding:
     extraConfig: {}
+  # Two copies of every item, on two storage pods, so that builds keep running
+  # while one storage pod is down. Needs storage, scheduler and worker images
+  # built from Hermetiq's forks; stock images refuse the settings. Each pod
+  # then holds twice its share: double the disk to keep today's retention.
+  #
+  # Enabling it restarts the storage pods once: they sync every 60s instead of
+  # every 300s, hand each other the items they missed while down, and report
+  # ready only once they have caught up, at least 40s after starting.
+  replication:
+    enabled: false
+    # Components that keep two copies. bb-browser, Remote Asset and bb-portal
+    # have no build that supports it, and read the first copy.
+    components: [frontend, scheduler, worker]
+    # How long a call waits on one copy before also asking the other.
+    backendTimeout: 5s
+    # Frontends copy an item they find on only one of its two pods to the
+    # other. Limits are per store and per frontend.
+    repair:
+      maximumQueueSize: 100000
+      concurrency: 16
+      maximumConcurrencyPerShard: 4
+  # Where a storage pod's failure domain comes from, so that the two copies of
+  # an item are kept in different ones. Used only with storage.replication.
+  failureDomain:
+    # podLabel: the pod's own topology label, which Kubernetes copies from the
+    #   node it schedules the pod on (PodTopologyLabels, on by default from
+    #   1.35). On a cluster that does not, every pod is a domain of its own.
+    # none: every pod is a domain of its own.
+    source: podLabel
+    topologyKey: topology.kubernetes.io/zone
   # Mounts secrets.mtlsClientCert into the storage pod. Use together with
   # tracing.enabled + tracing.tls.clientCertificate.enabled for mTLS tracing.
   mtlsClientCert:

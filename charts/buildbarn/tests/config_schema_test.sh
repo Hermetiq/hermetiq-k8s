@@ -639,5 +639,114 @@ assert storage_checksum({}) != storage_checksum(server_only), "the server keepal
 assert storage_checksum(server_only) == storage_checksum(with_clients), "client-only settings must not restart storage"
 print("PASS storage-checksum: server policy restarts storage, client settings do not")
 
+# 14. storage.replication: the listed components, and only those, keep two
+# copies; frontends alone repair; every shard is asked for its failure domain
+# with the client settings of its own backend; and storage pods get their peers.
+# Without the fork's fields, every file still matches the stock schema. The
+# fork's own binaries check the fields themselves; this fixture cannot.
+fork_images = {"images": {
+    name: {"repository": f"registry.example/fork/{image}", "tag": "20261215T142201Z-68a2ce6"}
+    for name, image in (("storage", "bb-storage"), ("scheduler", "bb-scheduler"), ("worker", "bb-worker"))
+}}
+replicated = {**fork_images, "storage": {
+    "replicas": 4,
+    "replication": {"enabled": True},
+    "grpcServers": {"keepaliveEnforcementPolicy": policy},
+    "grpcClient": {"keepalive": keepalive},
+}}
+
+
+def render_replicated(overrides, pod_name="storage-2"):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmpdir = pathlib.Path(tmpdir)
+        (tmpdir / "overrides.yaml").write_text(yaml.safe_dump(overrides))
+        output = subprocess.check_output(
+            ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn", "-f", str(ci_values), "-f", str(tmpdir / "overrides.yaml")],
+            text=True,
+        )
+        evaluated = {}
+        for obj in yaml.safe_load_all(output):
+            if not obj or obj.get("kind") != "ConfigMap" or obj["metadata"]["name"] not in ("buildbarn-config", "buildbarn-worker-config"):
+                continue
+            directory = tmpdir / obj["metadata"]["name"]
+            directory.mkdir()
+            for name, content in obj["data"].items():
+                (directory / name).write_text(content)
+            for name in obj["data"]:
+                if name in CONFIG_SPECS or obj["metadata"]["name"] == "buildbarn-worker-config" and name == "common.libsonnet":
+                    evaluated["worker" if name == "common.libsonnet" else name] = json.loads(_jsonnet.evaluate_file(
+                        str(directory / name),
+                        ext_vars={
+                            "POD_NAME": pod_name, "FAILURE_DOMAIN": "zone-a", "POD_IP": "10.0.0.1",
+                            "POD_NAMESPACE": "buildbarn", "K8S_LOCAL_NODE_IP": "10.0.0.2", "SERVICE_NAME": "bb-service",
+                            "DB_CONNECTION_STRING": "postgres://buildbarn:secret@postgres:5432/buildbarn",
+                            "BROWSER_OAUTH2_CLIENT_SECRET": "secret",
+                        },
+                    ))
+        return evaluated
+
+
+def without_replication(value, top=True):
+    if isinstance(value, dict):
+        fork_fields = ("replication", "failureDomain") + (("peers",) if top else ())
+        return {k: without_replication(v, False) for k, v in value.items() if k not in fork_fields}
+    if isinstance(value, list):
+        return [without_replication(v, False) for v in value]
+    return value
+
+
+configs = render_replicated(replicated)
+addresses = {str(i): f"storage-{i}.storage.buildbarn:8981" for i in range(4)}
+for name, repairs in (("frontend.jsonnet", True), ("scheduler.jsonnet", False), ("worker", False)):
+    blocks = list(sharding_blocks(configs[name]))
+    assert blocks, name
+    for block in blocks:
+        assert block["replication"]["backendTimeout"] == "5s", (name, block)
+        assert block["replication"].get("repair") == (
+            {"maximumQueueSize": 100000, "concurrency": 16, "maximumConcurrencyPerShard": 4} if repairs else None
+        ), (name, block)
+        for key, shard in block["shards"].items():
+            assert shard["failureDomain"] == {"grpc": shard["backend"]["grpc"]["client"]}, (name, key, shard)
+            assert shard["backend"]["grpc"]["client"] == {"address": addresses[key], "keepalive": keepalive}, (name, key, shard)
+assert "chunkCache" in configs["worker"]["blobstore"]["contentAddressableStorage"], "worker chunk cache lost behind replication"
+for block in sharding_blocks(configs["browser.jsonnet"]):
+    assert "replication" not in block and all("failureDomain" not in shard for shard in block["shards"].values()), block
+
+storage = configs["storage.jsonnet"]
+assert storage["failureDomain"] == "zone-a"
+assert storage["peers"] == {
+    "self": "2",
+    "shards": {key: {"address": address, "keepalive": keepalive} for key, address in addresses.items()},
+}, storage["peers"]
+assert render_replicated(replicated, "storage-12")["storage.jsonnet"]["peers"]["self"] == "12"
+for name, store in storage_stores(configs).items():
+    assert store["persistent"]["minimumEpochInterval"] == "60s", (name, store)
+for name, store in storage_stores(defaults).items():
+    assert store["persistent"]["minimumEpochInterval"] == "300s", (name, store)
+for name in ("storage.jsonnet", "frontend.jsonnet", "scheduler.jsonnet", "browser.jsonnet"):
+    fqn, registry = CONFIG_SPECS[name]
+    validate_message(fqn, without_replication(configs[name]), registry, f"replication:{name}")
+    if name != "browser.jsonnet":
+        try:
+            validate_message(fqn, configs[name], registry, f"replication-not-upstream:{name}")
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError(f"{name}: the stock schema accepted the replication settings")
+
+undomained = render_replicated({**replicated, "storage": {**replicated["storage"], "failureDomain": {"source": "none"}}})
+assert "failureDomain" not in undomained["storage.jsonnet"] and "peers" in undomained["storage.jsonnet"]
+for block in sharding_blocks(undomained["frontend.jsonnet"]):
+    assert "replication" in block and all("failureDomain" not in shard for shard in block["shards"].values()), block
+
+# Turning replication on restarts storage once. Which components use it, and
+# their limits, then don't.
+checksum = storage_checksum(replicated)
+assert checksum != storage_checksum({**fork_images, "storage": {k: v for k, v in replicated["storage"].items() if k != "replication"}})
+for change in ({"components": ["frontend"]}, {"backendTimeout": "2s"}, {"repair": None}):
+    changed = {**replicated, "storage": {**replicated["storage"], "replication": {"enabled": True, **change}}}
+    assert storage_checksum(changed) == checksum, change
+print("PASS storage-replication: two copies in the listed components, peers in storage")
+
 print("All Buildbarn Jsonnet configurations validated against protobuf descriptors.")
 PY

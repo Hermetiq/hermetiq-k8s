@@ -33,8 +33,14 @@ spec:
     spec:
       {{- include "buildbarn.imagePullSecrets" . | nindent 6 }}
       {{- include "buildbarn.automountServiceAccountToken" (dict "root" . "workload" .Values.storage) | nindent 6 }}
+      {{- if include "buildbarn.replicationEnabled" . }}
+      # Before its final sync, a stopping pod spends at most 15 seconds handing
+      # its peers the items they missed.
+      terminationGracePeriodSeconds: {{ add (default 30 .Values.storage.terminationGracePeriodSeconds) 15 }}
+      {{- else }}
       {{- with .Values.storage.terminationGracePeriodSeconds }}
       terminationGracePeriodSeconds: {{ . }}
+      {{- end }}
       {{- end }}
       {{- if .Values.storage.podAntiAffinity.enabled }}
       {{- include "buildbarn.requiredPodAntiAffinity" (dict "app" (include "buildbarn.storageName" .)) | nindent 6 }}
@@ -72,8 +78,20 @@ spec:
           imagePullPolicy: {{ .Values.images.storage.pullPolicy }}
           args:
             - /config/storage.jsonnet
-          {{- if or .Values.tracing.enabled .Values.storage.env }}
+          {{- if or .Values.tracing.enabled .Values.storage.env (include "buildbarn.replicationEnabled" .) }}
           env:
+            {{- if include "buildbarn.replicationEnabled" . }}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            {{- if ne (include "buildbarn.failureDomainSource" .) "none" }}
+            - name: FAILURE_DOMAIN
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['{{ include "buildbarn.failureDomainTopologyKey" . }}']
+            {{- end }}
+            {{- end }}
             {{- include "buildbarn.tracingEnv" (dict "root" . "serviceName" "bb-storage") | nindent 12 }}
             {{- range $name, $value := .Values.storage.env }}
             - name: {{ $name }}
@@ -88,7 +106,14 @@ spec:
               protocol: TCP
           readinessProbe:
             httpGet:
+              {{- if include "buildbarn.replicationEnabled" . }}
+              # Ready only once clients have reconnected and the peers have
+              # handed over what this pod missed, so a rolling restart never
+              # stops the next pod before this one has caught up.
+              path: /-/ready
+              {{- else }}
               path: /-/healthy
+              {{- end }}
               port: 9980
             initialDelaySeconds: 10
             periodSeconds: 10

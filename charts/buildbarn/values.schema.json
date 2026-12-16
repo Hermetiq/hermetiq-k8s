@@ -130,6 +130,40 @@
               }
             }
           }
+        },
+        "replication": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "components": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {"enum": ["frontend", "scheduler", "worker"]}
+            },
+            "backendTimeout": {
+              "type": "string",
+              "pattern": "^([1-9][0-9]*(\\.[0-9]+)?|0\\.[0-9]*[1-9][0-9]*)s$"
+            },
+            "repair": {
+              "type": ["object", "null"],
+              "additionalProperties": false,
+              "required": ["maximumQueueSize", "concurrency", "maximumConcurrencyPerShard"],
+              "properties": {
+                "maximumQueueSize": {"type": "integer", "minimum": 1},
+                "concurrency": {"type": "integer", "minimum": 1},
+                "maximumConcurrencyPerShard": {"type": "integer", "minimum": 1}
+              }
+            }
+          }
+        },
+        "failureDomain": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "source": {"enum": ["podLabel", "none"]},
+            "topologyKey": {"type": "string"}
+          }
         }
       }
     },

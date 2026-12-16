@@ -1492,8 +1492,9 @@ and keep the two in step yourself. The server policy rolls the storage pods.
 The client keepalive rolls only the clients: the storage pods' configuration
 checksum leaves out settings only clients read.
 
-This does not keep builds running while a shard is down. Each blob lives on one
-shard, so uploads, and lookups that touch that shard, fail until it is back;
+This alone does not keep builds running while a shard is down; see
+[Two copies of every item](#two-copies-of-every-item). Without it, each blob
+lives on one shard, so uploads, and lookups that touch that shard, fail until it is back;
 keepalive only makes them fail in seconds rather than at the deadline. With
 `vmRules.enabled`, `BuildbarnStorageShardDown` fires when a storage pod stops
 answering metrics scrapes for 2 minutes, and `BuildbarnStorageShardMissing`
@@ -1501,6 +1502,60 @@ when a storage pod is gone or Pending (fewer storage scrape targets than at
 any point in the last day; it also fires for a day after you reduce
 `storage.replicas`). A StatefulSet does not replace a pod on a lost node until
 the Node object is deleted or the pod is force-deleted.
+
+### Two copies of every item
+
+**Values:** `storage.replication`, `storage.failureDomain`. Off by default.
+
+With `storage.replication.enabled: true`, every item is kept on two storage
+pods, in different zones where there are any. While one storage pod is down,
+reads use the other copy and writes go to it, so builds keep running through a
+pod restart, a node drain or a rolling upgrade.
+
+```yaml
+images: # built from Hermetiq's forks
+  storage: {repository: <registry>/bb-storage, tag: <tag>}
+  scheduler: {repository: <registry>/bb-scheduler, tag: <tag>}
+  worker: {repository: <registry>/bb-worker, tag: <tag>}
+storage:
+  replicas: 6
+  replication:
+    enabled: true
+```
+
+- **Images:** stock Buildbarn images refuse these settings and do not start.
+  The chart refuses them for storage and for each component in
+  `storage.replication.components`. RbeWorkers that set `spec.images.worker`
+  need a matching image too; the chart does not check those. bb-browser,
+  Remote Asset and bb-portal stay on one copy, the first, so they can show an
+  item written while its first pod was down as missing until it is handed
+  over.
+- **Disk:** each pod holds twice its share, so the same disks keep items for
+  about half as long. Double the disk or the pods to keep today's retention.
+- **Zones:** each pod reads its zone from its own
+  `topology.kubernetes.io/zone` label, which Kubernetes copies from the node
+  (on by default from 1.35). Without the label, each pod counts as a zone of
+  its own, and two copies can land in one real zone. Keep zones equal with
+  `storage.topologySpreadConstraints`. To see what clients know, query
+  `buildbarn_blobstore_sharding_failure_domain`.
+- **Rolling restarts:** a storage pod reports ready once it has served for 40
+  seconds and its peers have handed over what it missed. The next pod is not
+  stopped before that.
+- **Crashes:** a pod that crashes loses its writes since its last sync to
+  disk. The interval drops from 300s to 60s, and frontends copy the items back
+  from their other pod as builds look them up.
+- **Two pods down at once:** items with both copies on those pods are
+  unavailable until one returns.
+
+Turning it on restarts the storage pods once. Existing items stay where they
+are, with one copy, until a build looks them up, so some can miss while their
+pod restarts. Where storage is its own release (`deploymentMode:
+storage-only`), turn it on for the clients first, wait a few days for builds to
+fill in second copies, and then turn it on for storage. Both releases need the
+same `storage.replicas`.
+
+Add storage pods one at a time. Running pods learn of a new one when they next
+restart; until then they cannot hand it items, and frontends fill it instead.
 
 ### Sharding settings for custom storage images
 

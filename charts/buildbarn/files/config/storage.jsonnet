@@ -62,7 +62,7 @@ local common = import 'common.libsonnet';
             {{- else }}
             stateDirectoryPath: '/storage-cas/cdc-v1/persistent_state',
             {{- end }}
-            minimumEpochInterval: '300s',
+            minimumEpochInterval: '{{ include "buildbarn.storage.epochInterval" . }}',
           },
           {{- end }}
           chunkingParameters: {
@@ -155,7 +155,7 @@ local common = import 'common.libsonnet';
             {{- else }}
             stateDirectoryPath: '/storage-cms/persistent_state',
             {{- end }}
-            minimumEpochInterval: '300s',
+            minimumEpochInterval: '{{ include "buildbarn.storage.epochInterval" . }}',
           },
           {{- end }}
         },
@@ -233,7 +233,7 @@ local common = import 'common.libsonnet';
           {{- else }}
           stateDirectoryPath: '/storage-ac/cdc-v1/persistent_state',
           {{- end }}
-          minimumEpochInterval: '300s',
+          minimumEpochInterval: '{{ include "buildbarn.storage.epochInterval" . }}',
         },
         {{- end }}
       },
@@ -305,7 +305,7 @@ local common = import 'common.libsonnet';
           {{- else }}
           stateDirectoryPath: '/storage-iscc/cdc-v1/persistent_state',
           {{- end }}
-          minimumEpochInterval: '300s',
+          minimumEpochInterval: '{{ include "buildbarn.storage.epochInterval" . }}',
         },
         {{- end }}
       },
@@ -378,13 +378,43 @@ local common = import 'common.libsonnet';
           {{- else }}
           stateDirectoryPath: '/storage-fsac/cdc-v1/persistent_state',
           {{- end }}
-          minimumEpochInterval: '300s',
+          minimumEpochInterval: '{{ include "buildbarn.storage.epochInterval" . }}',
         },
         {{- end }}
       },
     },
     getAuthorizer: { allow: {} },
     putAuthorizer: { allow: {} },
+  },
+{{- end }}
+
+{{- if include "buildbarn.replicationEnabled" . }}
+{{- if ne (include "buildbarn.failureDomainSource" .) "none" }}
+
+  // The zone this pod runs in, so that clients keep an item's two copies in
+  // different zones. Empty when the pod has no such label: the pod is then a
+  // failure domain of its own.
+  failureDomain: std.extVar('FAILURE_DOMAIN'),
+{{- end }}
+
+  // The other storage pods. This pod learns their failure domains, hands them
+  // the items they missed while they were down, and reports itself ready only
+  // once they hold nothing that it missed.
+  peers: {
+    'self': std.substr(std.extVar('POD_NAME'), std.length('{{ include "buildbarn.storageName" . }}-'), std.length(std.extVar('POD_NAME'))),
+    shards: {
+{{- range $i, $_ := until (int .Values.storage.replicas) }}
+      "{{ $i }}": {
+        address: '{{ include "buildbarn.storageName" $ }}-{{ $i }}.{{ include "buildbarn.storageName" $ }}.{{ include "buildbarn.namespace" $ }}:8981',
+        {{- with (default (dict) $.Values.storage.grpcClient).keepalive }}
+        keepalive: {{ toJson . }},
+        {{- end }}
+        {{- if $.Values.security.grpcMtls.enabled }}
+        {{ include "buildbarn.mtlsClientTls" $ | indent 8 | trim }}
+        {{- end }}
+      },
+{{- end }}
+    },
   },
 {{- end }}
 
