@@ -295,3 +295,121 @@ tests:
                   installerEnabled: false
     asserts:
       - notFailedTemplate: {}
+
+  - it: rejects a chart worker override across the runner protocol boundary
+    set:
+      images.worker.tag: 20261113T075319Z-f22e022
+    asserts:
+      - failedTemplate:
+          errorPattern: 'chart images.worker/images.runnerInstaller has incompatible worker/runner protocol images'
+
+  - it: rejects a chart installer override across the runner protocol boundary
+    set:
+      images.runnerInstaller.tag: 20261113T075319Z-f22e022
+    asserts:
+      - failedTemplate:
+          errorPattern: 'Remove both image overrides to inherit the matching chart pair'
+
+  - it: accepts matched legacy protocol chart overrides
+    set:
+      images.worker.tag: 20261113T075319Z-f22e022
+      images.runnerInstaller.tag: 20261113T075319Z-f22e022
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: rejects an old pool worker with the inherited candidate installer
+    set:
+      _testLookup:
+        rbeWorkers:
+          items:
+            - metadata:
+                name: pool
+              spec:
+                config:
+                  generated:
+                    commonConfigMapName: buildbarn-worker-config
+                images:
+                  worker: ghcr.io/buildbarn/bb-worker:20261113T075319Z-f22e022
+    asserts:
+      - failedTemplate:
+          errorPattern: 'live RbeWorker .*/pool has incompatible worker/runner protocol images'
+
+  - it: rejects an old pool installer with the inherited candidate worker
+    set:
+      _testLookup:
+        rbeWorkers:
+          items:
+            - metadata:
+                name: pool
+              spec:
+                images:
+                  runnerInstaller: ghcr.io/buildbarn/bb-runner-installer:20261113T075319Z-f22e022
+    asserts:
+      - failedTemplate:
+          errorPattern: 'live RbeWorker .*/pool has incompatible worker/runner protocol images'
+
+  - it: rejects mixed protocol images from a custom common ConfigMap
+    set:
+      _testLookup:
+        rbeWorkers:
+          items:
+            - metadata:
+                name: pool
+              spec:
+                config:
+                  generated:
+                    commonConfigMapName: custom-libraries
+        configMaps:
+          items:
+            - metadata:
+                name: custom-libraries
+              data:
+                common.libsonnet: "{}"
+                workerImage: ghcr.io/buildbarn/bb-worker:20261113T075319Z-f22e022
+                runnerInstallerImage: ghcr.io/buildbarn/bb-runner-installer:20261210T165730Z-ce0f233
+    asserts:
+      - failedTemplate:
+          errorPattern: 'live RbeWorker .*/pool has incompatible worker/runner protocol images'
+
+  - it: ignores runner protocol pairing when a pool disables the installer
+    set:
+      _testLookup:
+        rbeWorkers:
+          items:
+            - metadata:
+                name: pool
+              spec:
+                images:
+                  worker: ghcr.io/buildbarn/bb-worker:20261113T075319Z-f22e022
+                runner:
+                  installerEnabled: false
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: classifies a dated worker pin with a digest suffix
+    set:
+      _testLookup:
+        rbeWorkers:
+          items:
+            - metadata:
+                name: pool
+              spec:
+                images:
+                  worker: ghcr.io/buildbarn/bb-worker:20261113T075319Z-f22e022@sha256:1111111111111111111111111111111111111111111111111111111111111111
+    asserts:
+      - failedTemplate:
+          errorPattern: 'incompatible worker/runner protocol images'
+
+  - it: accepts a pool that explicitly keeps both legacy protocol binaries
+    set:
+      _testLookup:
+        rbeWorkers:
+          items:
+            - metadata:
+                name: pool
+              spec:
+                images:
+                  worker: ghcr.io/buildbarn/bb-worker:20261113T075319Z-f22e022
+                  runnerInstaller: ghcr.io/buildbarn/bb-runner-installer:20261113T075319Z-f22e022
+    asserts:
+      - notFailedTemplate: {}

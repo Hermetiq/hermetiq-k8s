@@ -24,7 +24,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: ghcr.io/buildbarn/bb-scheduler:20261113T075319Z-f22e022
+          value: ghcr.io/buildbarn/bb-scheduler:20261210T165730Z-ce0f233
       - lengthEqual:
           path: spec.template.spec.containers
           count: 1

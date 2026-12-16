@@ -474,6 +474,9 @@
 {{- fail (printf "images.%s pins pre-CDC image %q: its tag carries an upstream date stamp before 20261102, and a pre-CDC binary rejects the CDC configuration this chart renders. Remove the images.%s tag and digest overrides to use the chart's CDC image, or pin a build stamped 20261102 or later. Tags without an upstream date stamp and digest-only references cannot be classified and are not checked; see %s" $imageName $imageRef $imageName $cdcGuide) -}}
 {{- end -}}
 {{- end -}}
+{{- if $full -}}
+{{- include "buildbarn.validateRunnerPair" (dict "context" "chart images.worker/images.runnerInstaller" "worker" (include "buildbarn.image" (dict "root" $ "name" "worker" "repository" $.Values.images.worker.repository "tag" $.Values.images.worker.tag "digest" $.Values.images.worker.digest)) "installer" (include "buildbarn.image" (dict "root" $ "name" "runnerInstaller" "repository" $.Values.images.runnerInstaller.repository "tag" $.Values.images.runnerInstaller.tag "digest" $.Values.images.runnerInstaller.digest))) -}}
+{{- end -}}
 {{- /* The checks below read configuration as text; nothing is evaluated. A
        field is recognised bare or quoted and with any jsonnet separator
        (name:, name::, name+:). Comments are removed first. A rule without its
@@ -654,6 +657,11 @@
 {{- end -}}
 {{- $_ := set $referencedConfigMaps $refName $selected -}}
 {{- end -}}
+{{- if or (not $refName) (has $refName $chartConfigNames) -}}
+{{- $refData = dict
+      "workerImage" (include "buildbarn.image" (dict "root" $ "name" "worker" "repository" $.Values.images.worker.repository "tag" $.Values.images.worker.tag "digest" $.Values.images.worker.digest))
+      "runnerInstallerImage" (include "buildbarn.image" (dict "root" $ "name" "runnerInstaller" "repository" $.Values.images.runnerInstaller.repository "tag" $.Values.images.runnerInstaller.tag "digest" $.Values.images.runnerInstaller.digest)) -}}
+{{- end -}}
 {{- $wImages := default (dict) $wSpec.images -}}
 {{- $installerEnabled := ne (default "" (default (dict) $wSpec.docker).mode) "sysbox" -}}
 {{- $runner := default (dict) $wSpec.runner -}}
@@ -666,6 +674,9 @@
 {{- if and (or $installerEnabled (not (contains "runnerInstaller" $imgField))) $imgVal (include "buildbarn.cdc.preCdcImage" $imgVal) -}}
 {{- fail (printf "live RbeWorker %s/%s pins pre-CDC image %q in %s (including ConfigMap image defaults); remove the pin so the worker inherits buildbarn-worker-config's CDC image or update it to >= 20261102T before upgrading the buildbarn chart" $ns $wName ($imgVal | toString) $imgField) -}}
 {{- end -}}
+{{- end -}}
+{{- if $installerEnabled -}}
+{{- include "buildbarn.validateRunnerPair" (dict "context" (printf "live RbeWorker %s/%s" $ns $wName) "worker" (default (default "" (index $refData "workerImage")) (index $wImages "worker")) "installer" (default (default "" (index $refData "runnerInstallerImage")) (index $wImages "runnerInstaller"))) -}}
 {{- end -}}
 {{- end -}}
 {{- /* Live ConfigMaps, with release-rendered replacements and additions.

@@ -23,11 +23,11 @@ root=/var/bb
 runner_user=_bbrunner
 base="https://github.com/buildbarn/bb-remote-execution/releases/download/$release"
 
-# Pinned digests for the default release (matches Buildbarn chart 1.0.x).
+# Pinned digests for the default release (matches the chart worker image).
 pinned() {
   case "$release/$1" in
-    20261113T075319Z-f22e022/bb_worker) echo 5da8e6427c8d4b28b7738eaa443ad48419f3e41f4d47e8f068b4f868523fa930 ;;
-    20261113T075319Z-f22e022/bb_runner) echo 2410fef4f51d7bc64ea9c0678af3235e70b2e1ccb5f6b5b3725668f8031dd02e ;;
+    20261210T165730Z-ce0f233/bb_worker) echo f3e17520211f91fdd571568d572149d0952ac9b15dc3dfd0387b156bda77b1d4 ;;
+    20261210T165730Z-ce0f233/bb_runner) echo ebda07575c4f3b4597b6720c3de53f17cacd02a5e0007f7794f7fdb6dd989845 ;;
   esac
 }
 

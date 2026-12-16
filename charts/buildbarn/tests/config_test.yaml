@@ -464,10 +464,10 @@ tests:
           path: data["common.libsonnet"]
       - equal:
           path: data["workerImage"]
-          value: ghcr.io/buildbarn/bb-worker:20261113T075319Z-f22e022
+          value: ghcr.io/buildbarn/bb-worker:20261210T165730Z-ce0f233
       - equal:
           path: data["runnerInstallerImage"]
-          value: ghcr.io/buildbarn/bb-runner-installer:20261113T075319Z-f22e022
+          value: ghcr.io/buildbarn/bb-runner-installer:20261210T165730Z-ce0f233
       - notExists:
           path: data["worker-common.libsonnet"]
       - notExists:

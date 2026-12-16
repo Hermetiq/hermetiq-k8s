@@ -12,6 +12,8 @@ annotations:
   artifacthub.io/displayName: Buildbarn Helm Chart
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Refresh upstream storage, scheduler, worker, runner-installer, remote-asset, portal and JWKS sync images to the December 2026 candidate set; worker and runner binaries must move together, and preflight rejects dated image pairs across the runner protocol transition. Qualify with the companion Hermetiq schema update before release (docs/buildbarn-december-upgrade.md)"
     - kind: added
       description: "Advertise HTTP/2 on the scheduler worker Service port for external gRPC workers. The kgateway example restricts the worker method by JWT identity and source network."
     - kind: added
