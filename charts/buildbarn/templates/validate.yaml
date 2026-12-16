@@ -25,13 +25,13 @@
 {{- end -}}
 {{- if $full -}}
 {{- if not (semverCompare ">=1.30-0" .Capabilities.KubeVersion.Version) -}}
-{{- fail "frontend graceful shutdown requires Kubernetes 1.30 or newer with PodLifecycleSleepAction enabled (stable in 1.34): the distroless frontend uses a native preStop sleep hook" -}}
+{{- fail "frontend graceful shutdown requires Kubernetes 1.30 or newer with PodLifecycleSleepAction (stable in 1.34) and SidecarContainers (stable in 1.33) enabled: the distroless frontend uses a native preStop sleep hook, or runs as a sidecar of grpc-cache-proxy" -}}
 {{- end -}}
 {{- $shutdown := .Values.frontend.shutdown -}}
 {{- $minimumGrace := add $shutdown.drainDelaySeconds 15 -}}
 {{- if .Values.frontend.grpcCacheProxy.enabled -}}
 {{- /* Include proxy RPCs, cache events, 5s OTEL shutdown and 15s headroom.
-       This also leaves time after the backend's drain + RPC + 5s preStop. */ -}}
+       The backend, a sidecar, is stopped in what the proxy leaves of it. */ -}}
 {{- $minimumGrace = add $minimumGrace $shutdown.rpcGracePeriodSeconds $shutdown.eventDrainTimeoutSeconds 5 -}}
 {{- range $name := list "SHUTDOWN_DRAIN_DELAY" "SHUTDOWN_TIMEOUT" "CACHE_EVENT_DRAIN_TIMEOUT" -}}
 {{- if hasKey (default (dict) $.Values.frontend.grpcCacheProxy.env) $name -}}

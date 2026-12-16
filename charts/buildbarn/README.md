@@ -2080,7 +2080,7 @@ Disruption Budget protects eligible evictions; it does not constrain Deployment
 rollouts.
 
 The generated frontend gRPC server sets `stopGracefully: true`. With the cache
-proxy enabled, these defaults coordinate both regular containers:
+proxy enabled, the frontend runs as its sidecar, and these defaults apply:
 
 ```yaml
 frontend:
@@ -2095,11 +2095,13 @@ frontend:
 On termination, the proxy marks health not serving, waits 5 seconds for endpoint
 changes to propagate, then stops accepting new RPCs and gives active calls up to
 1800 seconds to finish. Cache events receive up to 5 more seconds to drain, and
-OTEL shutdown has its own 5-second timeout. The backend's native `preStop` sleep
-keeps it available for `drainDelaySeconds + rpcGracePeriodSeconds + 5` seconds
-(1810 by default), then SIGTERM starts its own graceful gRPC shutdown. Kubernetes
-enforces the final 1860-second pod deadline. Without the proxy, the backend
-sleeps only `drainDelaySeconds` before graceful shutdown; active calls use the
+OTEL shutdown has its own 5-second timeout. The backend is a
+[sidecar container](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/)
+of the proxy: Kubernetes keeps it running until the proxy has exited, and only
+then sends SIGTERM, which starts its own graceful gRPC shutdown. Kubernetes
+enforces the final 1860-second pod deadline. Without the proxy, the backend is a
+regular container. A native `preStop` hook makes it
+sleep `drainDelaySeconds` before graceful shutdown; active calls use the
 remaining pod grace period. The RPC and event drain settings apply only to the
 proxy.
 
@@ -2112,8 +2114,9 @@ delay plus 15 seconds. Configure these values instead of the reserved proxy
 environment variables `SHUTDOWN_DRAIN_DELAY`, `SHUTDOWN_TIMEOUT` and
 `CACHE_EVENT_DRAIN_TIMEOUT`.
 
-The backend hook waits its full duration even if the proxy finishes early, so a
-terminating pod can retain resources for just over 30 minutes. Use a timeout
+A pod without active calls stops within seconds. One with a long-running call,
+such as an `Execute` that waits for a slow action, can retain its resources for
+just over 30 minutes. Use a timeout
 longer than the pod grace period for tools that wait for old pods to disappear;
 for example `helm upgrade --wait --timeout 35m` with the default budget. The
 Deployment progress deadline is at least 600 seconds and otherwise the pod grace
@@ -2123,14 +2126,15 @@ reports stalled rollout progress; it does not extend the termination deadline.
 
 A failed liveness probe restarts only the unhealthy container, independently of
 the other container. Both frontend and proxy liveness probes use the separate
-`frontend.livenessTerminationGracePeriodSeconds: 30` budget, which includes the
-backend's hook and can force it to stop before that hook finishes. This preserves
+`frontend.livenessTerminationGracePeriodSeconds: 30` budget. This preserves
 prompt recovery from an unhealthy process; active RPCs may fail during such a
 restart. Readiness probes only remove a pod from service and do not restart it.
 
 The hook runs in the kubelet and needs no shell in the distroless image. It
 requires Kubernetes 1.30 or newer with `PodLifecycleSleepAction` enabled; that
-feature is enabled by default from 1.30 and stable from 1.34. The chart's documented
+feature is enabled by default from 1.30 and stable from 1.34. Sidecars require
+`SidecarContainers`, which is enabled by default from 1.29 and stable from 1.33.
+The chart's documented
 Kubernetes 1.32 minimum remains applicable. See the Kubernetes
 [lifecycle hook](https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/)
 and [feature gate](https://kubernetes.io/docs/reference/command-line-tools-reference/feature-gates/)

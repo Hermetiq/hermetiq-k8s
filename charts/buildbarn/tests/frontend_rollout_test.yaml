@@ -27,6 +27,10 @@ tests:
       - equal:
           path: spec.template.spec.terminationGracePeriodSeconds
           value: 1860
+      - notExists:
+          path: spec.template.spec.initContainers
+      - notExists:
+          path: spec.template.spec.containers[0].restartPolicy
       - equal:
           path: spec.template.spec.containers[0].lifecycle.preStop.sleep.seconds
           value: 5
@@ -36,21 +40,33 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.terminationGracePeriodSeconds
 
-  - it: keeps the backend alive throughout the proxy RPC grace window
+  - it: stops the backend only once the proxy has exited
     template: templates/deployment-frontend.yaml
     set:
       frontend.grpcCacheProxy.enabled: true
     asserts:
+      # Kubernetes stops sidecars after all regular containers have exited.
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
       - equal:
-          path: spec.template.spec.containers[1].lifecycle.preStop.sleep.seconds
-          value: 1810
+          path: spec.template.spec.containers[0].name
+          value: grpc-cache-proxy
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: frontend
+      - equal:
+          path: spec.template.spec.initContainers[0].restartPolicy
+          value: Always
+      - notExists:
+          path: spec.template.spec.initContainers[0].lifecycle
       - notExists:
           path: spec.template.spec.containers[0].lifecycle
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.terminationGracePeriodSeconds
           value: 30
       - equal:
-          path: spec.template.spec.containers[1].livenessProbe.terminationGracePeriodSeconds
+          path: spec.template.spec.initContainers[0].livenessProbe.terminationGracePeriodSeconds
           value: 30
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.terminationGracePeriodSeconds
@@ -64,7 +80,7 @@ tests:
           path: spec.template.spec.containers[0].env
           content: {name: CACHE_EVENT_DRAIN_TIMEOUT, value: 5s}
 
-  - it: derives backend and proxy timing from the same custom budget
+  - it: gives the proxy a custom budget
     template: templates/deployment-frontend.yaml
     set:
       frontend.grpcCacheProxy.enabled: true
@@ -75,9 +91,6 @@ tests:
       frontend.minReadySeconds: 12
       frontend.livenessTerminationGracePeriodSeconds: 45
     asserts:
-      - equal:
-          path: spec.template.spec.containers[1].lifecycle.preStop.sleep.seconds
-          value: 3615
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: SHUTDOWN_DRAIN_DELAY, value: 10s}
@@ -97,7 +110,7 @@ tests:
           path: spec.template.spec.containers[0].livenessProbe.terminationGracePeriodSeconds
           value: 45
       - equal:
-          path: spec.template.spec.containers[1].livenessProbe.terminationGracePeriodSeconds
+          path: spec.template.spec.initContainers[0].livenessProbe.terminationGracePeriodSeconds
           value: 45
 
   - it: keeps the progress deadline longer than a custom readiness interval

@@ -3,8 +3,10 @@
 
 Requires the same tools as storage_integration.py. No Kubernetes resources or
 credentials are used. Docker containers share a network namespace, as in a pod;
-the test sends TERM after each rendered preStop delay. This proves process/RPC
-draining, not Kubernetes EndpointSlice or external load-balancer propagation.
+the test sends TERM in the order in which Kubernetes does: to the sidecar once
+the proxy has exited, and after the rendered preStop delay without a proxy. This
+proves process/RPC draining, not Kubernetes EndpointSlice or external
+load-balancer propagation.
 """
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -134,9 +136,13 @@ class FrontendShutdownTest(unittest.TestCase):
 
     def start(self, proxy=True, immediate_stop=False):
         self.pod, config = render(self.directory, proxy)
-        containers = {c['name']: c for c in self.pod['containers']}
+        containers = {c['name']: c for c in self.pod.get('initContainers', []) + self.pod['containers']}
         frontend = containers['frontend']
-        self.hold = frontend['lifecycle']['preStop']['sleep']['seconds']
+        if proxy:
+            self.assertEqual(frontend['restartPolicy'], 'Always')
+            self.assertNotIn('lifecycle', frontend)
+        else:
+            self.hold = frontend['lifecycle']['preStop']['sleep']['seconds']
         self.pod_grace = self.pod['terminationGracePeriodSeconds']
         # The sandbox stays alive after either application exits, matching pod
         # networking. /bin/sleep is available in the pinned proxy image.
@@ -236,12 +242,11 @@ class FrontendShutdownTest(unittest.TestCase):
         result = docker('wait', name, timeout=timeout)
         self.assertIn(int(result.stdout.strip()), (0, 143), self.logs(name))
 
-    def terminate_frontend_at(self, started):
-        # Emulate kubelet's native preStop sleep, which consumes pod grace.
-        time.sleep(max(0, started + self.hold - time.monotonic()))
+    def terminate_sidecar(self, started):
+        # Kubernetes stops the sidecar as soon as the proxy has exited.
         self.assertEqual(docker('inspect', '-f', '{{.State.Running}}', self.frontend).stdout.strip(), 'true')
         docker('kill', '--signal', 'TERM', self.frontend)
-        self.wait_exit(self.frontend, self.pod_grace - self.hold)
+        self.wait_exit(self.frontend, 5)
         self.assertLess(time.monotonic() - started, self.pod_grace)
 
     def test_proxy_completes_active_execute_and_rejects_new_calls(self):
@@ -254,7 +259,15 @@ class FrontendShutdownTest(unittest.TestCase):
         self.complete_call(call)
         self.wait_exit(self.proxy, self.rpc_grace + 5)
         self.assertNotIn('graceful stop timed out', self.logs(self.proxy))
-        self.terminate_frontend_at(started)
+        self.terminate_sidecar(started)
+
+    def test_idle_pod_stops_without_waiting_for_the_rpc_grace_period(self):
+        self.start()
+        started = time.monotonic()
+        docker('kill', '--signal', 'TERM', self.proxy)
+        self.wait_exit(self.proxy, self.drain_delay + self.rpc_grace)
+        self.terminate_sidecar(started)
+        self.assertLess(time.monotonic() - started, self.drain_delay + self.rpc_grace)
 
     def test_frontend_sigterm_preserves_active_execute_without_proxy(self):
         self.start(proxy=False)
@@ -281,7 +294,7 @@ class FrontendShutdownTest(unittest.TestCase):
         self.assertLess(elapsed, self.drain_delay + self.rpc_grace + 5)
         self.wait_exit(self.proxy, 6)
         self.assertIn('graceful stop timed out', self.logs(self.proxy))
-        self.terminate_frontend_at(started)
+        self.terminate_sidecar(started)
 
     def test_immediate_stop_negative_control_interrupts_active_execute(self):
         self.start(proxy=False, immediate_stop=True)

@@ -67,7 +67,7 @@ tests:
   - it: sets the restricted container securityContext on every container
     asserts:
       - isSubset:
-          path: spec.template.spec.containers[?(@.name == "frontend")].securityContext
+          path: spec.template.spec.initContainers[?(@.name == "frontend")].securityContext
           content: &restrictedContainer
             allowPrivilegeEscalation: false
             privileged: false
