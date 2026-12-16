@@ -137,6 +137,9 @@ spec:
       port: 8983
       targetPort: 8983
       protocol: TCP
+      {{- if not .Values.security.grpcMtls.enabled }}
+      appProtocol: kubernetes.io/h2c
+      {{- end }}
     - name: http
       port: 7982
       targetPort: 7982

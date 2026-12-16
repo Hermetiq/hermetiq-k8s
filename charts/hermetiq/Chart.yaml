@@ -17,6 +17,8 @@ annotations:
     - kind: added
       description: "Optionally apply the ClickHouse analytics schema during database bootstrap"
     - kind: changed
+      description: "Include query templates for queue bursts, worker stages and historical autoscaler conditions, and the leaderboard cache TTL"
+    - kind: changed
       description: "Update Hermetiq application images to v1.1.0"
     - kind: added
       description: "Filter and group Test Analytics, test results and MCP test tools by Bazel test tag"
