@@ -1,0 +1,92 @@
+# dagger (persistent workers)
+
+- repository: https://github.com/google/dagger
+- latest tested revision: 57d07f7c2d8cd8cc2b389173fd745d5210f9b272
+
+Builds Dagger's Kotlin tests remotely with
+[persistent workers](../charts/buildbarn/docs/persistent-workers.md), which keep
+the Java and Kotlin compilers running between actions.
+
+## Bazel Version
+
+The project is configured to use Bazel version 8.5.0. If you are using
+Bazelisk, it picks that version from `.bazelversion`.
+
+## Build Image
+
+No custom image is needed. The build downloads its own JDK, and runs in the
+`act-22.04` image that the worker pool already uses.
+
+Follow
+[Enable it](../charts/buildbarn/docs/persistent-workers.md#enable-it) to turn on
+`persistentWorkers` in the Buildbarn chart and apply the pool:
+
+- [`custom-values/rbeworkers/optional/persistent-workers/worker-persistent.yaml`](../custom-values/rbeworkers/optional/persistent-workers/worker-persistent.yaml)
+
+## Project Configuration
+
+```bash
+git clone https://github.com/google/dagger
+cd dagger
+git checkout 57d07f7c2d8cd8cc2b389173fd745d5210f9b272
+```
+
+### Hermetiq Configuration
+
+Replace the following placeholders with your Hermetiq account data.
+
+- `$INSTANCE_NAME`: The Project ID you set as
+  `persistentWorkers.instanceNamePrefix`.
+- `$CREDENTIAL_HELPER`: Path to your credential helper executable.
+- `<your-domain>`: The `hosts.domainBase` you configured for the Hermetiq
+  and Buildbarn charts. These examples assume both charts share one base
+  domain, giving `bep.<your-domain>` (BEP), `bb.<your-domain>` (Buildbarn
+  frontend gRPC), and `dashboard.<your-domain>` (web UI).
+
+Dagger's `.bazelrc` doesn't import a `user.bazelrc`, so save this as
+`hermetiq.bazelrc` in the checkout and pass it to Bazel:
+
+```bazelrc
+common:hermetiq --bes_instance_name=$INSTANCE_NAME
+common:hermetiq --bes_backend=grpcs://bep.<your-domain>
+common:hermetiq --bes_results_url=https://dashboard.<your-domain>/build/
+common:hermetiq --bes_upload_mode=wait_for_upload_complete
+common:hermetiq --bes_timeout=600s
+common:hermetiq --credential_helper=bep.<your-domain>=$CREDENTIAL_HELPER
+
+build:hermetiq --remote_instance_name=$INSTANCE_NAME
+build:hermetiq --remote_executor=grpcs://bb.<your-domain>
+build:hermetiq --credential_helper=bb.<your-domain>=$CREDENTIAL_HELPER
+build:hermetiq --spawn_strategy=remote
+build:hermetiq --jobs=8
+
+# Dagger's .bazelrc turns on a local disk cache.
+build:hermetiq --disk_cache=
+
+# Keep the compilers running between actions.
+build:persistent --experimental_remote_mark_tool_inputs
+```
+
+`--jobs=8` matches the 8 actions that one pod of the pool runs at once. With more
+pods, raise it to 8 for each.
+
+### Build Targets
+
+```bash
+bazel --bazelrc=hermetiq.bazelrc build --config=hermetiq --config=persistent \
+  //javatests/dagger/functional/kotlinsrc/...
+```
+
+### Build Times
+
+Every build ran all 2,840 remote actions on one pod, with no cache hits. Their
+outputs were identical.
+
+| Build | Time |
+|---|---|
+| Without `--config=persistent` | 26m 36s |
+| With it, on a pod that just started | 4m 19s |
+| With it, on a pod that had already built it | 3m 4s |
+
+To compare them yourself, add `--noremote_accept_cached` and run `bazel clean`
+before each build. Otherwise the second build gets its results from the cache.

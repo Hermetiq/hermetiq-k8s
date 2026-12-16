@@ -73,6 +73,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Hermetiq grpc-cache-proxy sidecar](#hermetiq-grpc-cache-proxy-sidecar)
 - [Testcontainers worker fleets](#testcontainers-worker-fleets)
 - [Action routing and catch-all workers](#action-routing-and-catch-all-workers)
+- [Persistent workers](#persistent-workers)
 
 **Production readiness**
 
@@ -2285,6 +2286,7 @@ The other large worker series, and what reads them:
 | `buildbarn_blobstore_blob_access_operations_blob_size_bytes_bucket` and `..._duration_seconds_bucket` | Grafana blob access heatmaps. Hermetiq storage health reads these from storage Pods only. | The heatmaps show frontend, scheduler and storage traffic only. |
 | `buildbarn_blobstore_blob_access_operations_find_missing_batch_size_bucket` | One Grafana heatmap | That heatmap loses worker traffic. |
 | `grpc_client_handling_seconds_bucket` | The Grafana gRPC clients dashboard | That dashboard no longer shows calls made by workers. |
+| `grpc_client_handled_total` | The Grafana gRPC clients dashboard, and the [persistent worker checks](docs/persistent-workers.md#check-that-it-works) | Neither shows calls made by workers. |
 
 The three blob access buckets are about 1,800 more series per worker Pod on
 our test pools. To drop them as well, list every rule you want, because
@@ -3037,6 +3039,21 @@ Platform properties must be sorted by name, then value: `platform.NewKey`
 rejects an unsorted platform with `InvalidArgument` rather than sorting it, so
 a misordered list stops the scheduler starting. The chart fails the install
 first, naming the list and the required order.
+
+## Persistent workers
+
+**Values:** `persistentWorkers`.
+
+Off by default. Enabling it lets a separate worker pool keep Java and Kotlin
+compilers running between remote actions instead of starting one for each. It
+needs `bb-worker` and `bb-runner-installer` images built from
+[Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),
+for that pool only.
+
+The [persistent workers guide](docs/persistent-workers.md) covers the values,
+the pool, the Bazel flags, sizing and limits. The
+[Dagger example](../../examples/dagger-persistent-workers.md) has measured build
+times.
 
 ## Large-scale deployments (10 TiB cache / 5–10 shards)
 

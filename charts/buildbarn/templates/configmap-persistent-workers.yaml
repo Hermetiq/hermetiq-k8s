@@ -1,0 +1,21 @@
+{{- if include "buildbarn.persistentWorkersEnabled" . }}
+{{- $images := .Values.persistentWorkers.images }}
+# Mounted by custom-values/rbeworkers/optional/persistent-workers. The operator
+# takes the pool's bb_worker and bb_runner images from the last two keys.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "buildbarn.persistentWorkerConfigName" . }}
+  namespace: {{ include "buildbarn.namespace" . }}
+  labels:
+    {{- include "buildbarn.labels" . | nindent 4 }}
+data:
+  common.libsonnet: |-
+{{ include "buildbarn.workerCommon" . | nindent 4 }}
+  worker.jsonnet: |-
+    {{- tpl (.Files.Get "files/persistent-workers/worker.jsonnet") . | nindent 4 }}
+  runner.jsonnet: |-
+    {{- tpl (.Files.Get "files/persistent-workers/runner.jsonnet") . | nindent 4 }}
+  workerImage: {{ include "buildbarn.image" (dict "root" . "name" "persistentWorkers.images.worker" "repository" $images.worker.repository "tag" $images.worker.tag "digest" $images.worker.digest) | quote }}
+  runnerInstallerImage: {{ include "buildbarn.image" (dict "root" . "name" "persistentWorkers.images.runnerInstaller" "repository" $images.runnerInstaller.repository "tag" $images.runnerInstaller.tag "digest" $images.runnerInstaller.digest) | quote }}
+{{- end }}

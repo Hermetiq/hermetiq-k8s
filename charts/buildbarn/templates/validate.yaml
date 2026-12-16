@@ -82,6 +82,43 @@
 {{- fail (printf "scheduler.predeclaredPlatformQueues[%d].platform properties are not sorted by name then value (or contain duplicates); the scheduler rejects an unsorted platform and will not start" $i) -}}
 {{- end -}}
 {{- end -}}
+{{- if include "buildbarn.persistentWorkersEnabled" $ -}}
+{{- with $.Values.persistentWorkers -}}
+{{- range $key := list "instanceNamePrefix" "concurrency" "maximumPersistentWorkers" "sessionLeaseDuration" "images" -}}
+{{- if not (hasKey $.Values.persistentWorkers $key) -}}
+{{- fail (printf "persistentWorkers.%s is not set. `helm upgrade --reuse-values` leaves out the defaults this chart version added; use --reset-then-reuse-values or pass your values file with -f" $key) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (regexMatch "^[^/[:space:]]+(/[^/[:space:]]+)*$" (default "" .instanceNamePrefix)) -}}
+{{- fail (printf "persistentWorkers.instanceNamePrefix is %q; it must be a non-empty instance name without leading, trailing or double slashes. An empty prefix would send every build to the persistent worker pool" (default "" .instanceNamePrefix)) -}}
+{{- end -}}
+{{- if lt (int .maximumPersistentWorkers) (int .concurrency) -}}
+{{- fail (printf "persistentWorkers.maximumPersistentWorkers (%d) must be at least persistentWorkers.concurrency (%d); bb_worker refuses to start otherwise" (int .maximumPersistentWorkers) (int .concurrency)) -}}
+{{- end -}}
+{{- if lt (float64 (trimSuffix "s" .sessionLeaseDuration)) 10.0 -}}
+{{- fail (printf "persistentWorkers.sessionLeaseDuration is %s; it must be at least 10s" .sessionLeaseDuration) -}}
+{{- end -}}
+{{- range $name, $image := .images -}}
+{{- if not (and $image.repository $image.tag) -}}
+{{- fail (printf "persistentWorkers.images.%s needs both repository and tag when persistentWorkers.enabled=true. Use bb-worker and bb-runner-installer from the same release of Hermetiq's fork of bb-remote-execution; see charts/buildbarn/docs/persistent-workers.md" $name) -}}
+{{- end -}}
+{{- if regexMatch "(^|/)buildbarn/bb-(worker|runner-installer)$" $image.repository -}}
+{{- fail (printf "persistentWorkers.images.%s.repository is %s; the upstream Buildbarn images don't support persistent workers and their pods would not start. Use the images built from Hermetiq's fork of bb-remote-execution" $name $image.repository) -}}
+{{- end -}}
+{{- end -}}
+{{- range $file := list "scheduler.jsonnet" "scheduler-routing.libsonnet" -}}
+{{- if and (index (default (dict) $.Values.configOverrides) $file) (or (eq $file "scheduler.jsonnet") $.Values.scheduler.configurationReloadInterval) -}}
+{{- fail (printf "persistentWorkers.enabled needs the chart's %s, but configOverrides replaces it, so no build would reach the pool. Remove the override, or leave persistentWorkers off and add the route and queue to your file" $file) -}}
+{{- end -}}
+{{- end -}}
+{{- $prefix := .instanceNamePrefix -}}
+{{- range $i, $q := $.Values.scheduler.predeclaredPlatformQueues -}}
+{{- if and (eq (default "" $q.instanceNamePrefix) $prefix) (eq (toJson $q.platform) (toJson (list (dict "name" "pool" "value" "persistent-workers")))) -}}
+{{- fail (printf "scheduler.predeclaredPlatformQueues[%d] declares the persistent worker queue, which persistentWorkers.enabled already adds; the scheduler rejects duplicates. Remove the entry" $i) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- /* configurationReloadInterval and the handover settings only exist in
      Hermetiq's fork of bb-remote-execution. The upstream image parses its
      configuration strictly, so it would crash-loop on them. */ -}}
@@ -617,7 +654,7 @@
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- $chartConfigNames := list (include "buildbarn.configName" $) (include "buildbarn.workerConfigName" $) -}}
+{{- $chartConfigNames := list (include "buildbarn.configName" $) (include "buildbarn.workerConfigName" $) (include "buildbarn.persistentWorkerConfigName" $) -}}
 {{- $referencedConfigMaps := dict -}}
 {{- $rbeWorkers := dict -}}
 {{- if index $mockLookup "rbeWorkers" -}}
