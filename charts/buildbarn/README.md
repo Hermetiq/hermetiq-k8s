@@ -1921,10 +1921,14 @@ scheduler:
 ```
 
 [Pod annotations](#pod-annotations) lists what the annotation does not block.
-To roll out a new scheduler configuration without losing the queue, see
-[scheduler handover](#optional-configuration-reload-and-scheduler-handover).
+To restart the scheduler without losing the queue, see
+[Upgrade the Buildbarn scheduler while builds run](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md).
 
 ### Optional configuration reload and scheduler handover
+
+[Upgrade the Buildbarn scheduler while builds run](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md)
+covers turning these features on, checking them, and troubleshooting. This
+section lists what the chart requires.
 
 Both features are disabled by default. They retain inline routing, the normal
 pod permissions and restart strategy unless you explicitly opt in:
@@ -1939,8 +1943,9 @@ scheduler:
 The default upstream scheduler image does not support these options. To enable
 them, supply a scheduler image built from the handover/reload implementation in
 Hermetiq's `bb-remote-execution` fork. Handover also needs a matching
-`bb-scheduler-coordinator` image and Kubernetes native sidecar support
-(Kubernetes 1.29+ with `SidecarContainers` enabled). Keep these settings in a
+`bb-scheduler-coordinator` image. Neither image is in the public registry yet;
+ask support@hermetiq.com for access. Handover also needs Kubernetes native
+sidecar support (Kubernetes 1.29+ with `SidecarContainers` enabled). Keep these settings in a
 separate environment override; publishing or upgrading the chart alone does
 not activate them.
 
