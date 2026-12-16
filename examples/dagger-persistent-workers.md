@@ -5,7 +5,8 @@
 
 Builds Dagger's Kotlin tests remotely with
 [persistent workers](../charts/buildbarn/docs/persistent-workers.md), which keep
-the Java and Kotlin compilers running between actions.
+the Java and Kotlin compilers running between actions. Persistent workers are
+experimental in the Buildbarn chart and may change in a future release.
 
 ## Bazel Version
 

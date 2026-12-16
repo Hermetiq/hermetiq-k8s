@@ -10,7 +10,13 @@ It works with any Bazel rules that support persistent workers, whatever the
 language. The [Dagger example](../../../examples/dagger-persistent-workers.md)
 has measured build times for a Kotlin build.
 
-The feature is off by default.
+> **Experimental.** This feature is off by default. Its values, worker pool
+> manifest and behavior may change in a future release. Try it on a separate
+> instance name before you rely on it.
+
+The worker support isn't in upstream Buildbarn yet. It builds on Mauricio
+Galindo's work; see [Where the worker support comes
+from](#where-the-worker-support-comes-from).
 
 ## Which builds gain from it
 
@@ -228,3 +234,27 @@ kubectl delete rbeworker worker-persistent -n hermetiq
 Then set `persistentWorkers.enabled: false` and upgrade. Builds that still use
 the instance name go back to your other pools, so remove
 `--experimental_remote_mark_tool_inputs` from them.
+
+## Where the worker support comes from
+
+Mauricio Galindo ([mauriciogg](https://github.com/mauriciogg)) wrote the original
+persistent worker support for Buildbarn and proposed it upstream in
+[buildbarn/bb-remote-execution#255](https://github.com/buildbarn/bb-remote-execution/pull/255).
+That pull request is still open.
+
+[Hermetiq's fork](https://github.com/Hermetiq/bb-remote-execution) includes its
+commits with their original authorship, merged in
+[aacc680](https://github.com/Hermetiq/bb-remote-execution/commit/aacc6801232d38847b9d2b372ddcbd050c361289).
+We added these changes on top, and we intend to contribute them upstream:
+
+| Commit | Change |
+|---|---|
+| [bfbfb6a](https://github.com/Hermetiq/bb-remote-execution/commit/bfbfb6a74b3aa5464f2f25e74f8d3fe82a6b4133) | Share persistent workers between a pod's slots, replace ones that exited while idle, and stop ones left behind by a `bb_worker` that crashed |
+| [cb1c20c](https://github.com/Hermetiq/bb-remote-execution/commit/cb1c20cbc3b59e2e9d018f9c350c2c50a1ea43bf) | Start a new persistent worker when one exits just before it gets an action |
+| [a74b9c3](https://github.com/Hermetiq/bb-remote-execution/commit/a74b9c3619a2e3a227d026b4779f79bf59ce4fc6) | Remove hidden files between actions |
+| [55bee42](https://github.com/Hermetiq/bb-remote-execution/commit/55bee42ce7a67c00e9faaa52afa158f504eeb3ab) | Stop using a persistent worker whose tool files were changed |
+| [0635525](https://github.com/Hermetiq/bb-remote-execution/commit/0635525ff77576f0b0d9d3b3f51a6ebc44c4ab42) | Free the slot when a stopped persistent worker's directory can't be removed |
+| [de4c6e0](https://github.com/Hermetiq/bb-remote-execution/commit/de4c6e016f11a7fbbb15933459eedae312d55083) | Stop a persistent worker when `bb_worker` doesn't learn whether it started |
+
+When upstream Buildbarn supports persistent workers, its settings may differ from
+the ones here.

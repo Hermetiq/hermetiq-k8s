@@ -74,7 +74,7 @@ Optional components under `optional/`:
 - `drake/`: runner pool for building Drake remotely; publish
   [`examples/drake-runner-image`](../../examples/drake-runner-image/README.md)
   first.
-- `persistent-workers/`: pool that keeps compilers and other build tools
+- `persistent-workers/` (experimental): pool that keeps compilers and other build tools
   running between actions. It needs `persistentWorkers.enabled=true` in the
   Buildbarn values; see
   [Persistent workers](../../charts/buildbarn/docs/persistent-workers.md).

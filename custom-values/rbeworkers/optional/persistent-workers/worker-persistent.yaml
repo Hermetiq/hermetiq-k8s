@@ -2,6 +2,7 @@
 # between actions. Set persistentWorkers.enabled=true in the Buildbarn values
 # first; the chart then renders the ConfigMap this pool reads. See
 # charts/buildbarn/docs/persistent-workers.md.
+# Experimental: this manifest may change in a future release.
 apiVersion: bb.hermetiq.com/v1
 kind: RbeWorker
 metadata:

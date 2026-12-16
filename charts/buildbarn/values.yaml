@@ -1624,6 +1624,8 @@ scheduler:
 # buildbarn-persistent-worker-config ConfigMap for the pool in
 # custom-values/rbeworkers/optional/persistent-workers. Other pools, and builds
 # with other instance names, are unaffected. See docs/persistent-workers.md.
+#
+# Experimental: these values may change in a future release.
 persistentWorkers:
   enabled: false
   # Builds that use this --remote_instance_name, or one below it such as

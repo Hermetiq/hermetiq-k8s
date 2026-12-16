@@ -3044,15 +3044,20 @@ first, naming the list and the required order.
 
 **Values:** `persistentWorkers`.
 
+> **Experimental.** The values, worker pool manifest and behavior may change in
+> a future release.
+
 Off by default. Enabling it lets a separate worker pool keep compilers and other
 build tools running between remote actions instead of starting one for each. It
 works with any Bazel rules that support persistent workers. It needs `bb-worker`
 and `bb-runner-installer` images built from
 [Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),
-for that pool only.
+for that pool only. The fork builds on Mauricio Galindo's
+[buildbarn/bb-remote-execution#255](https://github.com/buildbarn/bb-remote-execution/pull/255),
+and we intend to contribute our changes upstream.
 
 The [persistent workers guide](docs/persistent-workers.md) covers the values,
-the pool, the Bazel flags, sizing and limits. The
+the pool, the Bazel flags, sizing, limits and the fork's commits. The
 [Dagger example](../../examples/dagger-persistent-workers.md) has measured build
 times.
 
