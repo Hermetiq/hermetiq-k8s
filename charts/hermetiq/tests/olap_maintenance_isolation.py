@@ -32,9 +32,13 @@ SLOTS = [
     "--set", "olap.cdc.replicationSlots.enabled=true",
     "--set", "olap.cdc.replicationSlots.password.existingSecret=postgres-datastream",
 ]
-# ensure-schema needs a newer bootstrap image, which the maintenance CronJobs
-# also run, so the ClickHouse case compares against a base on that tag.
-CLICKHOUSE_TAG = ["--set", "images.bepNats.bootstrapTag=v1.2.0"]
+# ensure-schema and the ClickHouse reader need a newer image, which the
+# maintenance CronJobs also run, so the ClickHouse case compares against a base
+# on that tag.
+CLICKHOUSE_TAG = [
+    "--set", "images.bepNats.apiTag=v1.2.0",
+    "--set", "images.bepNats.bootstrapTag=v1.2.0",
+]
 CLICKHOUSE = [
     "--set", "olap.clickhouse.enabled=true",
     "--set", "olap.clickhouse.url=http://clickhouse.analytics:8123",

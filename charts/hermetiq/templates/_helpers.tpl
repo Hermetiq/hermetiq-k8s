@@ -747,7 +747,7 @@ tag. Custom tags that aren't release versions pass.
 
 {{/*
 ClickHouse analytics settings, from olap.clickhouse, as the QUERY_OLAP_CH_*
-variables dbadmin and the API read. Renders nothing while
+variables dbadmin (schema and olap-ship) reads. Renders nothing while
 olap.clickhouse.enabled is false, and tolerates olap being absent from values
 reused by an upgrade.
 */}}
@@ -772,6 +772,122 @@ reused by an upgrade.
   value: "/etc/hermetiq/clickhouse-ca/ca.crt"
 {{- end }}
 {{- end }}
+{{- end -}}
+
+{{/*
+ClickHouse reader connection settings, from olap.clickhouse, for the API and
+olap-parity. Uses olap.clickhouse.reader (user and password.existingSecret) when
+set so the API and parity Job connect as a SELECT-only user, and falls back to
+the writer user/password otherwise.
+*/}}
+{{- define "hermetiq-core.olapClickHouseReaderEnv" -}}
+{{- $ch := (.Values.olap | default dict).clickhouse | default dict -}}
+{{- if $ch.enabled }}
+{{- $reader := $ch.reader | default dict -}}
+{{- $readerSecret := dig "password" "existingSecret" "" $reader -}}
+{{- $secretName := ternary $readerSecret (dig "password" "existingSecret" "" $ch) (ne $readerSecret "") -}}
+{{- $secretKey := ternary (dig "password" "existingSecretKey" "password" $reader) (dig "password" "existingSecretKey" "password" $ch) (ne $readerSecret "") -}}
+- name: QUERY_OLAP_CH_URL
+  value: {{ $ch.url | quote }}
+- name: QUERY_OLAP_CH_DATABASE
+  value: {{ $ch.database | default "hermetiq" | quote }}
+- name: QUERY_OLAP_CH_USER
+  value: {{ $reader.user | default ($ch.user | default "hermetiq") | quote }}
+- name: QUERY_OLAP_CH_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ $secretName | quote }}
+      key: {{ $secretKey | quote }}
+- name: QUERY_OLAP_CH_TOPOLOGY
+  value: {{ $ch.topology | default "single" | quote }}
+{{- if dig "caCertificate" "existingSecret" "" $ch }}
+- name: QUERY_OLAP_CH_CA_FILE
+  value: "/etc/hermetiq/clickhouse-ca/ca.crt"
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+ClickHouse analytics settings for the API Deployment, from olap.clickhouse.
+A name already set in api.env wins. When serveReads is true and BigQuery is off,
+sets QUERY_OLAP_PROVIDER=clickhouse and QUERY_OLAP_MODE=on; when BigQuery is
+also enabled, sets QUERY_OLAP_CH_PROJECTS so opted-in projects route to
+ClickHouse alongside BigQuery.
+*/}}
+{{- define "hermetiq-core.olapClickHouseApiEnv" -}}
+{{- $olap := .root.Values.olap | default dict -}}
+{{- $ch := $olap.clickhouse | default dict -}}
+{{- $bq := $olap.bigquery | default dict -}}
+{{- $env := .env | default dict -}}
+{{- if $ch.enabled -}}
+{{- $reader := $ch.reader | default dict -}}
+{{- $readerSecret := dig "password" "existingSecret" "" $reader -}}
+{{- $secretName := ternary $readerSecret (dig "password" "existingSecret" "" $ch) (ne $readerSecret "") -}}
+{{- $secretKey := ternary (dig "password" "existingSecretKey" "password" $reader) (dig "password" "existingSecretKey" "password" $ch) (ne $readerSecret "") -}}
+{{- $projects := join "," ($ch.projects | default list) -}}
+{{- $settings := list
+  (list "QUERY_OLAP_CH_URL" ($ch.url | default ""))
+  (list "QUERY_OLAP_CH_DATABASE" ($ch.database | default "hermetiq"))
+  (list "QUERY_OLAP_CH_USER" ($reader.user | default ($ch.user | default "hermetiq"))) -}}
+{{- range $settings }}
+{{- $name := index . 0 }}
+{{- $value := index . 1 }}
+{{- if and $value (not (hasKey $env $name)) }}
+- name: {{ $name }}
+  value: {{ $value | quote }}
+{{- end }}
+{{- end }}
+{{- if not (hasKey $env "QUERY_OLAP_CH_PASSWORD") }}
+- name: QUERY_OLAP_CH_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ $secretName | quote }}
+      key: {{ $secretKey | quote }}
+{{- end }}
+{{- if not (hasKey $env "QUERY_OLAP_CH_TOPOLOGY") }}
+- name: QUERY_OLAP_CH_TOPOLOGY
+  value: {{ $ch.topology | default "single" | quote }}
+{{- end }}
+{{- if and (dig "caCertificate" "existingSecret" "" $ch) (not (hasKey $env "QUERY_OLAP_CH_CA_FILE")) }}
+- name: QUERY_OLAP_CH_CA_FILE
+  value: "/etc/hermetiq/clickhouse-ca/ca.crt"
+{{- end }}
+{{- if $ch.serveReads }}
+{{- if not $bq.enabled }}
+{{- if not (hasKey $env "QUERY_OLAP_PROVIDER") }}
+- name: QUERY_OLAP_PROVIDER
+  value: "clickhouse"
+{{- end }}
+{{- if not (hasKey $env "QUERY_OLAP_MODE") }}
+- name: QUERY_OLAP_MODE
+  value: "on"
+{{- end }}
+{{- if and $projects (not (hasKey $env "QUERY_OLAP_PROJECTS")) }}
+- name: QUERY_OLAP_PROJECTS
+  value: {{ $projects | quote }}
+{{- end }}
+{{- else if and $projects (not (hasKey $env "QUERY_OLAP_CH_PROJECTS")) }}
+- name: QUERY_OLAP_CH_PROJECTS
+  value: {{ $projects | quote }}
+{{- end }}
+{{- end }}
+{{- $shadow := $ch.shadow | default dict -}}
+{{- if $shadow.sampleRate }}
+{{- if not (hasKey $env "QUERY_OLAP_SHADOW_SAMPLE_RATE") }}
+- name: QUERY_OLAP_SHADOW_SAMPLE_RATE
+  value: {{ $shadow.sampleRate | toString | quote }}
+{{- end }}
+{{- end }}
+{{- $shadowProjects := join "," ($shadow.projects | default list) -}}
+{{- if and $shadowProjects (not (hasKey $env "QUERY_OLAP_SHADOW_PROJECTS")) }}
+- name: QUERY_OLAP_SHADOW_PROJECTS
+  value: {{ $shadowProjects | quote }}
+{{- end }}
+{{- if and $shadow.maxWindow (not (hasKey $env "QUERY_OLAP_SHADOW_MAX_WINDOW")) }}
+- name: QUERY_OLAP_SHADOW_MAX_WINDOW
+  value: {{ $shadow.maxWindow | quote }}
+{{- end }}
+{{- end -}}
 {{- end -}}
 
 {{/*
@@ -1057,6 +1173,7 @@ timeout:
 {{- define "hermetiq-core.targetTrendsShortName" -}}target-trends-refresh-short{{- end -}}
 {{- define "hermetiq-core.targetTrendsLongName" -}}target-trends-refresh-long{{- end -}}
 {{- define "hermetiq-core.olapShipName" -}}olap-ship{{- end -}}
+{{- define "hermetiq-core.olapParityName" -}}olap-parity{{- end -}}
 
 {{/* Shared CronJob definition for /app/dbadmin maintenance and refresh jobs.
      Args: dict "root" $ "name" <string> "schedule" <string> "workload" <map> "args" <list>,
@@ -1075,6 +1192,9 @@ metadata:
     {{- include "hermetiq-core.componentLabel" (dict "component" "maintenance") | nindent 4 }}
 spec:
   schedule: {{ .schedule | quote }}
+  {{- if hasKey $workload "suspend" }}
+  suspend: {{ $workload.suspend }}
+  {{- end }}
   {{- if $workload.startingDeadlineSeconds }}
   startingDeadlineSeconds: {{ $workload.startingDeadlineSeconds }}
   {{- end }}

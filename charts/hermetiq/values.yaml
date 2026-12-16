@@ -318,24 +318,34 @@ olap:
   clickhouse:
     # Preview. Applies the ClickHouse analytics schema with
     # `dbadmin clickhouse ensure-schema` in the schema Job, right after
-    # migrate, and runs the olap-ship CronJob, which loads finished builds
-    # from PostgreSQL into ClickHouse every hour. Nothing reads them yet.
-    # Bring your own server: ClickHouse 26.8 or later, with a database and a
-    # user as the README describes. A failed schema run fails the schema Job,
-    # and with it the upgrade. Needs application images 1.2.0 or later.
+    # migrate, runs the olap-ship CronJob (`dbadmin olap-ship`) every hour,
+    # and wires the API Deployment to probe publication freshness and
+    # optionally serve analytics reads (`serveReads: true`) or run shadow
+    # comparisons (`shadow`). Bring your own server: ClickHouse 26.8 or later,
+    # with a database and a user as the README describes. A failed schema run
+    # fails the schema Job, and with it the upgrade. Needs application images
+    # 1.1.1 or later.
     enabled: false
     # The server's HTTP(S) interface, such as http://clickhouse.analytics:8123
     # or https://clickhouse.example.com:8443. No credentials in the URL.
     url: ""
-    # Created if it does not exist. The user needs CREATE TABLE,
+    # Created if it does not exist. The writer user needs CREATE TABLE,
     # ALTER ADD COLUMN, SELECT, INSERT, ALTER DELETE and TRUNCATE on it, and
     # CREATE DATABASE only if it is not created in advance.
     database: hermetiq
     user: hermetiq
     password:
-      # Secret holding the user's password.
+      # Secret holding the writer user's password.
       existingSecret: ""
       existingSecretKey: password
+    # Optional SELECT-only user for the API Deployment and the olap-parity
+    # CronJob (`GRANT SELECT ON <database>.*`). When unset, both use the
+    # writer user and password above.
+    reader:
+      user: ""
+      password:
+        existingSecret: ""
+        existingSecretKey: password
     # Only single is supported in this release.
     topology: single
     # For an https url whose certificate a private CA signed: a Secret
@@ -343,6 +353,33 @@ olap:
     caCertificate:
       existingSecret: ""
       existingSecretKey: ca.crt
+    # Serve supported analytics queries (trends, cache, remote execution,
+    # target and test analytics, critical path, build metrics, failed actions,
+    # and Build History closed buckets) from ClickHouse once olap-ship has
+    # caught up. When false, the API still probes ClickHouse publication
+    # freshness (and can run shadow comparisons), while user reads stay on
+    # PostgreSQL (or BigQuery when olap.bigquery.enabled is true).
+    serveReads: false
+    # Optional project ID allowlist. When empty and BigQuery is off,
+    # serveReads=true routes every project to ClickHouse. When BigQuery is
+    # also enabled, lists the projects opted in to ClickHouse alongside
+    # BigQuery (QUERY_OLAP_CH_PROJECTS).
+    projects: []
+    # Optional shadow comparison runner on the API (`QUERY_OLAP_SHADOW_*`):
+    # samples settled family-1 reads and compares ClickHouse against
+    # PostgreSQL in the background without affecting caller responses.
+    shadow:
+      sampleRate: 0
+      projects: []
+      maxWindow: ""
+    # A VictoriaMetrics VMRule that alerts when a ClickHouse ship unit's
+    # publication isn't fresh, is missing, or stops being reported. Rendered
+    # only with olap.clickhouse.enabled.
+    alerts:
+      enabled: false
+      groupBy: []
+      namespaceOverride: ""
+      labels: {}
     # The olap-ship CronJob (`dbadmin olap-ship`). A run loads closed builds
     # in batches until it has caught up or its time budget is spent, so the
     # first runs after enabling work through PostgreSQL's retained history
@@ -369,6 +406,28 @@ olap:
           cpu: 1000m
           memory: 1Gi
       # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
+      nodeSelector: null
+      tolerations: null
+    # Optional `olap-parity` CronJob (`dbadmin olap-parity`), suspended by
+    # default so operators can trigger a one-off comparison Job by hand with
+    # `kubectl create job --from=cronjob/olap-parity olap-parity-manual-1`
+    # before turning on serveReads.
+    parity:
+      enabled: false
+      suspend: true
+      schedule: "45 3 * * *"
+      family: all
+      automountServiceAccountToken: false
+      startingDeadlineSeconds: 600
+      activeDeadlineSeconds: 2700
+      backoffLimit: 0
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: 1000m
+          memory: 1Gi
       nodeSelector: null
       tolerations: null
   cdc:

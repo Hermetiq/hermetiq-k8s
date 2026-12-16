@@ -4,10 +4,11 @@ templates:
   - templates/deployment-api.yaml
   - templates/job-schema-bootstrap.yaml
   - templates/validate.yaml
+  - templates/vmrule-olap-publication.yaml
 values:
   - ../ci-values/ci.yaml
 set:
-  # dbadmin clickhouse ensure-schema needs 1.2.0 or later; the chart default
+  # dbadmin clickhouse ensure-schema needs 1.1.1 or later; the chart default
   # may be older.
   images.bepNats.apiTag: v1.2.0
   images.bepNats.bootstrapTag: v1.2.0
@@ -85,10 +86,32 @@ tests:
       - template: templates/job-schema-bootstrap.yaml
         notExists:
           path: spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_CA_FILE")]
-      # Nothing reads ClickHouse yet, so the API is unchanged.
+      # The API connects to ClickHouse for publication freshness probes, while
+      # user reads stay on PostgreSQL until serveReads is true.
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_CH_URL")].value
+          value: http://clickhouse.analytics:8123
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_CH_DATABASE")].value
+          value: analytics
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_CH_USER")].value
+          value: hermetiq_writer
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_CH_PASSWORD")].valueFrom.secretKeyRef
+          value:
+            name: clickhouse-auth
+            key: pw
       - template: templates/deployment-api.yaml
         notExists:
-          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_CH_URL")]
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_MODE")]
+      - template: templates/deployment-api.yaml
+        notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_PROVIDER")]
 
   - it: runs the schema after the CDC slots and before declared project settings
     set:
@@ -386,7 +409,33 @@ tests:
     asserts:
       - template: templates/validate.yaml
         failedTemplate:
-          errorMessage: olap.clickhouse.enabled needs application images 1.2.0 or later (dbadmin clickhouse ensure-schema); images.bepNats.bootstrapTag=v1.1.0 is older
+          errorMessage: olap.clickhouse.enabled needs application images 1.1.1 or later (dbadmin clickhouse ensure-schema); images.bepNats.bootstrapTag=v1.1.0 is older
+
+  - it: requires an API image with the reader
+    set:
+      images.bepNats.apiTag: v1.1.0
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse:8123
+        password:
+          existingSecret: clickhouse-auth
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.clickhouse.enabled needs application images 1.1.1 or later (ClickHouse analytics reader); images.bepNats.apiTag=v1.1.0 is older
+
+  - it: accepts test images of the first version that supports ClickHouse
+    set:
+      images.bepNats.apiTag: v1.1.1-001
+      images.bepNats.bootstrapTag: v1.1.1-001
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse:8123
+        password:
+          existingSecret: clickhouse-auth
+    asserts:
+      - template: templates/validate.yaml
+        notFailedTemplate: {}
 
   - it: accepts a custom image tag
     set:
@@ -411,3 +460,201 @@ tests:
     asserts:
       - template: templates/validate.yaml
         failedTemplate: {}
+
+  - it: uses the separate reader user and Secret on the API and parity CronJob
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: https://clickhouse.example.com:8443
+        database: analytics
+        user: hermetiq_writer
+        password:
+          existingSecret: clickhouse-writer-auth
+          existingSecretKey: writer-pw
+        reader:
+          user: hermetiq_reader
+          password:
+            existingSecret: clickhouse-reader-auth
+            existingSecretKey: reader-pw
+        caCertificate:
+          existingSecret: clickhouse-ca
+          existingSecretKey: root.pem
+        parity:
+          enabled: true
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_USER")].value
+          value: hermetiq_writer
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_CH_USER")].value
+          value: hermetiq_reader
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_CH_PASSWORD")].valueFrom.secretKeyRef
+          value:
+            name: clickhouse-reader-auth
+            key: reader-pw
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_CH_CA_FILE")].value
+          value: /etc/hermetiq/clickhouse-ca/ca.crt
+      - template: templates/deployment-api.yaml
+        contains:
+          path: spec.template.spec.containers[?(@.name == "api")].volumeMounts
+          content:
+            name: clickhouse-ca
+            mountPath: /etc/hermetiq/clickhouse-ca
+            readOnly: true
+      - template: templates/deployment-api.yaml
+        contains:
+          path: spec.template.spec.volumes
+          content:
+            name: clickhouse-ca
+            secret:
+              secretName: clickhouse-ca
+              items:
+                - key: root.pem
+                  path: ca.crt
+      - template: templates/cronjobs.yaml
+        documentSelector: &parity
+          path: metadata.name
+          value: olap-parity
+        isSubset:
+          path: spec
+          content:
+            schedule: "45 3 * * *"
+            suspend: true
+            concurrencyPolicy: Forbid
+      - template: templates/cronjobs.yaml
+        documentSelector: *parity
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].args
+          value:
+            - olap-parity
+            - --family
+            - all
+      - template: templates/cronjobs.yaml
+        documentSelector: *parity
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_USER")].value
+          value: hermetiq_reader
+      - template: templates/cronjobs.yaml
+        documentSelector: *parity
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_PASSWORD")].valueFrom.secretKeyRef
+          value:
+            name: clickhouse-reader-auth
+            key: reader-pw
+
+  - it: routes analytics to ClickHouse when serveReads is true and BigQuery is off
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse.analytics:8123
+        password:
+          existingSecret: clickhouse-auth
+        serveReads: true
+        projects:
+          - proj-a
+          - proj-b
+    asserts:
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_PROVIDER")].value
+          value: clickhouse
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_MODE")].value
+          value: "on"
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_PROJECTS")].value
+          value: proj-a,proj-b
+
+  - it: sets QUERY_OLAP_CH_PROJECTS when both BigQuery and ClickHouse serve reads
+    set:
+      images.bepNats.apiTag: v1.2.0
+      olap.cdc.publicationPrefix: hermetiq_analytics
+      olap.bigquery:
+        enabled: true
+        project: acme-analytics
+        dataset: hermetiq_analytics
+        location: europe-west1
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse.analytics:8123
+        password:
+          existingSecret: clickhouse-auth
+        serveReads: true
+        projects:
+          - proj-a
+        shadow:
+          sampleRate: 0.05
+          projects:
+            - proj-a
+          maxWindow: 6d
+    asserts:
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_PROVIDER")].value
+          value: bigquery
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_MODE")].value
+          value: "on"
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_CH_PROJECTS")].value
+          value: proj-a
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_SHADOW_SAMPLE_RATE")].value
+          value: "0.05"
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_SHADOW_PROJECTS")].value
+          value: proj-a
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_SHADOW_MAX_WINDOW")].value
+          value: 6d
+
+  - it: renders ClickHouse publication alerts at warning before serveReads and critical when serveReads is true
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse.analytics:8123
+        password:
+          existingSecret: clickhouse-auth
+        alerts:
+          enabled: true
+          groupBy:
+            - k8s.namespace.name
+    asserts:
+      - template: templates/vmrule-olap-publication.yaml
+        isKind:
+          of: VMRule
+      - template: templates/vmrule-olap-publication.yaml
+        equal:
+          path: spec.groups[0].rules[0].labels.severity
+          value: warning
+      - template: templates/vmrule-olap-publication.yaml
+        matchRegex:
+          path: spec.groups[0].rules[0].expr
+          pattern: 'max by \(backend, family, "k8s\.namespace\.name"\) \(hermetiq_olap_publication_status\{status="fresh"\}\) < 1'
+
+  - it: requires the reader password Secret when reader.user is set
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse:8123
+        password:
+          existingSecret: clickhouse-auth
+        reader:
+          user: hermetiq_reader
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.clickhouse.reader.user requires olap.clickhouse.reader.password.existingSecret (the Secret holding the ClickHouse reader user's password)
