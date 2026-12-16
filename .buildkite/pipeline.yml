@@ -76,6 +76,19 @@ steps:
               volumes:
                 - "/var/run/docker.sock:/var/run/docker.sock"
 
+  - label: ":test_tube: packaged charts on kgateway"
+    key: kgateway-integration
+    if: build.tag == null || build.tag =~ /^(hermetiq|buildbarn)-v[0-9]/
+    command: "bash .buildkite/scripts/kgateway-integration.sh"
+    timeout_in_minutes: 20
+    plugins:
+      - docker#v5.13.0:
+          image: "debian:bookworm-slim"
+          # Reach the disposable API server's random host-loopback port.
+          network: host
+          volumes:
+            - "/var/run/docker.sock:/var/run/docker.sock"
+
   # Weekly Scheduled Build → poll ghcr.io/buildbarn/* for newer upstream images
   # and open a review PR if any moved (never auto-merges). Create the weekly
   # schedule in the pipeline's UI settings (branch main). See buildbarn-upstream.sh.
@@ -100,6 +113,7 @@ steps:
 
   - label: ":helm: publish + sign chart"
     key: "publish-chart"
+    depends_on: kgateway-integration
     if: build.tag =~ /^(hermetiq|buildbarn|bb-worker-operator)-v[0-9]/
     command: "bash .buildkite/scripts/publish-chart.sh"
     concurrency: 1
