@@ -324,7 +324,7 @@ olap:
     # comparisons (`shadow`). Bring your own server: ClickHouse 26.8 or later,
     # with a database and a user as the README describes. A failed schema run
     # fails the schema Job, and with it the upgrade. Needs application images
-    # 1.2.0 or later.
+    # 1.1.1 or later.
     enabled: false
     # The server's HTTP(S) interface, such as http://clickhouse.analytics:8123
     # or https://clickhouse.example.com:8443. No credentials in the URL.

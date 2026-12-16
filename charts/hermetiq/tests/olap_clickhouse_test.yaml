@@ -8,7 +8,7 @@ templates:
 values:
   - ../ci-values/ci.yaml
 set:
-  # dbadmin clickhouse ensure-schema needs 1.2.0 or later; the chart default
+  # dbadmin clickhouse ensure-schema needs 1.1.1 or later; the chart default
   # may be older.
   images.bepNats.apiTag: v1.2.0
   images.bepNats.bootstrapTag: v1.2.0
@@ -409,7 +409,33 @@ tests:
     asserts:
       - template: templates/validate.yaml
         failedTemplate:
-          errorMessage: olap.clickhouse.enabled needs application images 1.2.0 or later (dbadmin clickhouse ensure-schema); images.bepNats.bootstrapTag=v1.1.0 is older
+          errorMessage: olap.clickhouse.enabled needs application images 1.1.1 or later (dbadmin clickhouse ensure-schema); images.bepNats.bootstrapTag=v1.1.0 is older
+
+  - it: requires an API image with the reader
+    set:
+      images.bepNats.apiTag: v1.1.0
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse:8123
+        password:
+          existingSecret: clickhouse-auth
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: olap.clickhouse.enabled needs application images 1.1.1 or later (ClickHouse analytics reader); images.bepNats.apiTag=v1.1.0 is older
+
+  - it: accepts test images of the first version that supports ClickHouse
+    set:
+      images.bepNats.apiTag: v1.1.1-001
+      images.bepNats.bootstrapTag: v1.1.1-001
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse:8123
+        password:
+          existingSecret: clickhouse-auth
+    asserts:
+      - template: templates/validate.yaml
+        notFailedTemplate: {}
 
   - it: accepts a custom image tag
     set:

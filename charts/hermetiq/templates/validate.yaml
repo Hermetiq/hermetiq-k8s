@@ -476,8 +476,8 @@
   {{- if and $chReader.user (not (dig "password" "existingSecret" "" $chReader)) -}}
     {{- fail "olap.clickhouse.reader.user requires olap.clickhouse.reader.password.existingSecret (the Secret holding the ClickHouse reader user's password)" -}}
   {{- end -}}
-  {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.bootstrapTag "field" "images.bepNats.bootstrapTag" "feature" "olap.clickhouse.enabled" "minimum" "1.2.0" "reason" " (dbadmin clickhouse ensure-schema)") -}}
-  {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.apiTag "field" "images.bepNats.apiTag" "feature" "olap.clickhouse.enabled" "minimum" "1.2.0" "reason" " (ClickHouse analytics reader)") -}}
+  {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.bootstrapTag "field" "images.bepNats.bootstrapTag" "feature" "olap.clickhouse.enabled" "minimum" "1.1.1" "reason" " (dbadmin clickhouse ensure-schema)") -}}
+  {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.apiTag "field" "images.bepNats.apiTag" "feature" "olap.clickhouse.enabled" "minimum" "1.1.1" "reason" " (ClickHouse analytics reader)") -}}
 {{- end -}}
 {{- $olapCDC := $olap.cdc | default dict -}}
 {{- $olapCDCSlots := $olapCDC.replicationSlots | default dict -}}
