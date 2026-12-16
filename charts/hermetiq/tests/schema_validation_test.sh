@@ -203,5 +203,35 @@ expect_schema_failure 'olap.clickhouse.database="hermetiq-prod"' \
   "database.*(pattern|match)"
 expect_schema_failure 'olap.clickhouse.replicas=2' \
   "replicas.*(not allowed|additionalProperties)|additional properties.*replicas"
+# The optional target fold delay must be a positive Go duration when set.
+expect_schema_success --set-json 'targetTrendsRefresh.closedDuration=""'
+expect_schema_success --set-json 'targetTrendsRefresh.closedDuration="1h30m"'
+expect_schema_failure 'targetTrendsRefresh.closedDuration="2 hours"' \
+  "closedDuration.*(pattern|match)"
+expect_schema_failure 'targetTrendsRefresh.closedDuration="-10m"' \
+  "closedDuration.*(pattern|match)"
+expect_schema_failure 'targetTrendsRefresh.closedDuration="0h0m"' \
+  "closedDuration.*(not|Not)"
+expect_schema_failure 'targetTrendsRefresh.closedDuration=10' \
+  "closedDuration.*(string|type)"
+# The mover's settings: a Go duration for the closed delay, a schedule, and
+# no unknown keys.
+expect_schema_success --set-json 'olap.clickhouse.ship={"closedDuration":"1h30m","schedule":"45 * * * *"}'
+expect_schema_failure 'olap.clickhouse.ship.closedDuration="2 hours"' \
+  "closedDuration.*(pattern|match)"
+expect_schema_failure 'olap.clickhouse.ship.schedule=""' \
+  "schedule.*(length|minLength)"
+expect_schema_failure 'olap.clickhouse.ship.backoffLimit=-1' \
+  "backoffLimit.*(greater than or equal|minimum)"
+expect_schema_failure 'olap.clickhouse.ship.batchBuilds=1000' \
+  "batchBuilds.*(not allowed|additionalProperties)|additional properties.*batchBuilds"
+expect_schema_success --set-json 'olap.clickhouse.reader={"user":"hermetiq_reader","password":{"existingSecret":"ch-reader","existingSecretKey":"password"}}'
+expect_schema_success --set-json 'olap.clickhouse.shadow={"sampleRate":0.05,"projects":["proj-a"],"maxWindow":"6d"}'
+expect_schema_failure 'olap.clickhouse.shadow.sampleRate=1.5' \
+  "sampleRate.*(less than or equal|maximum)"
+expect_schema_failure 'olap.clickhouse.alerts.groupBy=["backend"]' \
+  "groupBy\.0: Must not validate the schema|groupBy/0': 'not' failed"
+expect_schema_failure 'olap.clickhouse.parity.family="unknown"' \
+  "family.*(one of|enum|must be)"
 echo 'Assistant, RBE, publisher, authorization, OAuth admission, artifact storage, declared project settings, administrator roster, BigQuery alert and ClickHouse values schema checks passed'
 

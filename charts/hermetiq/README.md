@@ -41,7 +41,7 @@ How this README is organized:
 - [Hosts](#hosts)
 - [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, optional declared project settings, partitions
 - [BigQuery analytics (optional)](#bigquery-analytics-optional): analytics coverage and the [BigQuery setup guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md)
-- [ClickHouse analytics (preview)](#clickhouse-analytics-preview): the schema step for a ClickHouse server you run
+- [ClickHouse analytics (preview)](#clickhouse-analytics-preview): the schema and the hourly load of finished builds into a ClickHouse server you run
 - [Routing](#routing): providers, TLS, gateway policies for Envoy Gateway,
   kgateway and other implementations, timeouts
 - [Redis-compatible cache](#redis-compatible-cache)
@@ -104,6 +104,7 @@ For upgrades from 1.0.x to 1.1.0, follow the [PostgreSQL upgrade guide](https://
 | `grafana-oauth2-proxy` | Deployment | Single sign-on proxy in front of an existing Grafana. | 80 |
 | `database-schema-bootstrap` | Job (Helm hook) | Creates and migrates the database schema on install and upgrade. | none |
 | `partition-maintenance`, `progresses-partition-maintenance`, `target-trends-refresh-short`, and `target-trends-refresh-long` when `targetTrendsRefresh.longSchedule` is set | CronJobs | Partition maintenance and trend refreshes. | none |
+| `olap-ship` | CronJob, only with `olap.clickhouse.enabled` | Loads finished builds into ClickHouse ([preview](#clickhouse-analytics-preview)). | none |
 
 The chart also renders the `bep-nats` ServiceAccount and its Roles, ConfigMaps
 for shared settings and Grafana dashboards, PodDisruptionBudgets, two
@@ -1076,18 +1077,54 @@ has the partition arithmetic for long retention windows.
 |---|---|---|---|
 | `partition-maintenance` | `partitionMaintenance` | `0 1 * * *` | `pg_partman` maintenance for the analytics tables |
 | `progresses-partition-maintenance` | `progressesPartitionMaintenance` | `15 * * * *` | The same for `public.progresses` |
+<<<<<<< HEAD
+| `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Refreshes the hourly rollups shared by every target-trends window |
+| `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | Disabled (`""`) | Optional extra legacy schedule; repeats the same all-window refresh |
+| `olap-ship` | `olap.clickhouse.ship` | `15 * * * *`, only with `olap.clickhouse.enabled` | Loads finished builds into ClickHouse; see [Loading finished builds](#loading-finished-builds) |
+=======
 | `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Folds finished builds into the hourly target, critical-path and test trend rollups, and fills retained history newest first. By default a build is counted two hours after it finishes. |
 | `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | Disabled (`""`) | Optional second schedule for the same refresh; usually leave it disabled |
+>>>>>>> origin/clickhouse-step-0
 
 Target refresh uses a five-minute per-statement limit, a 45-minute Kubernetes
 active deadline, and no immediate failed-Job retries. The hourly schedule tries
 again on its next tick. `statementTimeout`, `activeDeadlineSeconds` and
 `backoffLimit` can be overridden under `targetTrendsRefresh`.
 
+<<<<<<< HEAD
+The refresh algorithm and its command-level budget depend on the BEP image's
+`dbadmin` implementation; updating the chart alone does not change the command
+inside an older image. By default the chart passes only the existing
+`--statement-timeout` flag so images without the new optional flags still start.
+Those images remain bounded
+by Kubernetes' 45-minute active deadline; the updated image also applies its
+40-minute command default. A scheduled refresh can continue remaining history
+on subsequent runs.
+=======
 Each refresh pass stops after 40 minutes and commits as it goes, so the next
 run continues where it left off. Turning `targetTrendsRefresh` off stops
 target, critical-path and test trends from updating. The CronJobs run the
 schema bootstrap image (`images.bepNats.bootstrapTag`).
+>>>>>>> origin/clickhouse-step-0
+
+`targetTrendsRefresh.closedDuration` optionally passes `--closed-duration` to
+both refresh schedules. Leave it empty for older images; images supporting
+per-build folding default to `2h`. This is the delay after a build finishes
+before its targets and, where supported, critical path are counted, not the
+chart's query range. A nonempty value requires an image that supports the flag.
+
+For normal workloads, keep the delay above the abandoned-build detection
+worst case: 30 minutes of inactivity, up to 30 minutes until the next scan,
+and 30 minutes of grace without liveness data, or 90 minutes with default
+settings. Shorter delays can let abandoned builds change already published
+hours. A build is counted once; target, test or profile data arriving after
+that claim is not added later. A short delay for synthetic load tests therefore
+requires the subscribers and profile processing to drain within that delay.
+
+The totals and effective query window use whole hours. Running the refresh
+more often or shortening the delay does not make the current partial hour
+queryable. Keep the delay aligned with `olap.clickhouse.ship.closedDuration`
+when comparing the two stores.
 
 Watch their most recent Jobs. The partitioned tables have no default
 partition: the schema bootstrap Job (`dbadmin migrate`) and the maintenance
@@ -1333,20 +1370,46 @@ Monitoring alert covers a refresh that fails; see
 
 **Values:** `olap.clickhouse`. Off by default.
 
-ClickHouse will be the long-term store for finished builds: build lists, build
-pages, History and trends beyond PostgreSQL's retention. This release only
-creates and checks its schema. Nothing reads from or writes to ClickHouse yet,
-so enabling it changes nothing you can see in the product.
+ClickHouse is the long-term store for finished builds: trends, cache and remote
+execution analytics, target and test analytics, critical path, build metrics,
+failed actions, and Build History charts beyond PostgreSQL's retention. When
+enabled, the chart applies the ClickHouse schema on upgrade, runs the hourly
+`olap-ship` mover CronJob, and configures the API to probe ClickHouse
+publication freshness. Setting `olap.clickhouse.serveReads: true` routes
+supported analytics queries to ClickHouse once the mover has caught up.
 
 You run the server; the chart creates no ClickHouse resources. It needs:
 
 - ClickHouse 26.8 or later, reachable from the chart's namespace over HTTP or
   HTTPS (port 8123 or 8443 by default).
-- A user whose password is in a Kubernetes Secret.
-- These grants for that user on the database (`hermetiq` by default):
-  `CREATE TABLE`, `ALTER ADD COLUMN` and `SELECT` on `<database>.*`, and
-  `CREATE DATABASE` if you don't create the database yourself.
-- Application images 1.2.0 or later.
+- A writer user (for `ensure-schema` and `olap-ship`) whose password is in a
+  Kubernetes Secret, and optionally a separate read-only user
+  (`olap.clickhouse.reader`, with `GRANT SELECT ON <database>.*`) for the API
+  Deployment and `olap-parity` Job.
+- These grants for the writer user on `<database>.*` (`hermetiq` by default),
+  plus `CREATE DATABASE` if you don't create the database yourself:
+
+  ```sql
+  GRANT CREATE TABLE, ALTER ADD COLUMN, SELECT, INSERT, ALTER DELETE, TRUNCATE
+    ON hermetiq.* TO hermetiq;
+  GRANT SELECT ON system.processes TO hermetiq;
+  CREATE ROW POLICY hermetiq_own_statements ON system.processes
+    FOR SELECT USING user = currentUser() TO hermetiq;
+  -- Optional read-only user for the API and olap-parity:
+  GRANT SELECT ON hermetiq.* TO hermetiq_reader;
+  ```
+
+  The schema Job needs `CREATE TABLE`, `ALTER ADD COLUMN` and `SELECT`. The
+  mover needs the rest, and the API / parity reader needs `SELECT` only:
+
+  | Statement | Grants it checks |
+  |---|---|
+  | `INSERT INTO` a staging table, `INSERT ... SELECT` | `INSERT`, `SELECT` |
+  | `ALTER TABLE ... ATTACH PARTITION ... FROM` and `REPLACE PARTITION ... FROM` | `INSERT` and `ALTER DELETE` on the target, `SELECT` on the staging table |
+  | `ALTER TABLE ... DELETE`, which removes a batch that failed its check | `ALTER DELETE` |
+  | `TRUNCATE TABLE` on a staging table | `TRUNCATE` |
+  | Before it attaches a partition again, whether its earlier attach is still running | `SELECT ON system.processes`; the row policy limits it to the user's own statements |
+- Application images 1.1.1 or later.
 
 ```yaml
 olap:
@@ -1358,10 +1421,20 @@ olap:
     password:
       existingSecret: clickhouse-auth
       existingSecretKey: password
+    # Recommended: separate SELECT-only user for the API and olap-parity:
+    reader:
+      user: hermetiq_reader
+      password:
+        existingSecret: clickhouse-reader-auth
+        existingSecretKey: password
     # Only for a certificate signed by a private CA:
     caCertificate:
       existingSecret: clickhouse-ca
       existingSecretKey: ca.crt
+    # Turn on after the first olap-ship pass catches up and olap-parity passes:
+    serveReads: false
+    # Optional project allowlist (empty serves all projects when BigQuery is off):
+    projects: []
 ```
 
 The schema Job runs `dbadmin clickhouse ensure-schema` after the PostgreSQL
@@ -1373,6 +1446,48 @@ Job, which fails the install or upgrade. Running it again with nothing to
 change is safe.
 
 `topology` accepts only `single` (one server) in this release.
+
+### Loading finished builds
+
+The `olap-ship` CronJob runs `dbadmin olap-ship` at 15 minutes past each hour
+(`olap.clickhouse.ship.schedule`). It copies each build that finished at least
+two hours earlier from PostgreSQL into ClickHouse, once.
+`olap.clickhouse.ship.closedDuration` changes that delay. A run works in
+capped batches until it has caught up or its time budget is spent, so after you
+enable ClickHouse it can take several hourly runs to load the history
+PostgreSQL retains. A run that starts while another still holds the lock logs
+that and exits, and Kubernetes never starts two at once
+(`concurrencyPolicy: Forbid`).
+
+A batch is counted in PostgreSQL and checked in ClickHouse before it counts
+as loaded. A batch whose counts disagree is removed from ClickHouse and its
+builds load again in a later batch. A failed run fails its Job
+(`backoffLimit: 0`) and the next hourly run carries on from there.
+
+### Parity, shadow reads, and serving queries
+
+Before turning on `olap.clickhouse.serveReads`, you can verify the loaded data:
+
+- **Parity (`olap.clickhouse.parity.enabled: true`):** Renders a suspended
+  `olap-parity` CronJob (`dbadmin olap-parity --family all`). Trigger a run by
+  hand once `olap-ship` has caught up:
+  ```bash
+  kubectl -n hermetiq create job --from=cronjob/olap-parity olap-parity-manual-1
+  kubectl -n hermetiq logs -f job/olap-parity-manual-1
+  ```
+- **Shadow comparisons (`olap.clickhouse.shadow`):** Setting `sampleRate` (between
+  `0` and `1`) and `projects` samples settled family-1 reads on the API and
+  compares ClickHouse against PostgreSQL in the background, reporting outcomes
+  on `hermetiq_olap_shadow_comparisons_total`.
+- **Serving reads (`olap.clickhouse.serveReads: true`):** When `olap.bigquery.enabled`
+  is `false`, sets `QUERY_OLAP_PROVIDER=clickhouse` and `QUERY_OLAP_MODE=on` on
+  `grpc-api` (restricted to `olap.clickhouse.projects` if non-empty). When
+  BigQuery is also enabled, sets `QUERY_OLAP_CH_PROJECTS` so listed projects
+  route to ClickHouse while others stay on BigQuery.
+- **Freshness alerts (`olap.clickhouse.alerts.enabled: true`):** Renders the
+  `hermetiq-olap-publication` `VMRule` grouped by `(backend, family)`. While
+  `serveReads` is `false`, `OLAPPublicationNotFresh` fires at `warning` severity;
+  when `serveReads` is `true`, it fires at `critical` severity.
 
 ## Routing
 

@@ -15,7 +15,11 @@ annotations:
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
     - kind: added
-      description: "Optionally apply the ClickHouse analytics schema during database bootstrap"
+      description: "Preview: wire the API reader, publication freshness alerts, shadow comparisons and parity check for ClickHouse analytics"
+    - kind: added
+      description: "Preview: apply the ClickHouse analytics schema during database bootstrap and load finished builds every hour"
+    - kind: added
+      description: "Allow configuring the finished-build settling delay for trend refresh jobs"
     - kind: changed
       description: "Include query templates for queue bursts, worker stages and historical autoscaler conditions, and the leaderboard cache TTL"
     - kind: changed
