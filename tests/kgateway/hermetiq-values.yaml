@@ -1,0 +1,16 @@
+# The test supplies the HTTP/1 dashboard backend and exercises the chart's
+# Services, routes and policies without provisioning application databases.
+hosts:
+  domainBase: example.test
+api: {replicas: 0}
+publisher: {replicas: 0}
+subscriber: {replicas: 0}
+dashboard: {replicas: 0}
+grafana:
+  oauth2Proxy: {replicas: 0}
+victoriaMetrics:
+  natsPodScrape: {enabled: false}
+  dragonflyPodScrape: {enabled: false}
+partitionMaintenance: {enabled: false}
+progressesPartitionMaintenance: {enabled: false}
+targetTrendsRefresh: {enabled: false}

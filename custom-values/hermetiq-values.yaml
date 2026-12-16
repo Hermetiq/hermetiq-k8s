@@ -106,6 +106,7 @@ gateway:
   name: hermetiq-gateway
   # Policies for your Gateway implementation: envoyGateway, kgateway, or none
   # for any other. Use the same value in buildbarn-values.yaml.
+  # For kgateway, pass gateway-kgateway.yaml after this file in both releases.
   policies: envoyGateway
   # Envoy Gateway only: Gateway-scoped HTTP/2 flow-control and stream tuning for
   # both Hermetiq and Buildbarn routes. Enable here (preferred) and keep
