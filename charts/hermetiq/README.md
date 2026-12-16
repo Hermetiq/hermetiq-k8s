@@ -1404,7 +1404,7 @@ You run the server; the chart creates no ClickHouse resources. It needs:
   | `ALTER TABLE ... DELETE`, which removes a batch that failed its check | `ALTER DELETE` |
   | `TRUNCATE TABLE` on a staging table | `TRUNCATE` |
   | Before it attaches a partition again, whether its earlier attach is still running | `SELECT ON system.processes`; the row policy limits it to the user's own statements |
-- Application images 1.0.6 or later.
+- Application images 1.2.0 or later.
 
 ```yaml
 olap:

@@ -34,7 +34,7 @@ SLOTS = [
 ]
 # ensure-schema needs a newer bootstrap image, which the maintenance CronJobs
 # also run, so the ClickHouse case compares against a base on that tag.
-CLICKHOUSE_TAG = ["--set", "images.bepNats.bootstrapTag=v1.0.6"]
+CLICKHOUSE_TAG = ["--set", "images.bepNats.bootstrapTag=v1.2.0"]
 CLICKHOUSE = [
     "--set", "olap.clickhouse.enabled=true",
     "--set", "olap.clickhouse.url=http://clickhouse.analytics:8123",
