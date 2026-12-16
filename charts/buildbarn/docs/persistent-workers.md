@@ -34,18 +34,61 @@ gain on other steps, such as a code generator that runs on the JVM.
 
 ## How it works
 
-1. Bazel's `--experimental_remote_mark_tool_inputs` flag marks the files that
-   belong to the tool. It also adds a hash of them to the action's platform,
-   as the property `persistentWorkerKey`.
-2. The scheduler sends every action with the configured instance name to the
-   persistent worker pool. It ignores the action's platform, because platforms
-   must match exactly and that hash isn't known in advance.
-3. The pool's `bb_worker` starts the tool for each hash, keeps it running, and
-   gives it the next action with the same hash. Actions that can't use a
-   persistent worker run as usual in the same pool.
+### Bazel marks the actions that can share a tool
+
+A remote action is a command and a set of files. Nothing in it says that its rule
+supports persistent workers, or which files are the tool and which are your
+sources. Without that, `bb_worker` has to start the tool again for every action.
+
+Bazel does know, and `--experimental_remote_mark_tool_inputs` makes it say so. For
+each action that can use a persistent worker, it adds:
+
+- **A mark on each input file that belongs to the tool.** `bb_worker` starts the
+  tool from these files and keeps them in place between actions.
+- **A platform property named `persistentWorkerKey`.** It is a hash of the tool's
+  files, startup arguments and environment. Actions with the same key can run in
+  the same persistent worker.
+
+The flag is off by default in Bazel. If you leave it out, the build still works,
+but no action uses a persistent worker.
+
+### The scheduler picks the pool by instance name
+
+Normally the scheduler compares an action's platform properties with those of
+each pool, and they must match exactly. `persistentWorkerKey` breaks that: it is
+an extra property that no pool has. You can't add it to a pool either, because
+each tool has its own key and the key changes when the tool does.
+
+So for these builds the scheduler looks only at the instance name. Every action
+whose instance name matches `persistentWorkers.instanceNamePrefix` goes to the
+persistent worker pool, whatever its platform properties are. That includes
+actions that can't use a persistent worker. `bb_worker` still sees the key when it
+gets the action.
 
 Builds with any other instance name are routed as before, by
 `scheduler.actionRouter`.
+
+### Slots share the pod's persistent workers
+
+A pod has `persistentWorkers.concurrency` slots, 8 by default. Each slot runs one
+action at a time, and so does each persistent worker.
+
+Persistent workers belong to the pod, not to a slot. When a slot gets an action
+with a key, it takes the first of these that is possible:
+
+1. Use an idle persistent worker with the same key.
+2. Start a new one, if the pod has fewer than
+   `persistentWorkers.maximumPersistentWorkers`, 16 by default.
+3. Stop the one that has been idle longest, and start a new one in its place.
+
+When the action finishes, the persistent worker stays running, and any slot in the
+pod can use it next. If the action times out, its persistent worker is stopped.
+An action without a key runs in its slot as usual, in a new process.
+
+With the defaults, up to 8 persistent workers are busy and the others wait for an
+action with their key. Pods don't share them, so a new pod starts with none. The
+scheduler doesn't know which keys a pod has ready; it gives an action to any free
+slot in the pool.
 
 ## Requirements
 
@@ -139,7 +182,7 @@ bazel build --config=hermetiq --config=persistent //...
 
 | Value | Default | What it does |
 |---|---|---|
-| `persistentWorkers.concurrency` | `8` | Actions a pod runs at once. Keep the pool's autoscaling `threshold` equal to it. |
+| `persistentWorkers.concurrency` | `8` | Slots in a pod: how many actions it runs at once. Keep the pool's autoscaling `threshold` equal to it. |
 | `persistentWorkers.maximumPersistentWorkers` | `16` | Persistent workers a pod keeps, busy and idle together. When it needs another, it stops the one that has been idle longest. |
 | `persistentWorkers.sessionLeaseDuration` | `60s` | How long persistent workers outlive a `bb_worker` that crashed. |
 
