@@ -13,3 +13,22 @@ tests:
       - equal:
           path: spec.publishNotReadyAddresses
           value: true
+  - it: advertises cleartext HTTP/2 on the scheduler worker port
+    documentSelector:
+      path: metadata.name
+      value: scheduler
+    asserts:
+      - equal:
+          path: spec.ports[?(@.name == "worker-grpc")].appProtocol
+          value: kubernetes.io/h2c
+      - notExists:
+          path: spec.ports[?(@.name == "http")].appProtocol
+  - it: omits the cleartext protocol hint when scheduler gRPC uses TLS
+    set:
+      security.grpcMtls.enabled: true
+    documentSelector:
+      path: metadata.name
+      value: scheduler
+    asserts:
+      - notExists:
+          path: spec.ports[?(@.name == "worker-grpc")].appProtocol

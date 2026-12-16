@@ -1,0 +1,32 @@
+hosts:
+  domainBase: example.test
+gateway:
+  cors:
+    allowOrigins: [https://dashboard.example.test]
+vmPodScrapes:
+  enabled: false
+vmRules:
+  enabled: false
+frontend:
+  replicas: 1
+storage:
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  keyLocationMapSizing:
+    validate: false
+  persistence:
+    mode: emptyDir
+    cas:
+      emptyDir: {sizeLimit: 4Gi}
+      blocksSizeGi: 1
+      keyLocationMapSizeMi: 64
+    cms:
+      keyLocationMap: {entries: 10000, sizeMi: 64}
+    ac:
+      emptyDir: {sizeLimit: 2Gi}
+      blocksSizeGi: 1
+      keyLocationMap: {entries: 10000, sizeMi: 1}
+    iscc: {enabled: false}
+    fsac: {enabled: false}

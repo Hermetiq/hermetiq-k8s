@@ -467,18 +467,15 @@ values where they differ from the starter.
      -- nats server check jetstream
    ```
 
-4. Confirm that the CRDs your values rely on are installed. The first command
-   should list `vmpodscrapes`; if it prints nothing, install the metrics stack
-   or disable the [pod scrapes](#dashboards-and-scrape-objects). The second
-   matters for `routing.provider: gateway` and should list
-   `backendtrafficpolicies`, `securitypolicies`, `clienttrafficpolicies`, and
-   `envoypatchpolicies`;
-   if it prints nothing, your controller is not Envoy Gateway, so set
-   `gateway.policies` to `kgateway` or `none`; see
-   [Gateway policies](#gateway-policies):
+4. Check the CRDs for the features you enabled. For pod scrapes, verify
+   `vmpodscrapes.operator.victoriametrics.com`. For Gateway API, check
+   `HTTPRoute`, `GRPCRoute`, and the policy group selected in your values:
 
    ```bash
-   kubectl api-resources --api-group=operator.victoriametrics.com
+   kubectl api-resources --api-group=gateway.networking.k8s.io
+   # gateway.policies=kgateway
+   kubectl api-resources --api-group=gateway.kgateway.dev
+   # gateway.policies=envoyGateway
    kubectl api-resources --api-group=gateway.envoyproxy.io
    ```
 
@@ -1572,6 +1569,8 @@ timeout policies while the assistant is on, because those carry the
 assistant's streaming timeout.
 
 ### kgateway
+
+Follow the [kgateway installation guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/kgateway.md) for the shared Gateway, values overlay and traffic checks.
 
 ```yaml
 routing:

@@ -5,7 +5,8 @@ Bazel actions requiring macOS or Xcode execute remotely. Any Apple Silicon Mac
 running macOS 15+ reachable over SSH with passwordless sudo works (cloud Mac VMs
 or your own hardware).
 
-Tested with Buildbarn chart 1.0.x and Envoy Gateway v1.7.
+The worker route supports Envoy Gateway and kgateway. The kgateway example uses
+kgateway v2.4.8, Gateway API v1.4.1 and Buildbarn chart 1.1.0 or later.
 
 ![macOS remote execution with Buildbarn](macos-workers.png)
 
@@ -15,9 +16,8 @@ Each Mac runs the upstream `bb_worker` and `bb_runner` `darwin_arm64` binaries
 as launchd daemons, registers as `OSFamily=Darwin`, `Arch=arm64`, and connects
 outbound over HTTPS:
 
-- **Scheduler:** `workers.<your-domain>` routes to `scheduler:8983`, restricted
-  to `OperationQueue/Synchronize` and gated by an Envoy Gateway `SecurityPolicy`
-  requiring a dedicated worker JWT (`sub` claim) and source IP in
+- **Scheduler:** `workers.<your-domain>` routes to `scheduler:8983`, where the gateway permits only
+  `OperationQueue/Synchronize` and requires a dedicated worker JWT (`sub` claim) and source IP in
   `WORKER_CIDRS`. In-cluster pools are unaffected.
 - **CAS and Action Cache:** uses the existing `bb.<your-domain>` frontend with
   the same credentials; no storage port is exposed.
@@ -47,8 +47,10 @@ Your Gateway needs an HTTPS listener covering `workers.<your-domain>` (such as a
 
 - Verify the Gateway LoadBalancer Service sets `externalTrafficPolicy: Local` so
   Envoy sees real client IPs.
-- Verify no `ClientTrafficPolicy` trusts `X-Forwarded-For` hops (`SecurityPolicy`
-  uses `clientCIDRs` because Envoy Gateway v1.7 ignores `sourceCIDRs`).
+- Configure the listener to use the direct client address with zero trusted
+  `X-Forwarded-For` hops. On kgateway, check `ListenerPolicy` settings
+  `useRemoteAddress`, `xffNumTrustedHops` and `xffTrustedCIDRs`. On Envoy
+  Gateway, check `ClientTrafficPolicy`.
 - Create a dedicated OIDC client for workers (`WORKER_SUB`) using the same
   issuer and audience configured in `frontend.jwks`, and never give its
   credentials to a build client or credential helper. The scheduler trusts the
@@ -60,15 +62,71 @@ Your Gateway needs an HTTPS listener covering `workers.<your-domain>` (such as a
   serving `workers.<your-domain>` (`allowedRoutes.namespaces.from: Same`, or a
   selector for that namespace). Otherwise a route in another namespace can claim
   the host and receive the workers' tokens without this policy.
-- If the scheduler `NetworkPolicy` is enabled, allow the Envoy Gateway pods via
+- If the scheduler `NetworkPolicy` is enabled, allow the gateway proxy pods via
   `scheduler.networkPolicy.additionalWorkerPeers`.
 
-```bash
-export RELEASE_NAMESPACE=<release-namespace> GATEWAY_NAME=<gateway> BB_DOMAIN=<your-domain>
-export JWT_ISSUER=<issuer> JWT_AUDIENCE=<audience> JWKS_URI=<jwks-url>
-export WORKER_SUB=<client-id>@clients WORKER_CIDRS=<cidr>,<cidr>
-./gateway.sh | kubectl apply -f -
+For kgateway's managed proxy, put a `GatewayParameters` in the Gateway
+namespace and reference it from the Gateway. Merge the Service setting into
+the existing parameters object if the Gateway already uses one.
+
+```yaml
+apiVersion: gateway.kgateway.dev/v1alpha1
+kind: GatewayParameters
+metadata:
+  name: worker-ingress
+spec:
+  kube:
+    service:
+      type: LoadBalancer
+      externalTrafficPolicy: Local
 ```
+
+```yaml
+# Fields on the Gateway
+spec:
+  infrastructure:
+    parametersRef:
+      group: gateway.kgateway.dev
+      kind: GatewayParameters
+      name: worker-ingress
+```
+
+Set the deployment and OIDC values. The following example addresses and
+identity must be replaced with values for your workers.
+
+```bash
+export GATEWAY_POLICIES=envoyGateway  # or kgateway
+export RELEASE_NAMESPACE=buildbarn GATEWAY_NAME=build-gateway BB_DOMAIN=build.example.com
+export JWT_ISSUER=https://identity.example.com/ JWT_AUDIENCE=https://build.example.com
+export JWKS_URI=https://identity.example.com/.well-known/jwks.json
+export WORKER_SUB=build-workers@clients WORKER_CIDRS=192.0.2.0/24,2001:db8::/32
+```
+
+For kgateway, verify the proxy Service reports `Local` and the Gateway
+reports `Programmed` before exposing the worker hostname.
+
+```bash
+kubectl -n "$RELEASE_NAMESPACE" get service -l "gateway.networking.k8s.io/gateway-name=$GATEWAY_NAME" \
+  -o custom-columns='SERVICE:.metadata.name,EXTERNAL-TRAFFIC-POLICY:.spec.externalTrafficPolicy'
+kubectl -n "$RELEASE_NAMESPACE" wait --for=condition=Programmed "gateway/$GATEWAY_NAME" --timeout=5m
+```
+
+Render and validate the policies and route before applying them.
+
+```bash
+./gateway.sh > worker-gateway.yaml &&
+  kubectl apply --dry-run=server -f worker-gateway.yaml &&
+  kubectl apply -f worker-gateway.yaml
+```
+
+The kgateway example uses a `TrafficPolicy` for JWT, subject and source-IP
+checks. Its `BackendTLSPolicy` validates the JWKS server's DNS name against the
+proxy's system trust store. Use an HTTPS JWKS URL signed by a trusted CA. For
+a private CA, replace `wellKnownCACertificates` with `caCertificateRefs`
+pointing to the CA bundle. The scheduler worker port must advertise
+`appProtocol: kubernetes.io/h2c` when it serves cleartext gRPC. A scheduler
+configured for in-cluster mTLS also needs the gateway to authenticate and
+validate its upstream TLS connection.
 
 Verify rejection from a host outside `WORKER_CIDRS`:
 
@@ -79,10 +137,13 @@ call() {
     --data-binary @/dev/null "$@" | grep -i grpc-status
 }
 u="https://workers.$BB_DOMAIN/buildbarn.remoteworker.OperationQueue/Synchronize"
-call "$u"                                                                      # 16 (UNAUTHENTICATED)
+call "$u"                                                                      # Envoy Gateway: 16, kgateway: 7
 call -H "authorization: Bearer $TOKEN" "$u"                                    # 7  (PERMISSION_DENIED)
 call -H "authorization: Bearer $TOKEN" -H "x-forwarded-for: <allowed-ip>" "$u" # 7  (header ignored)
 ```
+
+kgateway checks the source address first. From a permitted egress address, a
+missing JWT returns `16` and a valid JWT for a different subject returns `7`.
 
 Status `13` means the request reached the scheduler and the IP rule is not
 enforced.
