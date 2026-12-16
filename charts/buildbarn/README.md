@@ -3044,9 +3044,10 @@ first, naming the list and the required order.
 
 **Values:** `persistentWorkers`.
 
-Off by default. Enabling it lets a separate worker pool keep Java and Kotlin
-compilers running between remote actions instead of starting one for each. It
-needs `bb-worker` and `bb-runner-installer` images built from
+Off by default. Enabling it lets a separate worker pool keep compilers and other
+build tools running between remote actions instead of starting one for each. It
+works with any Bazel rules that support persistent workers. It needs `bb-worker`
+and `bb-runner-installer` images built from
 [Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),
 for that pool only.
 

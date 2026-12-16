@@ -1,6 +1,6 @@
-# Persistent worker pool: keeps Java and Kotlin compilers running between
-# actions. Set persistentWorkers.enabled=true in the Buildbarn values first; the
-# chart then renders the ConfigMap this pool reads. See
+# Persistent worker pool: keeps compilers and other build tools running
+# between actions. Set persistentWorkers.enabled=true in the Buildbarn values
+# first; the chart then renders the ConfigMap this pool reads. See
 # charts/buildbarn/docs/persistent-workers.md.
 apiVersion: bb.hermetiq.com/v1
 kind: RbeWorker
@@ -67,8 +67,9 @@ spec:
               - {type: Pods, value: 2, periodSeconds: 60}
   runner:
     imagePullPolicy: IfNotPresent
-    # The compilers live in this container. 16 of them peaked at about 12 GiB
-    # in a Kotlin build. Raise the memory with maximumPersistentWorkers.
+    # The persistent workers live in this container. 16 of them peaked at
+    # about 12 GiB in a Kotlin build; other tools differ. Raise the memory with
+    # maximumPersistentWorkers.
     resources:
       requests:
         cpu: 13000m

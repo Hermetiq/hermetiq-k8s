@@ -74,9 +74,9 @@ Optional components under `optional/`:
 - `drake/`: runner pool for building Drake remotely; publish
   [`examples/drake-runner-image`](../../examples/drake-runner-image/README.md)
   first.
-- `persistent-workers/`: pool that keeps Java and Kotlin compilers running
-  between actions. It needs `persistentWorkers.enabled=true` in the Buildbarn
-  values; see
+- `persistent-workers/`: pool that keeps compilers and other build tools
+  running between actions. It needs `persistentWorkers.enabled=true` in the
+  Buildbarn values; see
   [Persistent workers](../../charts/buildbarn/docs/persistent-workers.md).
 
 Every manifest references the `buildbarn-worker-config` ConfigMap rendered by

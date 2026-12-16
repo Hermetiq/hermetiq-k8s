@@ -2,7 +2,7 @@
 {{- define "buildbarn.schedulerRouting" -}}
   actionRouter: {
     {{- if include "buildbarn.persistentWorkersEnabled" . }}
-    {{- /* Bazel adds a hash of the compiler to the platform of every action
+    {{- /* Bazel adds a hash of the tool to the platform of every action
          that can use a persistent worker, so those platforms can't be listed.
          Match on the instance name alone: `static: {}` gives every action the
          empty platform before it is compared with the backends. */}}

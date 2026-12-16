@@ -68,7 +68,7 @@ tests:
       - failedTemplate:
           errorPattern: "An empty prefix would send every build to the persistent worker pool"
 
-  - it: rejects fewer compilers than concurrent actions
+  - it: rejects fewer persistent workers than concurrent actions
     template: templates/validate.yaml
     set:
       persistentWorkers.maximumPersistentWorkers: 4

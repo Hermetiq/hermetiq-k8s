@@ -1,28 +1,46 @@
 # Persistent workers
 
-Bazel normally starts a new Java or Kotlin compiler for every action. On a
-workstation it avoids that with
-[persistent workers](https://bazel.build/remote/persistent): it keeps the
-compiler running and sends it one action after another. `persistentWorkers`
-does the same for remote execution, in a separate worker pool.
+With remote execution, every action starts its compiler or other build tool from
+scratch. On a workstation, Bazel can avoid that with
+[persistent workers](https://bazel.build/remote/persistent): it keeps the tool
+running and sends it one action after another. `persistentWorkers` does the same
+for remote execution, in a separate worker pool.
 
-It helps builds with many small Java or Kotlin actions, where starting the
-compiler takes longer than compiling. C++, Go and Rust builds gain nothing from
-it. The [Dagger example](../../../examples/dagger-persistent-workers.md) has
-measured build times.
+It works with any Bazel rules that support persistent workers, whatever the
+language. The [Dagger example](../../../examples/dagger-persistent-workers.md)
+has measured build times for a Kotlin build.
 
-The feature is off by default. While it is off, the chart renders exactly what
-it rendered before.
+The feature is off by default.
+
+## Which builds gain from it
+
+Two things decide it:
+
+- **The tool is slow to start.** What matters is how the build tool itself runs,
+  not the language it compiles. A tool on a virtual machine, such as the JVM or
+  Node.js, has to start the VM, load its own code, and run slowly until that code
+  has been optimized. The Java, Kotlin and Scala compilers are like this. A
+  persistent worker pays that cost once instead of for every action, so builds
+  with many small actions gain the most.
+- **The Bazel rules support persistent workers.** They mark their actions with
+  the `supports-workers` execution requirement. Actions without it run as usual.
+
+C++ and Go builds gain little or nothing. Clang, GCC and the Go compiler are
+native programs that start in milliseconds. Their time goes into the work for
+each action, such as parsing headers and optimizing code, and keeping the process
+running doesn't avoid that. Bazel's C++ rules and `rules_go` don't mark their
+compile actions for persistent workers either. A C++ or Go repository can still
+gain on other steps, such as a code generator that runs on the JVM.
 
 ## How it works
 
 1. Bazel's `--experimental_remote_mark_tool_inputs` flag marks the files that
-   belong to the compiler. It also adds a hash of them to the action's platform,
+   belong to the tool. It also adds a hash of them to the action's platform,
    as the property `persistentWorkerKey`.
 2. The scheduler sends every action with the configured instance name to the
    persistent worker pool. It ignores the action's platform, because platforms
    must match exactly and that hash isn't known in advance.
-3. The pool's `bb_worker` starts a compiler for each hash, keeps it running, and
+3. The pool's `bb_worker` starts the tool for each hash, keeps it running, and
    gives it the next action with the same hash. Actions that can't use a
    persistent worker run as usual in the same pool.
 
@@ -113,8 +131,8 @@ bazel build --config=hermetiq --config=persistent //...
   doesn't tell the remote side which protocol a rule needs, so those actions
   fail. Give their targets `exec_properties = {"persistentWorkerProtocol":
   "json"}` to run them without a persistent worker.
-- **Builds share compilers.** A compiler started by one build can serve the next
-  build that uses the same tools. Don't let builds you don't trust use the
+- **Builds share persistent workers.** One started by a build can serve the next
+  build that uses the same tool. Don't let builds you don't trust use the
   pool's instance name.
 
 ## Sizing
@@ -122,21 +140,22 @@ bazel build --config=hermetiq --config=persistent //...
 | Value | Default | What it does |
 |---|---|---|
 | `persistentWorkers.concurrency` | `8` | Actions a pod runs at once. Keep the pool's autoscaling `threshold` equal to it. |
-| `persistentWorkers.maximumPersistentWorkers` | `16` | Compilers a pod keeps, busy and idle together. When it needs another, it stops the one that has been idle longest. |
-| `persistentWorkers.sessionLeaseDuration` | `60s` | How long compilers outlive a `bb_worker` that crashed. |
+| `persistentWorkers.maximumPersistentWorkers` | `16` | Persistent workers a pod keeps, busy and idle together. When it needs another, it stops the one that has been idle longest. |
+| `persistentWorkers.sessionLeaseDuration` | `60s` | How long persistent workers outlive a `bb_worker` that crashed. |
 
-A Kotlin build uses two or three tools: the Kotlin compiler, the Java compiler
-and a dependency merger. With `maximumPersistentWorkers` equal to `concurrency`,
-they keep replacing each other and little is gained. Use at least twice the
+Each tool needs its own persistent worker, and many builds use several tools. A
+Kotlin build, for example, uses the Kotlin compiler, the Java compiler and a
+dependency merger. With `maximumPersistentWorkers` equal to `concurrency`, the
+tools keep replacing each other and little is gained. Use at least twice the
 concurrency.
 
-Every compiler that is kept uses memory in the runner container. 16 of them
-peaked at about 12 GiB in the Dagger build.
+Every persistent worker uses memory in the runner container, and how much depends
+on the tool. In the Dagger build, 16 of them peaked at about 12 GiB.
 
 ## Check that it works
 
 `bb_worker` counts its calls to the runner. These two queries show how many
-compilers it started and how many actions they ran:
+persistent workers it started and how many actions they ran:
 
 ```promql
 sum(increase(grpc_client_handled_total{grpc_service="buildbarn.runner.PersistentRunner", grpc_method="CreateSession"}[1h]))
@@ -144,7 +163,8 @@ sum(increase(grpc_client_handled_total{grpc_service="buildbarn.runner.Persistent
 ```
 
 The second number should be many times the first. If both are empty, no action
-used a persistent worker: check the Bazel flag. If they are close together, raise
+used a persistent worker: check the Bazel flag, and that your rules support
+persistent workers. If they are close together, raise
 `maximumPersistentWorkers`.
 
 | Symptom | Cause |

@@ -1615,9 +1615,10 @@ scheduler:
     # Peers allowed to scrape metrics :9980. Empty list => allow from anywhere.
     metricsPeers: []
 
-# Persistent workers for remote execution (opt-in). Bazel normally starts a new
-# Java or Kotlin compiler for every action. With this enabled, a separate worker
-# pool keeps the compilers running between actions.
+# Persistent workers for remote execution (opt-in). Every remote action
+# normally starts its compiler or other build tool from scratch. With this
+# enabled, a separate worker pool keeps the tools running between actions, for
+# any Bazel rules that support persistent workers.
 #
 # Enabling it adds a route and a queue to the scheduler, and the
 # buildbarn-persistent-worker-config ConfigMap for the pool in
@@ -1630,10 +1631,10 @@ persistentWorkers:
   instanceNamePrefix: persistent-workers
   # Actions a pod runs at once. Keep the pool's autoscaling threshold equal.
   concurrency: 8
-  # Compilers a pod keeps, busy and idle together. At least concurrency. Kotlin
-  # builds use two or three different tools, so allow at least two per action.
+  # Persistent workers a pod keeps, busy and idle together. At least concurrency.
+  # Each tool needs its own, so allow at least two per action.
   maximumPersistentWorkers: 16
-  # Stops the compilers of a bb_worker that crashed. At least 10s.
+  # Stops the persistent workers of a bb_worker that crashed. At least 10s.
   sessionLeaseDuration: 60s
   # FUSE writeback tuning, as in the starter pools. Needs Linux 6.2 or newer and
   # writable /sys. Set both to null for older nodes.

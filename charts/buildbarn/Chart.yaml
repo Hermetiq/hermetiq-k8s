@@ -35,7 +35,7 @@ annotations:
     - kind: fixed
       description: "Changing storage.replicas with helm upgrade no longer restarts every storage pod. The storage checksum is rendered with the shard count recorded on the StatefulSet (hermetiq.com/storage-checksum-shards); the first upgrade records the live replica count, so the checksum stays as it is and the upgrade restarts no storage pod. Offline renders (helm template, Argo CD) still restart storage on a shard-count change"
     - kind: added
-      description: "persistentWorkers, off by default, routes one instance name to a separate worker pool that keeps Java and Kotlin compilers running between remote actions. It needs bb-worker and bb-runner-installer images built from Hermetiq's fork of bb-remote-execution; see docs/persistent-workers.md"
+      description: "persistentWorkers, off by default, routes one instance name to a separate worker pool that keeps compilers and other build tools running between remote actions, for Bazel rules that support persistent workers. It needs bb-worker and bb-runner-installer images built from Hermetiq's fork of bb-remote-execution; see docs/persistent-workers.md"
 
 keywords:
   - buildbarn

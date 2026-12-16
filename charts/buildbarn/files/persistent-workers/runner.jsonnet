@@ -11,7 +11,7 @@
   }],
   persistentWorkers: {
     maximumWorkResponseSizeBytes: 64 * 1024 * 1024,
-    // Stops the compilers of a bb_worker that crashed.
+    // Stops the persistent workers of a bb_worker that crashed.
     sessionLeaseDuration: {{ .Values.persistentWorkers.sessionLeaseDuration | quote }},
   },
 }
