@@ -1995,6 +1995,31 @@ when builds are idle. Subsequent handover-enabled rollouts can transfer queued
 and running work. This does not preserve queue state through scheduler crashes or
 node loss.
 
+With one replica, draining the scheduler's node makes the leader wait for its
+replacement Pod before it hands over. To have a Pod ready instead, run a
+standby. It forwards every request to the leader, so clients and workers can
+reach either Pod:
+
+```yaml
+scheduler:
+  replicas: 2
+  podAntiAffinity:
+    enabled: true
+  podDisruptionBudget:
+    enabled: true
+  handover:
+    enabled: true
+```
+
+Only raise `scheduler.replicas` together with handover. Without it each Pod
+keeps its own queue, and the Service splits clients and workers between them.
+
+After a handover the old Pod keeps relaying open streams for up to
+`relayDrainPeriod`. Early builds of the fork also keep counting the work they
+handed over in their metrics until they exit, so autoscalers that sum scheduler
+metrics, such as the RbeWorker ones, can ask for more workers than the queue
+needs.
+
 Handover requires a mounted ServiceAccount token for the coordinator's
 Kubernetes API access. Leave `scheduler.automountServiceAccountToken` null
 (handover defaults it to true) or set it to true; explicit false is rejected.
