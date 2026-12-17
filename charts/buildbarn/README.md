@@ -3267,6 +3267,8 @@ the two options differ in how much of each shard is blocks: 1024 or 2048 GiB
 for Option A, a 950 or 1900 GiB blocks file for Option B. 41 of the default
 `8+30+3+3 = 44` CAS blocks hold data.
 
+**One copy of every item** (the default):
+
 | Dimension | `10 shards × 1 TiB` | `5 shards × 2 TiB` |
 |---|---|---|
 | **Usable CAS** (blocks × 41 / 44) | Option A: ~954 GiB per shard, ~9.32 TiB in total. Option B: ~885 GiB per shard, ~8.64 TiB in total | Option A: ~1908 GiB per shard, ~9.32 TiB in total. Option B: ~1770 GiB per shard, ~8.64 TiB in total |
@@ -3278,15 +3280,48 @@ for Option A, a 950 or 1900 GiB blocks file for Option B. 41 of the default
 | **Recommended pod memory (`requests` / `limits`)** | `22Gi` / `28Gi` (Option A), `20Gi` / `28Gi` (Option B) per storage pod | `30Gi` / `40Gi` (Option A), `28Gi` / `40Gi` (Option B) per storage pod |
 
 > [!IMPORTANT]
-> **Dedicated non-spot node pool.** The table assumes single-copy storage.
-> A single unreachable shard can fail a `FindMissingBlobs` batch and stall
-> uploads. For the disk cost and failure behavior with two copies, see
-> [High availability for storage](#high-availability-for-storage).
-> Run `storage` pods on a dedicated non-spot node pool and
+> **Dedicated non-spot node pool.** With one copy, a single unreachable shard
+> can fail a `FindMissingBlobs` batch and stall uploads. Run `storage` pods on a dedicated non-spot node pool and
 > keep the default `storage.podAntiAffinity.enabled: true` (one shard per
 > node). The storage PodDisruptionBudget decides how node drains interact with
 > this; see
 > [Security and availability hardening](#security-and-availability-hardening).
+
+**Two copies of every item**
+([High availability for storage](#high-availability-for-storage), experimental):
+
+Every item takes up space on two shards, so the same disks hold half as many
+different items. To keep the capacity of the table above, double the size of
+the shards or their number:
+
+| Dimension | Same disks: `10 × 1 TiB` | Same disks: `5 × 2 TiB` | Same capacity: `10 × 2 TiB` | Same capacity: `20 × 1 TiB` |
+|---|---|---|---|---|
+| **Disk for CAS, in total** | 10 TiB | 10 TiB | 20 TiB | 20 TiB |
+| **Usable CAS** (different items) | ~4.66 TiB (Option A), ~4.32 TiB (Option B) | ~4.66 TiB (Option A), ~4.32 TiB (Option B) | ~9.32 TiB (Option A), ~8.64 TiB (Option B) | ~9.32 TiB (Option A), ~8.64 TiB (Option B) |
+| **One shard down** | Builds continue; the others get ~11% more reads | Builds continue; the others get 25% more reads | Builds continue; the others get ~11% more reads | Builds continue; the others get ~5% more reads |
+| **Two shards down** (share of items with both copies on them) | ~2.2% | 10% | ~2.2% | ~0.5% |
+| **Rolling restart**, waiting for readiness alone | 6m40s | 3m20s | 6m40s | 13m20s |
+
+`10 × 2 TiB` is a good default for this capacity: it needs the fewest nodes
+that still spread the load of a failed shard well. Avoid five shards. Each of
+them is a large part of the ring, both when one is down and when a second one
+fails.
+
+- **Use the values below for your shard size, and change only
+  `storage.replicas`:** 10 instead of 5 for 2 TiB shards, or 20 instead of 10 for
+  1 TiB shards. The largest blob, the KLM size and the pod memory depend on the
+  size of a shard, not on the number of copies. The AC, ISCC and FSAC keep two
+  copies as well, so their capacity also stays the same.
+- **Use a multiple of the number of zones**, such as 12 shards instead of 10 in
+  three zones. Both copies then go to different zones and every pod holds an
+  equal share. With fewer pods left to take over, one shard down adds 12.5% to
+  the reads of the pods in the other two zones.
+- **Losing a shard's disk evicts nothing that has its second copy.** Its
+  replacement starts empty and fills up as builds use the items. Until then,
+  those items have one copy.
+- **Allow time for upgrades.** The last row only counts the 40 seconds that each
+  pod waits before it is ready. Add shutdown, disk attachment and startup when you
+  set `helm upgrade --timeout`.
 
 ### 2. Key-location map (KLM) strategy & RAM sizing at 1–2 TiB per shard
 

@@ -136,6 +136,12 @@ Three things set the number of shards:
   uploads stop cluster-wide. See
   [Sharding and the Frontend Path](buildbarn-storage-model.md#sharding-and-the-frontend-path).
 
+With two copies of every item
+([high availability](buildbarn-storage-high-availability.md), experimental),
+builds continue while one shard is down, but the same disks hold half as much.
+The [chart README](../charts/buildbarn/README.md#1-choosing-10-shards--1-tib-vs-5-shards--2-tib)
+compares both for a 10 TiB cache.
+
 Grow by adding shards. Rendezvous hashing moves only about `1/N` of the keys
 when a shard is added; see
 [Scale Storage Shards](buildbarn-storage-operations.md#scale-storage-shards).
