@@ -1,0 +1,73 @@
+{{- if .Values.indexProvisioning.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: database-index-provisioning-{{ .Release.Revision }}
+  namespace: {{ include "hermetiq-core.namespace" . }}
+  labels:
+    {{- include "hermetiq-core.labels" . | nindent 4 }}
+    {{- include "hermetiq-core.componentLabel" (dict "component" "maintenance") | nindent 4 }}
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- include "hermetiq-core.commonAnnotations" $ | nindent 4 }}
+  {{- end }}
+spec:
+  backoffLimit: {{ .Values.indexProvisioning.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.indexProvisioning.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.indexProvisioning.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "hermetiq-core.podLabels" (dict "root" . "component" "maintenance") | nindent 8 }}
+        {{- include "hermetiq-core.workloadIdentityLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "hermetiq-core.serviceAccountName" . }}
+      {{- include "hermetiq-core.automountServiceAccountToken" .Values.indexProvisioning | nindent 6 }}
+      restartPolicy: Never
+      securityContext:
+        {{- include "hermetiq-core.podSecurityContext" . | nindent 8 }}
+      {{- with include "hermetiq-core.imagePullSecrets" . }}
+{{ . | nindent 6 }}
+      {{- end }}
+      {{- include "hermetiq-core.podScheduling" (dict "root" . "workload" .Values.indexProvisioning) | nindent 6 }}
+      containers:
+        - name: index-provisioning
+          image: {{ include "hermetiq-core.image" (dict "root" . "name" "images.bepNats.bootstrap" "repository" .Values.images.bepNats.repository "tag" .Values.images.bepNats.bootstrapTag "digest" .Values.images.bepNats.bootstrapDigest) }}
+          imagePullPolicy: {{ .Values.images.bepNats.pullPolicy }}
+          securityContext:
+            {{- include "hermetiq-core.containerSecurityContext" . | nindent 12 }}
+          command:
+            - /app/dbadmin
+          args:
+            - provision-indexes
+          env:
+{{- with .Values.indexProvisioning.env }}
+{{- include "hermetiq-core.extraEnv" (dict "root" $ "env" .) | trim | nindent 12 }}
+{{- end }}
+            - name: APP_ENVIRONMENT
+              value: {{ .Values.app.environment | quote }}
+            - name: DB_HOSTNAME
+              value: {{ required "postgres.host is required" .Values.postgres.host | quote }}
+            - name: DB_PORT
+              value: {{ required "postgres.port is required" .Values.postgres.port | quote }}
+            - name: DB_NAME
+              value: {{ required "postgres.database is required" .Values.postgres.database | quote }}
+            - name: DB_USER
+              value: {{ required "postgres.user is required" .Values.postgres.user | quote }}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "hermetiq-core.postgresSecretName" . }}
+                  key: {{ .Values.postgres.password.existingSecretKey }}
+            - name: PGSSLMODE
+              value: {{ .Values.postgres.sslMode | quote }}
+          resources:
+            {{- toYaml .Values.indexProvisioning.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}
