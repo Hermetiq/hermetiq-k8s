@@ -146,9 +146,9 @@ spec:
             preStop:
               sleep:
                 {{- if $proxy.enabled }}
-                # The proxy can open backend RPCs until its own drain ends.
-                # Keep its backend serving for the entire bounded RPC window.
-                seconds: {{ add $shutdown.drainDelaySeconds $shutdown.rpcGracePeriodSeconds 5 }}
+                # The proxy opens backend RPCs until it stops accepting calls.
+                # Active RPCs finish during the backend's own graceful stop.
+                seconds: {{ add $shutdown.drainDelaySeconds 5 }}
                 {{- else }}
                 seconds: {{ $shutdown.drainDelaySeconds }}
                 {{- end }}

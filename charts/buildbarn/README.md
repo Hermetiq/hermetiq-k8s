@@ -1500,8 +1500,40 @@ keepalive only makes them fail in seconds rather than at the deadline. With
 answering metrics scrapes for 2 minutes, and `BuildbarnStorageShardMissing`
 when a storage pod is gone or Pending (fewer storage scrape targets than at
 any point in the last day; it also fires for a day after you reduce
-`storage.replicas`). A StatefulSet does not replace a pod on a lost node until
-the Node object is deleted or the pod is force-deleted.
+`storage.replicas`).
+
+### Recovering a storage PVC after node failure
+
+When a storage node loses power, its kubelet cannot finish deleting the old
+pod. The StatefulSet waits to reuse that pod's name, and its disks can stay
+attached to the old node. Once the infrastructure confirms the node is powered
+off, a cluster administrator can mark it out of service to trigger pod removal
+and volume detach immediately. The CSI driver and storage provider determine
+how long detach and reattach take. See the [failed-node recovery runbook](../../docs/buildbarn-storage-operations.md#recover-a-storage-pvc-after-node-failure).
+
+To request eviction sooner during node outages, set the existing
+`storage.tolerations` in your release values. For example, this gives the node
+60 seconds to recover after Kubernetes adds either taint. The Kubernetes
+default is 300 seconds. A shorter window also evicts storage pods during
+shorter network interruptions. It cannot confirm shutdown or release a stuck
+attachment. [Kubernetes taint-based evictions](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/#taint-based-evictions)
+
+```yaml
+storage:
+  tolerations:
+    - key: node.kubernetes.io/unreachable
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 60
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 60
+```
+
+Include any tolerations your storage node pool requires in this list. It
+replaces the inherited `k8sNodeScheduling.tolerations`. Applying the change
+rolls the storage pods.
 
 ### Two copies of every item
 
@@ -2156,9 +2188,10 @@ On termination, the proxy marks health not serving, waits 5 seconds for endpoint
 changes to propagate, then stops accepting new RPCs and gives active calls up to
 1800 seconds to finish. Cache events receive up to 5 more seconds to drain, and
 OTEL shutdown has its own 5-second timeout. The backend's native `preStop` sleep
-keeps it available for `drainDelaySeconds + rpcGracePeriodSeconds + 5` seconds
-(1810 by default), then SIGTERM starts its own graceful gRPC shutdown. Kubernetes
-enforces the final 1860-second pod deadline. Without the proxy, the backend
+keeps it accepting RPCs for `drainDelaySeconds + 5` seconds (10 by default),
+longer than the proxy does. Then SIGTERM starts its own graceful gRPC shutdown,
+which waits for the proxy's active calls. Kubernetes enforces the final
+1860-second pod deadline. Without the proxy, the backend
 sleeps only `drainDelaySeconds` before graceful shutdown; active calls use the
 remaining pod grace period. The RPC and event drain settings apply only to the
 proxy.
@@ -2172,8 +2205,9 @@ delay plus 15 seconds. Configure these values instead of the reserved proxy
 environment variables `SHUTDOWN_DRAIN_DELAY`, `SHUTDOWN_TIMEOUT` and
 `CACHE_EVENT_DRAIN_TIMEOUT`.
 
-The backend hook waits its full duration even if the proxy finishes early, so a
-terminating pod can retain resources for just over 30 minutes. Use a timeout
+A pod without active calls stops within seconds. One with a long-running call,
+such as an `Execute` that waits for a slow action, can retain its resources for
+just over 30 minutes. Use a timeout
 longer than the pod grace period for tools that wait for old pods to disappear;
 for example `helm upgrade --wait --timeout 35m` with the default budget. The
 Deployment progress deadline is at least 600 seconds and otherwise the pod grace
