@@ -181,6 +181,10 @@ bazel build --config=hermetiq --config=persistent //...
   `spec.images.runner` on the pool to an image that your compilers work in,
   usually the one your other pools use. Other actions still run in the image they
   ask for.
+- **Actions in the pool run on the pool's operating system and CPU.** The
+  scheduler also ignores `OSFamily` and `Arch`, so an action that asks for macOS or
+  arm64 still goes to this pool, which is Linux on amd64 by default. Leave the flag
+  out of builds for another operating system or CPU.
 - **The flag changes the cache key** of each action that can use a persistent
   worker. The first build with it recompiles those actions.
 - **Enable the pool before you use the flag.** Without
