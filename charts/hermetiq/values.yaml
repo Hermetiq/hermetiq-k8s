@@ -153,6 +153,27 @@ bootstrap:
     # previous hook Job before creating the next one on install/upgrade.
     deletePolicy: before-hook-creation
 
+
+# Builds analytics indexes after schema migration, without holding the upgrade hook.
+# Requires a bootstrap image containing dbadmin provision-indexes (cloud-native #1630).
+indexProvisioning:
+  enabled: true
+  backoffLimit: 3
+  # Total Job budget, including all retries: four 24-hour command attempts plus margin.
+  activeDeadlineSeconds: 360000
+  ttlSecondsAfterFinished: 86400
+  env: {}
+  automountServiceAccountToken: false
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  nodeSelector: null
+  tolerations: null
+
 app:
   # Identity provider for the api and publisher cores: "jwks" (on-prem, an
   # external IdP) or "stytch" (Hermetiq SaaS only — needs Stytch credentials
