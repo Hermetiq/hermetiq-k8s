@@ -123,7 +123,7 @@ do share the pod's slots, memory and `maximumCount`.
 - Scheduler, worker and runner installer images built from
   [Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),
   `v<release>` below. Use a release that includes
-  [bb-remote-execution#46](https://github.com/Hermetiq/bb-remote-execution/pull/46).
+  [bb-remote-execution#49](https://github.com/Hermetiq/bb-remote-execution/pull/49).
   The upstream images reject these settings, so the chart and the operator refuse
   them. Your other pools and storage can keep their images.
 - [bb-worker-operator](../../bb-worker-operator/README.md) 1.1.0 or later, with its
