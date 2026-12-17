@@ -34,8 +34,8 @@ def render(directory, proxy):
     values = {
         'tracing': {'enabled': False},
         'frontend': {
-            'terminationGracePeriodSeconds': 30,
-            'shutdown': {'drainDelaySeconds': 1, 'rpcGracePeriodSeconds': 5,
+            'terminationGracePeriodSeconds': 40,
+            'shutdown': {'drainDelaySeconds': 3, 'rpcGracePeriodSeconds': 12,
                          'eventDrainTimeoutSeconds': 1},
             'grpcCacheProxy': {'enabled': proxy, 'enforceAuth': False, 'natsUrl': ''},
         },
@@ -236,25 +236,52 @@ class FrontendShutdownTest(unittest.TestCase):
         result = docker('wait', name, timeout=timeout)
         self.assertIn(int(result.stdout.strip()), (0, 143), self.logs(name))
 
+    def running(self, name):
+        return docker('inspect', '-f', '{{.State.Running}}', name).stdout.strip() == 'true'
+
     def terminate_frontend_at(self, started):
         # Emulate kubelet's native preStop sleep, which consumes pod grace.
         time.sleep(max(0, started + self.hold - time.monotonic()))
-        self.assertEqual(docker('inspect', '-f', '{{.State.Running}}', self.frontend).stdout.strip(), 'true')
+        self.assertTrue(self.running(self.frontend))
         docker('kill', '--signal', 'TERM', self.frontend)
-        self.wait_exit(self.frontend, self.pod_grace - self.hold)
+
+    def wait_pod_exit(self, started):
+        self.wait_exit(self.proxy, self.pod_grace)
+        self.wait_exit(self.frontend, 5)
         self.assertLess(time.monotonic() - started, self.pod_grace)
 
-    def test_proxy_completes_active_execute_and_rejects_new_calls(self):
+    def test_active_execute_survives_the_shutdown_of_both_containers(self):
         self.start()
         call = self.held_call()
         started = time.monotonic()
         docker('kill', '--signal', 'TERM', self.proxy)
         time.sleep(self.drain_delay + 0.3)
         self.reject_new_call()
-        self.complete_call(call)
-        self.wait_exit(self.proxy, self.rpc_grace + 5)
-        self.assertNotIn('graceful stop timed out', self.logs(self.proxy))
         self.terminate_frontend_at(started)
+        time.sleep(1)
+        self.assertTrue(self.running(self.proxy) and self.running(self.frontend))
+        self.complete_call(call)
+        self.wait_pod_exit(started)
+        self.assertNotIn('graceful stop timed out', self.logs(self.proxy))
+
+    def test_execute_accepted_during_the_drain_delay_completes(self):
+        self.start()
+        started = time.monotonic()
+        docker('kill', '--signal', 'TERM', self.proxy)
+        call = self.held_call()
+        self.assertLess(time.monotonic() - started, self.drain_delay)
+        self.terminate_frontend_at(started)
+        time.sleep(1)
+        self.complete_call(call)
+        self.wait_pod_exit(started)
+
+    def test_idle_pod_stops_without_waiting_for_the_rpc_grace_period(self):
+        self.start()
+        started = time.monotonic()
+        docker('kill', '--signal', 'TERM', self.proxy)
+        self.terminate_frontend_at(started)
+        self.wait_pod_exit(started)
+        self.assertLess(time.monotonic() - started, self.drain_delay + self.rpc_grace)
 
     def test_frontend_sigterm_preserves_active_execute_without_proxy(self):
         self.start(proxy=False)
@@ -273,15 +300,15 @@ class FrontendShutdownTest(unittest.TestCase):
         call = self.held_call()
         started = time.monotonic()
         docker('kill', '--signal', 'TERM', self.proxy)
+        self.terminate_frontend_at(started)
         with self.assertRaises(grpc.RpcError) as error:
             list(call)
         self.assertEqual(error.exception.code(), grpc.StatusCode.UNAVAILABLE)
         elapsed = time.monotonic() - started
         self.assertGreaterEqual(elapsed, self.drain_delay + self.rpc_grace - 0.2)
         self.assertLess(elapsed, self.drain_delay + self.rpc_grace + 5)
-        self.wait_exit(self.proxy, 6)
+        self.wait_pod_exit(started)
         self.assertIn('graceful stop timed out', self.logs(self.proxy))
-        self.terminate_frontend_at(started)
 
     def test_immediate_stop_negative_control_interrupts_active_execute(self):
         self.start(proxy=False, immediate_stop=True)
