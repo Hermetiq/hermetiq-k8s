@@ -21,8 +21,8 @@ The custom example here instead rewrites one known client platform and leaves
 unmatched requests unchanged.
 
 [`persistentWorkers`](persistent-workers.md) works with all three modes. It sends
-the actions that can use a persistent worker to their own pool, before the router
-you configure here sees them. All other actions reach your router unchanged.
+the actions that can use a persistent worker to `pool=persistent-workers`, before
+the router you configure here sees them. All other actions reach your router unchanged.
 
 ## How matching and ordering work
 

@@ -156,12 +156,11 @@ Call with (dict "root" $ "workload" .Values.<workload>).
 {{- end -}}
 {{- define "buildbarn.workerConfigName" -}}buildbarn-worker-config{{- end -}}
 
-{{/* "true" when the persistent worker pool is enabled. `helm upgrade
+{{/* "true" when the scheduler routes to persistent worker pools. `helm upgrade
      --reuse-values` from a chart without persistentWorkers leaves it unset. */}}
 {{- define "buildbarn.persistentWorkersEnabled" -}}
 {{- if and (include "buildbarn.fullDeployment" .) (default (dict) .Values.persistentWorkers).enabled -}}true{{- end -}}
 {{- end -}}
-{{- define "buildbarn.persistentWorkerConfigName" -}}buildbarn-persistent-worker-config{{- end -}}
 
 {{/* storage.sharding.extraConfig maps a component (frontend, scheduler,
      worker, browser, remoteAsset, portal) to extra fields merged into that

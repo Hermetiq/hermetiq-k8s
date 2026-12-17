@@ -1,26 +1,62 @@
 # Persistent worker pool: keeps compilers and other build tools running
-# between actions. It only receives actions that can use a persistent worker,
-# from all tenants. Set persistentWorkers.enabled=true in the Buildbarn values
-# first; the chart then renders the ConfigMap this pool reads. See
+# between actions. With persistentWorkers.enabled=true in the Buildbarn values,
+# the scheduler sends it the actions that can use a persistent worker. See
 # charts/buildbarn/docs/persistent-workers.md.
+#
+# As it is, all tenants share the pool. To make a private one, copy this file,
+# rename the RbeWorker and its metricName, and set instanceNamePrefix.
+# Requires bb-worker-operator 1.1.0 or later.
 # Experimental: this manifest may change in a future release.
 apiVersion: bb.hermetiq.com/v1
 kind: RbeWorker
 metadata:
   name: worker-persistent
-  labels:
-    # Lets an overlay patch generated configurations without matching this pool.
-    hermetiq.com/worker-config: files
 spec:
   config:
-    files:
-      configMapName: buildbarn-persistent-worker-config
-      workerConfigPath: worker.jsonnet
-      runnerConfigPath: runner.jsonnet
+    generated:
+      commonConfigMapName: buildbarn-worker-config
+      completedActionLoggerAddress: bep-nats-pub.hermetiq.svc.cluster.local:50091
+      # The tenant's instance name, for a private pool. Declare its queue in
+      # scheduler.predeclaredPlatformQueues with the same prefix.
+      # instanceNamePrefix: 3f6c1d2e-8b4a-4c7e-9a1d-5e2f7b9c0a14
+      concurrency: 8
+      inputDownloadConcurrency: 9
+      outputUploadConcurrency: 11
+      environmentVariables: {}
+      # The platform that the scheduler sends these actions to. Keep it.
+      platformProperties:
+        - name: pool
+          value: persistent-workers
+      persistentWorkers:
+        # Busy and idle ones together. Each tool needs its own, so allow at
+        # least two for every concurrent action.
+        maximumCount: 16
+        # Idle ones are stopped above this. Leaves room below the runner's
+        # memory limit for busy ones to grow.
+        maximumMemorySizeBytes: 34359738368 # 32 GiB
+      # Requires storage.persistence.fsac.enabled=true in the Buildbarn values.
+      prefetching:
+        bloomFilterBitsPerPath: 14
+        bloomFilterMaximumSizeBytes: 65536
+      virtualBuildDirectory:
+        fuse:
+          maximumBackgroundTasks: 1664 # 128 x 13 runner vCPUs
+          # Needs Linux >= 6.2 and writable /sys; otherwise omit this map.
+          linuxBackingDevInfoTunables:
+            max_ratio: "10"
+            strict_limit: "0"
+        filePoolPath: /storage-worker-cas/file_pool
+        filePoolSizeBytes: 34359738368 # 32 GiB
+        maximumFilePoolFileCount: 200000
+        maximumFilePoolSizeBytes: 25769803776 # 24 GiB
     rolloutOnChange: true
   images:
-    # The worker and runnerInstaller images come from persistentWorkers.images in
-    # the Buildbarn values, through the ConfigMap. Don't set them here.
+    # worker and runnerInstaller have to be builds of Hermetiq's fork of
+    # bb-remote-execution. They default to images.worker and
+    # images.runnerInstaller in the Buildbarn values. If those are upstream's,
+    # set the fork's here, from the same release as images.scheduler:
+    # worker: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker:v<release>
+    # runnerInstaller: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer:v<release>
     runner: ghcr.io/catthehacker/ubuntu:act-22.04@sha256:5f9c35c25db1d51a8ddaae5c0ba8d3c163c5e9a4a6cc97acd409ac7eae239448
     volumeInit: busybox:1.31.1-uclibc
   pod:
@@ -44,20 +80,7 @@ spec:
     prometheus:
       serverAddress: http://vmselect-vmks.hermetiq.svc.cluster.local:8481/select/0/prometheus
       metricName: worker_persistent_active_or_queued_tasks
-      threshold: "8" # matches persistentWorkers.concurrency
-      # The operator only generates this query for pools with a generated
-      # configuration. The labels select this pool's queue, which serves all
-      # instance names. If several Buildbarn installs share this metrics server,
-      # add namespace="<namespace>" to both selectors.
-      query: |-
-        avg_over_time((
-          clamp_min(
-            (sum(buildbarn_builder_in_memory_build_queue_tasks_scheduled_total{instance_name_prefix="", platform="{\"properties\":[{\"name\":\"pool\",\"value\":\"persistent-workers\"}]}", size_class="0"}) or vector(0))
-            -
-            (sum(buildbarn_builder_in_memory_build_queue_tasks_executing_duration_seconds_count{instance_name_prefix="", platform="{\"properties\":[{\"name\":\"pool\",\"value\":\"persistent-workers\"}]}", size_class="0"}) or vector(0)),
-            0
-          )
-        )[1m:15s])
+      threshold: "8" # matches concurrency
     advanced:
       horizontalPodAutoscalerConfig:
         behavior:
@@ -71,7 +94,7 @@ spec:
     imagePullPolicy: IfNotPresent
     # The persistent workers live in this container. 16 of them peaked at
     # about 12 GiB in a Kotlin build; other tools differ. Raise the memory with
-    # maximumPersistentWorkers.
+    # persistentWorkers.maximumCount.
     resources:
       requests:
         cpu: 13000m

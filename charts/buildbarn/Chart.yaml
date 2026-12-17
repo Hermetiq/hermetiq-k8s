@@ -25,7 +25,7 @@ annotations:
     - kind: added
       description: "storage, frontend, scheduler, browser, remoteAsset, portal and frontend.jwks.sync accept podAnnotations for their own Pods, merged over commonAnnotations and podAnnotations, so storage.podAnnotations can set karpenter.sh/do-not-disrupt on storage shards only"
     - kind: added
-      description: "Experimental: persistentWorkers, off by default, sends the actions that can use a persistent worker to a dedicated worker pool that keeps compilers and other build tools running between remote actions, for Bazel rules that support persistent workers. All tenants can share the pool. It needs bb-scheduler, bb-worker and bb-runner-installer images built from Hermetiq's fork of bb-remote-execution; see docs/persistent-workers.md"
+      description: "Experimental: persistentWorkers, off by default, makes the scheduler send the actions that can use a persistent worker to dedicated worker pools, which keep compilers and other build tools running between remote actions. The pools are RbeWorkers with spec.config.generated.persistentWorkers (bb-worker-operator 1.1.0 or later), shared by all tenants or private to one. It needs bb-scheduler, bb-worker and bb-runner-installer images built from Hermetiq's fork of bb-remote-execution; see docs/persistent-workers.md"
     - kind: fixed
       description: "Setting both commonAnnotations and podAnnotations no longer renders invalid Pod annotations"
     - kind: added

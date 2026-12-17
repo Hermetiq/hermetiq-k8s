@@ -4,8 +4,10 @@
     {{- if include "buildbarn.persistentWorkersEnabled" . }}
     {{- /* Bazel adds persistentWorkerKey, a hash of the tool, to the platform
          of exactly those actions that can use a persistent worker. Only these
-         go to the dedicated pool, whatever their instance name is, so all
-         tenants share it. persistentWorkerProtocol is what targets that need
+         go to pool=persistent-workers. As for any other platform, the queue
+         with the longest matching instance name prefix then gets the action: a
+         tenant's private pool if it has one, the shared pool otherwise.
+         persistentWorkerProtocol is what targets that need
          the JSON protocol set with Bazel 9 and earlier. It ends up on all of
          their actions, and no other pool announces it. */}}
     platformPropertyPresence: {
@@ -31,16 +33,8 @@
     {{- include "buildbarn.schedulerActionRouter" . }}
     {{- end }}
   },
-  {{- if or .Values.scheduler.configurationReloadInterval .Values.scheduler.predeclaredPlatformQueues (include "buildbarn.persistentWorkersEnabled" .) }}
+  {{- if or .Values.scheduler.configurationReloadInterval .Values.scheduler.predeclaredPlatformQueues }}
   predeclaredPlatformQueues: [
-    {{- if include "buildbarn.persistentWorkersEnabled" . }}
-    {
-      platform: { properties: [{ name: 'pool', value: 'persistent-workers' }] },
-      sizeClasses: [0],
-      // Let slots keep using the same tool while actions are queued.
-      workerInvocationStickinessLimits: ['300s'],
-    },
-    {{- end }}
     {{- range .Values.scheduler.predeclaredPlatformQueues }}
     {
       {{- if .instanceNamePrefix }}
@@ -48,6 +42,10 @@
       {{- end }}
       platform: { properties: {{ .platform | toJson }} },
       sizeClasses: {{ .sizeClasses | toJson }},
+      {{- if and (include "buildbarn.persistentWorkersEnabled" $) (eq (toJson .platform) (toJson (list (dict "name" "pool" "value" "persistent-workers")))) }}
+      // Let slots keep using the same tool while actions are queued.
+      workerInvocationStickinessLimits: ['300s'],
+      {{- end }}
     },
     {{- end }}
   ],

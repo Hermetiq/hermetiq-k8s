@@ -3,8 +3,9 @@
 With remote execution, every action starts its compiler or other build tool from
 scratch. On a workstation, Bazel can avoid that with
 [persistent workers](https://bazel.build/remote/persistent): it keeps the tool
-running and sends it one action after another. `persistentWorkers` does the same
-for remote execution, in a dedicated worker pool that all tenants can share.
+running and sends it one action after another. Worker pools with
+`persistentWorkers` do the same for remote execution. Such a pool can be shared by
+all tenants or private to one.
 
 It works with any Bazel rules that support persistent workers, whatever the
 language. The [Dagger example](../../../examples/dagger-persistent-workers.md)
@@ -59,10 +60,10 @@ each action that can use a persistent worker, it adds:
 The flag is off by default in Bazel. If you leave it out, the build still works,
 but no action uses a persistent worker.
 
-### The scheduler sends those actions to the pool
+### The scheduler sends those actions to a dedicated pool
 
 The scheduler looks for `persistentWorkerKey` in an action's platform properties.
-Actions that have it go to the persistent worker pool. All others, such as C++
+Actions that have it go to `pool=persistent-workers`. All others, such as C++
 compiles, tests and genrules, go to your other pools as before, through
 `scheduler.actionRouter`.
 
@@ -71,12 +72,26 @@ changes when the tool does, so no pool could list the keys. That is also why
 these actions can't go to your other pools: the scheduler compares platform
 properties exactly, and no other pool has this one.
 
-The instance name plays no part in this. It identifies the tenant, and the pool
-serves all tenants.
+### Pools are shared or private, like any other
+
+Whether a pool has persistent workers and who may use it are separate settings of
+its `RbeWorker`:
+
+| `spec.config.generated` | Shared by all tenants | Private to a tenant |
+|---|---|---|
+| **Ordinary pool** | neither | `instanceNamePrefix` |
+| **Persistent worker pool** | `persistentWorkers` | `persistentWorkers` and `instanceNamePrefix` |
+
+If a tenant has a private persistent worker pool, its actions go there. Otherwise
+they go to the shared one. If there is neither, they fail with `No workers exist`.
+
+> A tenant with a private ordinary pool needs a private persistent worker pool
+> too before it uses the Bazel flag. Otherwise, its actions that can use a
+> persistent worker run in the shared pool.
 
 ### Slots share the pod's persistent workers
 
-A pod has `persistentWorkers.concurrency` slots, 8 by default. Each slot runs one
+A pod has `concurrency` slots, 8 in the example pool. Each slot runs one
 action at a time, and so does each persistent worker.
 
 Persistent workers belong to the pod, not to a slot. When a slot gets an action
@@ -84,14 +99,14 @@ with a key, it takes the first of these that is possible:
 
 1. Use an idle persistent worker with the same key.
 2. Start a new one, if the pod has fewer than
-   `persistentWorkers.maximumPersistentWorkers`, 16 by default.
+   `persistentWorkers.maximumCount`, 16 in the example pool.
 3. Stop the one that has been idle longest, and start a new one in its place.
 
 When the action finishes, the persistent worker stays running, and any slot in the
 pod can use it next. If the action times out, its persistent worker is stopped.
 An action without a key runs in its slot as usual, in a new process.
 
-With the defaults, up to 8 persistent workers are busy and the others wait for an
+In the example pool, up to 8 persistent workers are busy and the others wait for an
 action with their key. Pods don't share them, so a new pod starts with none. When
 several slots are free, the scheduler picks one that last ran an action with the
 same key and instance name, because its pod is likely to have that persistent
@@ -100,8 +115,8 @@ worker running.
 ### Tenants share pods, not persistent workers
 
 A persistent worker only runs actions of one instance name. Two tenants that use
-the same compiler each get their own, even on the same pod. They do share the
-pod's slots, memory and `maximumPersistentWorkers`.
+the same compiler each get their own, even on the same pod. In a shared pool they
+do share the pod's slots, memory and `maximumCount`.
 
 ## Requirements
 
@@ -109,9 +124,10 @@ pod's slots, memory and `maximumPersistentWorkers`.
   [Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),
   `v<release>` below. Use a release that includes
   [bb-remote-execution#46](https://github.com/Hermetiq/bb-remote-execution/pull/46).
-  The upstream images reject these settings, so the chart refuses them. Your
-  other pools and storage keep their images.
-- [bb-worker-operator](../../bb-worker-operator/README.md) 1.0.0 or later.
+  The upstream images reject these settings, so the chart and the operator refuse
+  them. Your other pools and storage can keep their images.
+- [bb-worker-operator](../../bb-worker-operator/README.md) 1.1.0 or later, with its
+  CRD.
 - The same node requirements as the starter FUSE pools; see
   [FUSE kernel tuning](../../../custom-values/rbeworkers/README.md#fuse-kernel-tuning).
 - Another pool for the actions that can't use a persistent worker, such as one of
@@ -129,22 +145,34 @@ images:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler
     tag: v<release>
     digest: ""
+  worker:
+    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker
+    tag: v<release>
+    digest: ""
+  runnerInstaller:
+    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer
+    tag: v<release>
+    digest: ""
 
 persistentWorkers:
   enabled: true
-  images:
-    worker:
-      repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker
-      tag: v<release>
-    runnerInstaller:
-      repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer
-      tag: v<release>
+
+scheduler:
+  predeclaredPlatformQueues:
+    - platform:
+        - { name: pool, value: persistent-workers }
+      sizeClasses: [0]
 ```
+
+Add the queue to the ones you already have. `images.worker` and
+`images.runnerInstaller` apply to all your pools. To leave the other pools on the
+upstream images, set the fork's in `spec.images` of the persistent worker pool
+instead.
 
 This changes the scheduler's configuration, so the upgrade restarts the
 scheduler. Pick a quiet moment; see
-[Scheduler restarts](../README.md#scheduler-restarts). No other Buildbarn pod
-restarts.
+[Scheduler restarts](../README.md#scheduler-restarts). Changing the worker images
+also replaces the pods of the pools that use them.
 
 `helm upgrade --reuse-values` leaves out settings that your installed chart
 version didn't have. Pass your values file with `-f`, or use
@@ -152,7 +180,8 @@ version didn't have. Pass your values file with `-f`, or use
 
 Next, edit
 [`worker-persistent.yaml`](../../../custom-values/rbeworkers/optional/persistent-workers/worker-persistent.yaml)
-for your cluster: the node selector and the metrics server address. Then apply it
+for your cluster: the node selector, the metrics server address and the
+completed-action logger address. Then apply it
 in the Buildbarn namespace:
 
 ```bash
@@ -162,6 +191,32 @@ kubectl get rbeworker worker-persistent -n hermetiq
 
 If you use a kustomize overlay, add the directory to its `components` instead;
 see [Environment overlays](../../../custom-values/rbeworkers/README.md#environment-overlays).
+
+### Add a private pool
+
+Copy `worker-persistent.yaml`. Give the `RbeWorker` and its `metricName` another
+name, and set the tenant's instance name, which is its Hermetiq project ID:
+
+```yaml
+spec:
+  config:
+    generated:
+      instanceNamePrefix: 3f6c1d2e-8b4a-4c7e-9a1d-5e2f7b9c0a14
+```
+
+Declare its queue with the same prefix:
+
+```yaml
+scheduler:
+  predeclaredPlatformQueues:
+    - instanceNamePrefix: 3f6c1d2e-8b4a-4c7e-9a1d-5e2f7b9c0a14
+      platform:
+        - { name: pool, value: persistent-workers }
+      sizeClasses: [0]
+```
+
+It works without a shared pool too. Leave out the shared pool's queue in that
+case: actions would wait in it for workers that never come.
 
 ## Build with it
 
@@ -183,9 +238,8 @@ bazel build --config=hermetiq --config=persistent //...
   ask for.
 - **The flag changes the cache key** of each action that can use a persistent
   worker. The first build with it recompiles those actions.
-- **Enable the pool before you use the flag.** Without
-  `persistentWorkers.enabled`, no pool matches these actions and they fail with
-  `No workers exist`.
+- **Enable it before you use the flag.** Without `persistentWorkers.enabled` and a
+  pool, nothing matches these actions and they fail with `No workers exist`.
 
 ## Limits
 
@@ -200,17 +254,19 @@ bazel build --config=hermetiq --config=persistent //...
 
 ## Sizing
 
-| Value | Default | What it does |
+These are fields of the pool's `spec.config.generated`:
+
+| Field | Example pool | What it does |
 |---|---|---|
-| `persistentWorkers.concurrency` | `8` | Slots in a pod: how many actions it runs at once. Keep the pool's autoscaling `threshold` equal to it. |
-| `persistentWorkers.maximumPersistentWorkers` | `16` | Persistent workers a pod keeps, busy and idle together. When it needs another, it stops the one that has been idle longest. |
+| `concurrency` | `8` | Slots in a pod: how many actions it runs at once. Keep the pool's autoscaling `threshold` equal to it. |
+| `persistentWorkers.maximumCount` | `16` | Persistent workers a pod keeps, busy and idle together. When it needs another, it stops the one that has been idle longest. Twice the `concurrency` if not set. |
+| `persistentWorkers.maximumMemorySizeBytes` | 32 GiB | Stops idle persistent workers when all of them together use more memory. No limit if not set. |
 | `persistentWorkers.sessionLeaseDuration` | `60s` | How long persistent workers outlive a `bb_worker` that crashed. |
 
 Each tool needs its own persistent worker, and many builds use several tools. A
 Kotlin build, for example, uses the Kotlin compiler, the Java compiler and a
-dependency merger. With `maximumPersistentWorkers` equal to `concurrency`, the
-tools keep replacing each other and little is gained. Use at least twice the
-concurrency.
+dependency merger. With `maximumCount` equal to `concurrency`, the tools keep
+replacing each other and little is gained. Use at least twice the concurrency.
 
 Every persistent worker uses memory in the runner container, and how much depends
 on the tool. In the Dagger build, 16 of them peaked at about 12 GiB.
@@ -228,31 +284,30 @@ sum(increase(grpc_client_handled_total{grpc_service="buildbarn.runner.Persistent
 The second number should be many times the first. If both are empty, no action
 used a persistent worker: check the Bazel flag, and that your rules support
 persistent workers. If they are close together, raise
-`maximumPersistentWorkers`. The pool's `bb_worker` containers also export
+`maximumCount`. The pool's `bb_worker` containers also export
 `buildbarn_builder_persistent_worker_processes_stopped_total`, which says why
 persistent workers were stopped: `Evicted` means that another tool needed the
 place.
 
 | Symptom | Cause |
 |---|---|
-| `helm upgrade` says an image needs both repository and tag | There is no default image. Set both, for both containers. |
-| The pool's pods restart with `unknown field "enablePersistentWorkers"` | The pool runs an upstream `bb-worker` image. Remove `spec.images.worker` and `spec.images.runnerInstaller` from the pool. |
+| The `RbeWorker` is not `Ready`, with reason `SpecInvalid` and a message about images | It would run upstream's `bb-worker` or `bb-runner-installer`. Set the fork's in the Buildbarn values or in the pool's `spec.images`. |
+| `kubectl apply` says `unknown field "spec.config.generated.persistentWorkers"` | The cluster has the CRD of an older bb-worker-operator. |
 | The scheduler restarts with `unknown field "platformPropertyPresence"` | Its image is an upstream one, or a release of the fork from before [bb-remote-execution#46](https://github.com/Hermetiq/bb-remote-execution/pull/46). |
-| The build waits and no pod starts | The pool's autoscaling query doesn't reach your metrics server, or its labels were changed. |
-| `No workers exist for instance name prefix ...` for a compile action that has `persistentWorkerKey` | The build has the flag, but `persistentWorkers` is off. |
+| The build waits and no pod starts | The pool's autoscaling doesn't reach your metrics server, or a queue is declared without a pool that has the same `instanceNamePrefix`. |
+| `No workers exist for instance name prefix ...` for a compile action that has `persistentWorkerKey` | `persistentWorkers` is off, or there is no shared pool and no private one for this tenant. |
 | `No workers exist for instance name prefix ...` for any other action | None of your other pools match that action. The persistent worker pool doesn't run it. |
 
 ## Turn it off
 
 First remove `--experimental_remote_mark_tool_inputs` from your builds. Their
-actions match no other pool while it is set. Then delete the pool, because it
-reads a ConfigMap that the chart removes:
+actions match no other pool while it is set. Then delete the pool:
 
 ```bash
 kubectl delete rbeworker worker-persistent -n hermetiq
 ```
 
-Finally, set `persistentWorkers.enabled: false` and upgrade.
+Finally, set `persistentWorkers.enabled: false`, remove the queue and upgrade.
 
 ## Where the worker support comes from
 

@@ -1625,51 +1625,25 @@ scheduler:
     metricsPeers: []
 
 # Persistent workers for remote execution (opt-in). Every remote action
-# normally starts its compiler or other build tool from scratch. With this
-# enabled, a dedicated worker pool keeps the tools running between actions, for
-# any Bazel rules that support persistent workers.
+# normally starts its compiler or other build tool from scratch. Pools with
+# persistent workers keep the tools running between actions, for any Bazel rules
+# that support it.
 #
-# Enabling it adds a route and a queue to the scheduler, and the
-# buildbarn-persistent-worker-config ConfigMap for the pool in
-# custom-values/rbeworkers/optional/persistent-workers. Only actions that can
-# use a persistent worker go to the pool. Bazel marks them with a platform
-# property, so this doesn't depend on the instance name and all tenants share
-# the pool. Other actions and pools are unaffected. See
-# docs/persistent-workers.md.
+# The pools are RbeWorkers like any other; see spec.config.generated.persistentWorkers
+# in bb-worker-operator and custom-values/rbeworkers/optional/persistent-workers.
+# This setting only makes the scheduler send them their actions: the ones that
+# can use a persistent worker go to pool=persistent-workers, and all others go
+# where they went before. Bazel marks these actions with a platform property.
+# Declare the queue of every such pool in scheduler.predeclaredPlatformQueues,
+# with instanceNamePrefix if the pool is private to a tenant.
 #
-# The scheduler needs an image built from Hermetiq's fork too; set
-# images.scheduler to the same release as the images below.
+# It needs images built from Hermetiq's public fork,
+# github.com/Hermetiq/bb-remote-execution: images.scheduler, and the pools'
+# bb-worker and bb-runner-installer. See docs/persistent-workers.md.
 #
-# Experimental: these values may change in a future release.
+# Experimental: this may change in a future release.
 persistentWorkers:
   enabled: false
-  # Actions a pod runs at once. Keep the pool's autoscaling threshold equal.
-  concurrency: 8
-  # Persistent workers a pod keeps, busy and idle together. At least concurrency.
-  # Each tool needs its own, so allow at least two per action.
-  maximumPersistentWorkers: 16
-  # Stops the persistent workers of a bb_worker that crashed. At least 10s.
-  sessionLeaseDuration: 60s
-  # FUSE writeback tuning, as in the starter pools. Needs Linux 6.2 or newer and
-  # writable /sys. Set both to null for older nodes.
-  linuxBackingDevInfoTunables:
-    max_ratio: "10"
-    strict_limit: "0"
-  # The upstream images in images.worker and images.runnerInstaller don't support
-  # persistent workers, so this pool has its own: builds of Hermetiq's public
-  # fork, github.com/Hermetiq/bb-remote-execution. Set repository and tag for
-  # both when enabled, from the same release. The release images are
-  # us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker and
-  # us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer.
-  images:
-    worker:
-      repository: ""
-      tag: ""
-      digest: ""
-    runnerInstaller:
-      repository: ""
-      tag: ""
-      digest: ""
 
 browser:
   replicas: 1

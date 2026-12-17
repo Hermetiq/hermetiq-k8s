@@ -3079,14 +3079,15 @@ first, naming the list and the required order.
 > **Experimental.** The values, worker pool manifest and behavior may change in
 > a future release.
 
-Off by default. Enabling it lets a dedicated worker pool keep compilers and other
-build tools running between remote actions instead of starting one for each. It
-works with any Bazel rules that support persistent workers. The scheduler sends
-only the actions that can use one to the pool, for all instance names; every
-other action goes to your other pools. It needs `bb-scheduler`, `bb-worker` and
+Off by default. Dedicated worker pools can keep compilers and other build tools
+running between remote actions instead of starting one for each. It works with
+any Bazel rules that support persistent workers. Enabling it makes the scheduler
+send the actions that can use one to `pool=persistent-workers`; every other action
+goes to your other pools. The pools themselves are `RbeWorker`s, shared by all
+tenants or private to one. It needs `bb-scheduler`, `bb-worker` and
 `bb-runner-installer` images built from
 [Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution);
-the last two for that pool only. The fork builds on Mauricio Galindo's
+the last two for those pools only. The fork builds on Mauricio Galindo's
 [buildbarn/bb-remote-execution#255](https://github.com/buildbarn/bb-remote-execution/pull/255),
 and we intend to contribute our changes upstream.
 
