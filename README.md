@@ -234,7 +234,7 @@ This guide uses the following chart bundle:
 |---|--------------:|--------------------:|
 | Hermetiq |       `1.1.0` |             `1.1.0` |
 | Buildbarn |       `1.1.0` |  `20261118T120531Z` |
-| BB Worker Operator |       `1.0.1` |            `v1.0.1` |
+| BB Worker Operator |       `1.1.0` |            `v1.1.0` |
 
 Run the three charts at these versions together. Hermetiq reads the
 configuration the Buildbarn chart renders, and the BB Worker Operator
@@ -612,8 +612,8 @@ partition check, a Helm `--timeout` that covers the schema hook, and the
 checks to run afterwards. With the optional BigQuery analytics store, upgrade
 Hermetiq first, then apply the module from `hermetiq-v1.1.0` as described in
 [Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.1.0](iac/gcp-analytics/README.md#operations).
-The Buildbarn and BB Worker Operator chart versions are unchanged in this
-release.
+The Buildbarn and BB Worker Operator charts move to 1.1.0 as well. Apply the
+operator's updated CRD before you upgrade it.
 
 Example defaults comparison:
 

@@ -698,6 +698,49 @@ spec:
                         format: int32
                         minimum: 1
                         type: integer
+                      persistentWorkers:
+                        description: |-
+                          PersistentWorkers lets the pool keep compilers and other build tools
+                          running between actions (https://bazel.build/remote/persistent).
+                          Presence of the block enables the feature. Everything else about the pool
+                          works as usual: platformProperties select its actions, and
+                          instanceNamePrefix makes it private.
+
+                          Bazel adds the property "persistentWorkerKey" to the platform of actions
+                          that can use a persistent worker. Its value differs between tools, so it
+                          can't be listed in platformProperties. bb-scheduler needs a
+                          platformPropertyPresence action router that sends these actions to the
+                          platform that this pool advertises.
+
+                          Requires bb_worker and bb_runner images built from Hermetiq's fork of
+                          bb-remote-execution. The upstream ones reject the configuration.
+                        properties:
+                          maximumCount:
+                            description: |-
+                              MaximumCount caps the persistent workers a pod keeps, both busy and idle.
+                              When an action needs one that isn't running, the one that has been idle
+                              longest is stopped. Every tool needs its own, so this can't be lower than
+                              the pool's concurrency. Defaults to twice the concurrency.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          maximumMemorySizeBytes:
+                            description: |-
+                              MaximumMemorySizeBytes stops idle persistent workers, starting with the
+                              one that has been idle longest, when all of them together use more memory
+                              than this. Busy ones are never stopped, so keep it below the runner
+                              container's memory limit. Omitted by default, which sets no limit.
+                            format: int64
+                            minimum: 1
+                            type: integer
+                          sessionLeaseDuration:
+                            default: 60s
+                            description: |-
+                              SessionLeaseDuration is how long persistent workers keep running after
+                              the bb_worker that started them crashed. At least 10s.
+                            pattern: ^[0-9]+(\.[0-9]+)?s$
+                            type: string
+                        type: object
                       platformProperties:
                         items:
                           description: PlatformProperty is a Buildbarn platform property

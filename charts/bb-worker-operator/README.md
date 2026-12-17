@@ -21,6 +21,7 @@ supported full-stack deployment order.
   - [Docker-capable workers](#docker-capable-workers)
 - [KEDA Autoscaling](#keda-autoscaling)
   - [Private pools](#private-pools)
+  - [Persistent workers](#persistent-workers)
   - [Pausing a pool](#pausing-a-pool)
   - [Scaling to zero](#scaling-to-zero)
   - [Tuning generated autoscaling](#tuning-generated-autoscaling)
@@ -69,8 +70,8 @@ Inspect this release's packaged documentation and defaults before editing the
 operator values:
 
 ```bash
-helm show readme oci://ghcr.io/hermetiq/bb-worker-operator --version 1.0.1
-helm show values oci://ghcr.io/hermetiq/bb-worker-operator --version 1.0.1
+helm show readme oci://ghcr.io/hermetiq/bb-worker-operator --version 1.1.0
+helm show values oci://ghcr.io/hermetiq/bb-worker-operator --version 1.1.0
 ```
 
 For a namespace-scoped install, set `rbac.mode=namespace` and
@@ -79,7 +80,7 @@ the CRD from the matching release tag:
 
 ```bash
 kubectl apply --server-side -f \
-  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.0.1/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
+  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.1.0/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
 kubectl wait --for=condition=Established crd/rbeworkers.bb.hermetiq.com --timeout=60s
 ```
 
@@ -88,7 +89,7 @@ Then install the controller in the namespace:
 ```bash
 helm upgrade --install --namespace hermetiq bb-worker-operator \
   oci://ghcr.io/hermetiq/bb-worker-operator \
-  --version 1.0.1 \
+  --version 1.1.0 \
   --skip-crds \
   --values bb-worker-operator-values.yaml
 ```
@@ -143,12 +144,12 @@ charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
 ```
 
 The recommended way to install or upgrade the CRD is to apply the versioned
-file and wait for Kubernetes to establish it. This example uses release 1.0.1;
+file and wait for Kubernetes to establish it. This example uses release 1.1.0;
 use the target chart's release tag when upgrading:
 
 ```bash
 kubectl apply --server-side -f \
-  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.0.1/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
+  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.1.0/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
 kubectl wait --for=condition=Established crd/rbeworkers.bb.hermetiq.com --timeout=60s
 ```
 
@@ -205,13 +206,13 @@ kubectl delete crd rbeworkers.bb.hermetiq.com --wait=true --ignore-not-found
 
 # 3. Apply the CRD from the release you are installing, and wait for it.
 kubectl apply --server-side -f \
-  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.0.1/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
+  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.1.0/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
 kubectl wait --for=condition=Established crd/rbeworkers.bb.hermetiq.com --timeout=60s
 
 # 4. Upgrade or restart the controller on the same release.
 helm upgrade --install --namespace hermetiq bb-worker-operator \
   oci://ghcr.io/hermetiq/bb-worker-operator \
-  --version 1.0.1 \
+  --version 1.1.0 \
   --skip-crds \
   --values bb-worker-operator-values.yaml
 ```
@@ -538,6 +539,58 @@ prefix, platform, and size classes, as described under
 through `commonItems` must copy `config.instanceNamePrefix` onto its runners
 itself.
 
+### Persistent workers
+
+> **Experimental.** These fields may change in a future release.
+
+Bazel can keep compilers and other build tools running between actions, which it
+calls [persistent workers](https://bazel.build/remote/persistent). A pool does
+the same for remote actions when it sets `persistentWorkers`:
+
+```yaml
+spec:
+  config:
+    generated:
+      platformProperties:
+        - name: pool
+          value: persistent-workers
+      concurrency: 8
+      persistentWorkers: {}
+```
+
+It is otherwise a pool like any other. `platformProperties` select its actions,
+`instanceNamePrefix` makes it [private](#private-pools), and the generated
+queue-depth query scales it.
+
+| Field | Default | |
+|---|---|---|
+| `maximumCount` | twice the `concurrency` | Persistent workers a pod keeps, busy and idle together. Each tool needs its own. When an action needs one that isn't running, the one that has been idle longest is stopped. |
+| `maximumMemorySizeBytes` | no limit | Stops idle persistent workers when all of them together use more memory. Busy ones are never stopped, so keep it below the runner's memory limit. |
+| `sessionLeaseDuration` | `60s` | How long persistent workers outlive a `bb_worker` that crashed. At least `10s`. |
+
+They run in the runner container, so size its memory for `maximumCount` of them.
+
+Two things have to be in place outside the RbeWorker:
+
+- **Images.** `bb_worker` and `bb_runner` need to be built from
+  [Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution).
+  Upstream's reject the configuration, so the operator reports `SpecInvalid` for
+  `buildbarn/bb-worker` and `buildbarn/bb-runner-installer` instead of starting
+  Pods that would crash. `maximumMemorySizeBytes` needs a release that includes
+  [bb-remote-execution#46](https://github.com/Hermetiq/bb-remote-execution/pull/46).
+- **Routing.** Bazel's `--experimental_remote_mark_tool_inputs` adds the platform
+  property `persistentWorkerKey` to actions that can use a persistent worker. Its
+  value differs between tools, so a pool can't advertise it. The Buildbarn
+  chart's `persistentWorkers.enabled` makes the scheduler send these actions to
+  `pool=persistent-workers`. Predeclare that queue, with the pool's
+  `instanceNamePrefix` if it has one.
+
+A custom `worker-common.libsonnet` supplied through `commonItems` must handle
+`config.persistentWorkers` and `runner.persistentWorkers` itself.
+
+The Buildbarn chart's [persistent workers guide](../buildbarn/docs/persistent-workers.md)
+covers the whole setup, including the Bazel flags.
+
 ### Pausing a pool
 
 Pause a pool on its `RbeWorker`. While `spec.autoscaling.enabled` is true,
@@ -815,7 +868,7 @@ see the result without changing anything, render against the cluster first:
 
 ```bash
 helm template bb-worker-operator oci://ghcr.io/hermetiq/bb-worker-operator \
-  --version 1.0.1 --namespace hermetiq --dry-run=server \
+  --version 1.1.0 --namespace hermetiq --dry-run=server \
   --values bb-worker-operator-values.yaml > /dev/null
 ```
 
