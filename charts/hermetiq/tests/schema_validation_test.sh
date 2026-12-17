@@ -28,6 +28,13 @@ expect_schema_failure() {
     exit 1
   fi
 }
+expect_schema_success --set-json 'indexProvisioning.enabled=false'
+expect_schema_success --set-json 'indexProvisioning.backoffLimit=0'
+expect_schema_failure 'indexProvisioning.enabled="true"' "indexProvisioning.*enabled.*(boolean|type)"
+expect_schema_failure 'indexProvisioning.backoffLimit=-1' "backoffLimit.*(greater than or equal|minimum)"
+expect_schema_failure 'indexProvisioning.activeDeadlineSeconds=0' "activeDeadlineSeconds.*(greater than or equal|minimum)"
+expect_schema_failure 'indexProvisioning.ttlSecondsAfterFinished=-1' "ttlSecondsAfterFinished.*(greater than or equal|minimum)"
+expect_schema_failure 'indexProvisioning.enable=true' "enable.*(not allowed|additionalProperties)|additional properties.*enable"
 expect_schema_success \
   --set-json 'api.scim={"enabled":true,"issuer":"https://issuer.example","existingSecret":"scim-token","existingSecretKey":"token","groups":[{"id":"directory-builders","displayName":"Directory Builders"}]}' \
   --set-json 'authorization.groupBindings=[{"projectId":"p","issuer":"https://issuer.example","group":"directory-builders","source":"scim","roles":["builder"]},{"projectId":"p","issuer":"https://issuer.example","group":"jwt-builders","source":"jwt","roles":["builder"]},{"projectId":"p","issuer":"https://issuer.example","group":"legacy-builders","roles":["builder"]}]'

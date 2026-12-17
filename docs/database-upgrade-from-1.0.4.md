@@ -21,7 +21,7 @@ WHERE parent_table = 'public.invocations';
 
 ## Run the upgrade
 
-Set the release, namespace, values file and target chart version for your installation. Set the Helm timeout to cover the expected hook duration for your partition count. For a large installation, time the upgrade on a restored copy first. The default bootstrap Job deadline is two hours and each database migration command has a one-hour timeout.
+Set the release, namespace, values file and target chart version for your installation. Set the Helm timeout to cover schema migrations and required indexes for your partition count. Analytics index builds run in the separate background Job in chart releases containing that Job and the matching bootstrap command. For a large installation, time the upgrade on a restored copy first. The default bootstrap Job deadline is two hours and each database migration command has a one-hour timeout.
 
 ```bash
 helm upgrade "$release" oci://ghcr.io/hermetiq/hermetiq \
@@ -47,7 +47,7 @@ On an initialized database the hook skips baseline creation, applies pending mig
 | Test tags | A direct upgrade from 1.0.4 creates the tag and resolution tables. Builds predating the tag coverage marker have unknown tags. Installations that ran intermediate images may still have `tests.tags` and `test_summaries.tags`. The hook drops those columns, including their values, with bounded lock retries. If an intermediate image still reads or writes those columns, move that workload and any custom consumers to the tag tables before the drop. |
 | Member invitation setup | Two nullable columns are added, followed by a one-time update of eligible existing human memberships. The completion timestamp marks the upgrade so existing members keep their onboarding state. The update generates writes and WAL proportional to the qualifying rows. The schema step can retry its table lock 30 times at five seconds per wait with five-second pauses. Exhaustion fails the hook. |
 | Investigation source constraint | The hook replaces the source check, then validates it in a separate transaction. Validation scans existing investigations under a weaker lock. A five-second lock timeout or an invalid existing source fails the hook. The accepted sources are `DASHBOARD`, `MCP`, `ALERTMANAGER` and `SLACK`. |
-| Test and target tag indexes | After the migrations, the hook builds three GIN indexes on the labels of each retained target and test ledger partition with `CREATE INDEX CONCURRENTLY`. Writers are not blocked, but on a large database this can be the longest step of the hook. Each statement has a 50-minute timeout. A failed or interrupted build logs a warning and is retried by the next `dbadmin migrate`. |
+| Test and target tag indexes | After the migrations, the hook builds three GIN indexes on the labels of each retained target and test ledger partition with `CREATE INDEX CONCURRENTLY`. Writers are not blocked, but on a large database this can be the longest step of the hook. Each statement has a 50-minute timeout. A failed or interrupted build logs a warning and is retried by the next `dbadmin migrate`. Chart releases with the background index Job build these indexes after the hook instead; see [Follow background index provisioning](#follow-background-index-provisioning). |
 | Analytics shipping metadata | The hook creates PostgreSQL bookkeeping tables and a sequence, including one of the five new partitioned tables. This DDL runs on PostgreSQL-only installations and requires no external analytics service. |
 
 ## Verify and recover
@@ -89,3 +89,24 @@ ORDER BY name;
 ```
 
 If the freshness markers stay absent or stop advancing across scheduled runs, inspect the latest refresh Job log for timeouts, skipped builds or an exhausted run budget. The next scheduled pass resumes from committed work.
+
+## Follow background index provisioning
+
+The separate Job requires a bootstrap image containing `dbadmin provision-indexes`
+(cloud-native PR #1630). The chart release introducing it must pin that matching
+image; chart 1.1.0 and its v1.1.0 images retain the earlier in-hook behavior.
+Keep `indexProvisioning.enabled: true` and omit `--wait-for-jobs` to avoid waiting
+for analytics indexes as part of upgrade completion. Required indexes still run
+inside the schema hook, so schema changes can still need a longer Helm timeout.
+
+Find the Job for your release revision and follow its per-partition progress:
+
+```bash
+kubectl -n "$namespace" get jobs | grep database-index-provisioning
+kubectl -n "$namespace" logs -f job/database-index-provisioning-<revision>
+```
+
+A later upgrade replaces the previous index Job. The old process yields to schema
+migrations, and the new process skips indexes already valid. If retries exhaust,
+inspect the summary before rerunning the release; indexes explicitly reported as
+requiring manual repair do not become valid through automatic retries.
