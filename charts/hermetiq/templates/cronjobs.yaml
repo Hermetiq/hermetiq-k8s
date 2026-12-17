@@ -49,6 +49,12 @@
 {{- if $ship.closedDuration }}
 {{- $shipEnv = printf "%s\n- name: QUERY_OLAP_CH_CLOSED_DURATION\n  value: %s" $shipEnv ($ship.closedDuration | quote) }}
 {{- end }}
+{{- if $ship.workMem }}
+{{- $shipEnv = printf "%s\n- name: QUERY_OLAP_CH_SHIP_WORK_MEM\n  value: %s" $shipEnv ($ship.workMem | quote) }}
+{{- end }}
+{{- if not (kindIs "invalid" $ship.parallelWorkers) }}
+{{- $shipEnv = printf "%s\n- name: QUERY_OLAP_CH_SHIP_PARALLEL_WORKERS\n  value: %s" $shipEnv ($ship.parallelWorkers | int | toString | quote) }}
+{{- end }}
 {{- $shipMounts := list }}
 {{- $shipVolumes := list }}
 {{- with dig "caCertificate" "existingSecret" "" $clickhouse }}

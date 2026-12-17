@@ -230,6 +230,11 @@ expect_schema_failure 'olap.clickhouse.ship.schedule=""' \
   "schedule.*(length|minLength)"
 expect_schema_failure 'olap.clickhouse.ship.backoffLimit=-1' \
   "backoffLimit.*(greater than or equal|minimum)"
+expect_schema_success --set-json 'olap.clickhouse.ship={"workMem":"512MB","parallelWorkers":0}'
+expect_schema_failure 'olap.clickhouse.ship.workMem="1G"' \
+  "workMem.*(pattern|match)"
+expect_schema_failure 'olap.clickhouse.ship.parallelWorkers=-1' \
+  "parallelWorkers.*(greater than or equal|minimum)"
 expect_schema_failure 'olap.clickhouse.ship.batchBuilds=1000' \
   "batchBuilds.*(not allowed|additionalProperties)|additional properties.*batchBuilds"
 expect_schema_success --set-json 'olap.clickhouse.reader={"user":"hermetiq_reader","password":{"existingSecret":"ch-reader","existingSecretKey":"password"}}'

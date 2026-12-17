@@ -261,6 +261,14 @@ tests:
       - template: templates/cronjobs.yaml
         documentSelector: *mover
         notExists:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_SHIP_WORK_MEM")]
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        notExists:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_SHIP_PARALLEL_WORKERS")]
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        notExists:
           path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_CA_FILE")]
       - template: templates/cronjobs.yaml
         documentSelector: *mover
@@ -301,6 +309,44 @@ tests:
           content:
             backoffLimit: 1
             activeDeadlineSeconds: 5400
+
+  - it: passes the mover's PostgreSQL session settings
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse.analytics:8123
+        password:
+          existingSecret: clickhouse-auth
+        ship:
+          workMem: 4GB
+          parallelWorkers: 8
+    asserts:
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_SHIP_WORK_MEM")].value
+          value: 4GB
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_SHIP_PARALLEL_WORKERS")].value
+          value: "8"
+
+  - it: keeps the server's parallel workers when parallelWorkers is 0
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: http://clickhouse.analytics:8123
+        password:
+          existingSecret: clickhouse-auth
+        ship:
+          parallelWorkers: 0
+    asserts:
+      - template: templates/cronjobs.yaml
+        documentSelector: *mover
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_SHIP_PARALLEL_WORKERS")].value
+          value: "0"
 
   - it: mounts the private CA in the mover
     set:

@@ -1508,11 +1508,18 @@ Batch size adjusts itself to how many targets and tests your builds have. A
 batch whose PostgreSQL read runs past the mover's 10-minute statement timeout
 is dropped and its builds load again in batches half its size. After that,
 each batch grows or shrinks according to how long its reads took, and the
-next run starts at the last size that worked. The mover's own PostgreSQL
-session uses `work_mem = 256MB` and up to 4 parallel workers per query
-(`QUERY_OLAP_CH_SHIP_WORK_MEM`, `QUERY_OLAP_CH_SHIP_PARALLEL_WORKERS`), so
-size the database for one such session alongside the API's. No other
-connection's settings change.
+next run starts at the last size that worked, also when an earlier run ended
+before a smaller batch loaded.
+
+The mover's own PostgreSQL session uses `work_mem = 1GB` and up to 4 parallel
+workers per query. `olap.clickhouse.ship.workMem` and
+`olap.clickhouse.ship.parallelWorkers` change them; `parallelWorkers: 0` keeps
+the server's setting. No other connection's settings change. Each parallel
+worker can use `work_mem` for every sort and up to `hash_mem_multiplier` times
+it for every hash, so one dense batch can briefly take several gigabytes of
+database memory: size the database for that alongside the API, or lower these
+values on a small one. Lower values make batches of builds with many targets
+or tests smaller and slower, but never stop loading.
 
 ### Parity, shadow reads, and serving queries
 

@@ -410,6 +410,13 @@ olap:
       # How long after it finishes a build counts as closed and is loaded.
       # Empty uses dbadmin's default (2h).
       closedDuration: ""
+      # work_mem and max_parallel_workers_per_gather for the mover's own
+      # PostgreSQL session; they use database memory, not this pod's. Empty
+      # and null use dbadmin's defaults (1GB, 4); parallelWorkers 0 keeps the
+      # server's. See "Loading finished builds" in the README before raising
+      # them.
+      workMem: ""
+      parallelWorkers: null
       # Set to true/false to override serviceAccount.automountServiceAccountToken
       # for this CronJob. Defaults to false (CIS 5.1.6).
       automountServiceAccountToken: false

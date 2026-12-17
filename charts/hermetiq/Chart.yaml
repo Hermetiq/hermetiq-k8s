@@ -19,6 +19,8 @@ annotations:
     - kind: added
       description: "Preview: apply the ClickHouse analytics schema during database bootstrap and load finished builds every hour"
     - kind: added
+      description: "Preview: allow configuring the ClickHouse loader's PostgreSQL work_mem and parallel workers"
+    - kind: added
       description: "Allow configuring the finished-build settling delay for trend refresh jobs"
     - kind: added
       description: "Add a Grafana dashboard for Buildbarn storage that keeps two copies of every item: whether writes stored both copies, how long they take, and how missing copies are restored"
