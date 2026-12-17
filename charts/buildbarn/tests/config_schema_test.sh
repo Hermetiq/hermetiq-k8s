@@ -788,12 +788,12 @@ for change in ({"components": ["frontend"]}, {"backendTimeout": "2s"}, {"repair"
     assert storage_checksum(changed) == checksum, change
 print("PASS storage-replication: two copies in the listed components, peers in storage")
 
-# Repair settings belong to the frontend. All other workloads, including
-# both worker pool ConfigMaps watched by the operator, must stay identical.
+# Repair settings belong to the frontend. All other workloads, including the
+# worker pool ConfigMap watched by the operator, must stay identical.
 def render_repair_settings(repair):
     values = {
         **replicated,
-        "persistentWorkers": {"enabled": True, "images": persistent_images},
+        "persistentWorkers": {"enabled": True},
         "storage": {**replicated["storage"], "replication": {"enabled": True, "repair": repair}},
     }
     output = subprocess.check_output(

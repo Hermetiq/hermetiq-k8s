@@ -1573,9 +1573,7 @@ storage:
   from its own build: the stock one starts, but rejects every action with
   `Insufficient number of command arguments`. RbeWorkers that set
   `spec.images.worker` or `spec.images.runnerInstaller` need matching images
-  too. If you use the persistent-worker pool, update its separate
-  `persistentWorkers.images.worker` and `persistentWorkers.images.runnerInstaller`
-  pair to the compatible release. Changing `images.worker` does not update that pool.
+  too, including persistent worker pools that do so.
 - **Custom Jsonnet.** The chart needs its own `common.libsonnet` and
   `storage.jsonnet`. For a frontend or scheduler listed in
   `storage.replication.components`, remove its `configOverrides` entry and
