@@ -88,16 +88,19 @@ bazel --bazelrc=hermetiq.bazelrc build --config=hermetiq --config=persistent \
 
 ### Build Times
 
-Every build ran all 2,840 remote actions on one pod, with no cache hits. Their
-outputs were identical. These times are from an earlier version of the chart,
-which also ran the actions that can't use a persistent worker on that pod. They
-have not been measured again since those go to an ordinary pool.
+Every build ran all 2,840 remote actions, at most 8 at a time, with no cache hits.
+Their outputs were identical. With `--config=persistent`, 1,886 of the actions ran
+in persistent workers and the other 954 in the ordinary pool.
 
-| Build | Time |
-|---|---|
-| Without `--config=persistent` | 26m 36s |
-| With it, on a pod that just started | 4m 19s |
-| With it, on a pod that had already built it | 3m 4s |
+| Build | Time | Pods |
+|---|---|---|
+| Without `--config=persistent` | 27m 39s | 1 ordinary |
+| With it, while the persistent pool started from zero pods | 5m 31s | 2 persistent, 1 ordinary |
+| With it, on pods that had already built it | 2m 42s | 2 persistent, 1 ordinary |
+
+The second time includes waiting for new nodes. Another build used the same pools
+during the last two, which is why there were two persistent pods. One is enough for
+8 actions.
 
 To compare them yourself, add `--noremote_accept_cached` and run `bazel clean`
 before each build. Otherwise the second build gets its results from the cache.
