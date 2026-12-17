@@ -17,6 +17,8 @@ annotations:
     - kind: added
       description: "Document how to recover storage PVCs after a confirmed node power loss and how to tune storage pod eviction with storage.tolerations."
     - kind: added
+      description: "scheduler.podAntiAffinity.enabled, off by default, prefers a different node for each scheduler Pod. The README describes running a standby scheduler with scheduler.handover"
+    - kind: added
       description: "storage.replication keeps every item on two storage pods, in different zones (storage.failureDomain), so builds keep running while one storage pod is down. Off by default; needs storage, scheduler and worker images built from Hermetiq's forks. Turning it on restarts the storage pods once"
     - kind: added
       description: "Advertise HTTP/2 on the scheduler worker Service port for external gRPC workers. The kgateway example restricts the worker method by JWT identity and source network."

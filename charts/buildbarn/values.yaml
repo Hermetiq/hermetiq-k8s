@@ -1428,6 +1428,10 @@ frontend:
     maxUnavailable: 1
 
 scheduler:
+  # Keep 1 unless handover.enabled is true. With handover, one Pod leads and the
+  # others forward every request to it and stand by to take over its queue.
+  # Without handover each Pod runs its own queue, and the Service splits
+  # clients and workers between them.
   replicas: 1
   # Set to true/false to override serviceAccount.automountServiceAccountToken.
   automountServiceAccountToken: null
@@ -1617,6 +1621,11 @@ scheduler:
   # commonAnnotations and podAnnotations; this value wins on a shared key.
   # Changing them rolls the workload.
   podAnnotations: {}
+  # Prefer a different node for each scheduler Pod. Enable it with handover and
+  # more than one replica, so that draining the leader's node leaves a Pod to
+  # hand over to. Changing it rolls the workload.
+  podAntiAffinity:
+    enabled: false
   podDisruptionBudget:
     enabled: false
     maxUnavailable: 1
