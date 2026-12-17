@@ -14,7 +14,7 @@ are, how it works, and what it does not handle yet.
 
 It is written for people who run or maintain Buildbarn. To turn the mode on
 with this repository's chart, see
-[Two copies of every item](../charts/buildbarn/README.md#two-copies-of-every-item)
+[High availability for storage](../charts/buildbarn/README.md#high-availability-for-storage)
 in the Buildbarn chart README.
 
 **Contents**

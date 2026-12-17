@@ -1493,7 +1493,7 @@ The client keepalive rolls only the clients: the storage pods' configuration
 checksum leaves out settings only clients read.
 
 This alone does not keep builds running while a shard is down; see
-[Two copies of every item](#two-copies-of-every-item). Without it, each blob
+[High availability for storage](#high-availability-for-storage). Without it, each blob
 lives on one shard, so uploads, and lookups that touch that shard, fail until it is back;
 keepalive only makes them fail in seconds rather than at the deadline. With
 `vmRules.enabled`, `BuildbarnStorageShardDown` fires when a storage pod stops
@@ -1535,14 +1535,18 @@ Include any tolerations your storage node pool requires in this list. It
 replaces the inherited `k8sNodeScheduling.tolerations`. Applying the change
 rolls the storage pods.
 
-### Two copies of every item
+### High availability for storage
 
 **Values:** `storage.replication`, `storage.failureDomain`. Off by default.
 
+`storage.replication` is the chart's high-availability mode for storage. With
+it on, builds keep running while any one storage pod is down: through a
+rolling upgrade, a node drain, a pod restart, or the failure of one storage
+pod or node.
+
 With `storage.replication.enabled: true`, every item is kept on two storage
 pods, in different zones where there are any. While one storage pod is down,
-reads use the other copy and writes go to it, so builds keep running through a
-pod restart, a node drain or a rolling upgrade.
+reads use the other copy and writes go to it.
 
 ```yaml
 images: # built from Hermetiq's forks
@@ -1589,9 +1593,8 @@ same `storage.replicas`.
 Add storage pods one at a time. Running pods learn of a new one when they next
 restart; until then they cannot hand it items, and frontends fill it instead.
 
-This is high availability for storage: builds keep running through any event
-that takes one storage pod down at a time. For what that covers, how it works
-and what is not handled yet, see
+For each event this covers, how it works, what has been tested and what is
+not handled yet, see
 [High availability for Buildbarn storage](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/buildbarn-storage-high-availability.md).
 
 ### Sharding settings for custom storage images
