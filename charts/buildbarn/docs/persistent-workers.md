@@ -126,7 +126,7 @@ do share the pod's slots, memory and `maximumCount`.
   [bb-remote-execution#49](https://github.com/Hermetiq/bb-remote-execution/pull/49).
   The upstream images reject these settings, so the chart and the operator refuse
   them. Your other pools and storage can keep their images.
-- [bb-worker-operator](../../bb-worker-operator/README.md) 1.1.0 or later, with its
+- [bb-worker-operator](../../bb-worker-operator/README.md) 1.1.1 or later, with its
   CRD.
 - The same node requirements as the starter FUSE pools; see
   [FUSE kernel tuning](../../../custom-values/rbeworkers/README.md#fuse-kernel-tuning).

@@ -122,7 +122,7 @@ execution backend, with storage and worker pools sized for your workloads.
   warm from one action to the next, and from one build of a project to the next.
   With warm compilers,
   [Dagger's Kotlin tests](examples/dagger-persistent-workers.md) built in 3 minutes
-  instead of 26. One Bazel flag turns it on, and only actions that can benefit go to
+  instead of 28. One Bazel flag turns it on, and only actions that can benefit go to
   the [persistent worker pools](charts/buildbarn/docs/persistent-workers.md).
 - **Lose a storage pod, not your builds** (experimental).
   [Storage high availability](docs/buildbarn-storage-high-availability.md) keeps two
@@ -258,7 +258,7 @@ This guide uses the following chart bundle:
 |---|--------------:|--------------------:|
 | Hermetiq |       `1.1.0` |             `1.1.0` |
 | Buildbarn |       `1.1.0` |  `20261118T120531Z` |
-| BB Worker Operator |       `1.1.0` |            `v1.1.0` |
+| BB Worker Operator |       `1.1.1` |            `v1.1.1` |
 
 Run the three charts at these versions together. Hermetiq reads the
 configuration the Buildbarn chart renders, and the BB Worker Operator
@@ -636,7 +636,7 @@ partition check, a Helm `--timeout` that covers the schema hook, and the
 checks to run afterwards. With the optional BigQuery analytics store, upgrade
 Hermetiq first, then apply the module from `hermetiq-v1.1.0` as described in
 [Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.1.0](iac/gcp-analytics/README.md#operations).
-The Buildbarn and BB Worker Operator charts move to 1.1.0 as well. Apply the
+The Buildbarn chart moves to 1.1.0 and the BB Worker Operator chart to 1.1.1. Apply the
 operator's updated CRD before you upgrade it.
 
 Example defaults comparison:

@@ -69,10 +69,10 @@ image:
   # silently ignores — no error, the feature just never appears in the generated
   # worker Jsonnet.
   tag: ""
-  # The signed v1.1.0 image index, taken from that release's
+  # The signed v1.1.1 image index, taken from that release's
   # release-images.json. The digest takes precedence over the tag: when you
   # override image.tag, set the matching digest or clear this one.
-  digest: "sha256:93680f7eaa46ed042315af832f131ced8fe5c315d7d617909dd2c19d2a9c4988"
+  digest: "sha256:100199cd6e9961d89a253b991d75808058589893d2b70418ca39ee3982fdff75"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []

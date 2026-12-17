@@ -5,7 +5,7 @@
 #
 # As it is, all tenants share the pool. To make a private one, copy this file,
 # rename the RbeWorker and its metricName, and set instanceNamePrefix.
-# Requires bb-worker-operator 1.1.0 or later.
+# Requires bb-worker-operator 1.1.1 or later.
 # Experimental: this manifest may change in a future release.
 apiVersion: bb.hermetiq.com/v1
 kind: RbeWorker
