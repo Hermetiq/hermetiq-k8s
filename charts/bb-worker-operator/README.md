@@ -22,7 +22,7 @@ supported full-stack deployment order.
   - [Docker-capable workers](#docker-capable-workers)
 - [KEDA Autoscaling](#keda-autoscaling)
   - [Private pools](#private-pools)
-  - [Persistent workers](#persistent-workers)
+  - [Persistent workers](#persistent-workers) (experimental)
   - [Pausing a pool](#pausing-a-pool)
   - [Scaling to zero](#scaling-to-zero)
   - [Tuning generated autoscaling](#tuning-generated-autoscaling)

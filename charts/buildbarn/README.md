@@ -73,7 +73,9 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Hermetiq grpc-cache-proxy sidecar](#hermetiq-grpc-cache-proxy-sidecar)
 - [Testcontainers worker fleets](#testcontainers-worker-fleets)
 - [Action routing and catch-all workers](#action-routing-and-catch-all-workers)
-- [Persistent workers](#persistent-workers)
+- [Persistent workers](#persistent-workers) (experimental): keep compilers running
+  between actions.
+  [Guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/docs/persistent-workers.md)
 
 **Production readiness**
 
