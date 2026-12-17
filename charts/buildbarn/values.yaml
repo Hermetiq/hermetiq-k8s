@@ -1654,6 +1654,50 @@ scheduler:
     # Peers allowed to scrape metrics :9980. Empty list => allow from anywhere.
     metricsPeers: []
 
+# Persistent workers for remote execution (opt-in). Every remote action
+# normally starts its compiler or other build tool from scratch. With this
+# enabled, a separate worker pool keeps the tools running between actions, for
+# any Bazel rules that support persistent workers.
+#
+# Enabling it adds a route and a queue to the scheduler, and the
+# buildbarn-persistent-worker-config ConfigMap for the pool in
+# custom-values/rbeworkers/optional/persistent-workers. Other pools, and builds
+# with other instance names, are unaffected. See docs/persistent-workers.md.
+#
+# Experimental: these values may change in a future release.
+persistentWorkers:
+  enabled: false
+  # Builds that use this --remote_instance_name, or one below it such as
+  # persistent-workers/ci, run all their actions on the pool.
+  instanceNamePrefix: persistent-workers
+  # Actions a pod runs at once. Keep the pool's autoscaling threshold equal.
+  concurrency: 8
+  # Persistent workers a pod keeps, busy and idle together. At least concurrency.
+  # Each tool needs its own, so allow at least two per action.
+  maximumPersistentWorkers: 16
+  # Stops the persistent workers of a bb_worker that crashed. At least 10s.
+  sessionLeaseDuration: 60s
+  # FUSE writeback tuning, as in the starter pools. Needs Linux 6.2 or newer and
+  # writable /sys. Set both to null for older nodes.
+  linuxBackingDevInfoTunables:
+    max_ratio: "10"
+    strict_limit: "0"
+  # The upstream images in images.worker and images.runnerInstaller don't support
+  # persistent workers, so this pool has its own: builds of Hermetiq's public
+  # fork, github.com/Hermetiq/bb-remote-execution. Set repository and tag for
+  # both when enabled, from the same release. The release images are
+  # us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker and
+  # us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer.
+  images:
+    worker:
+      repository: ""
+      tag: ""
+      digest: ""
+    runnerInstaller:
+      repository: ""
+      tag: ""
+      digest: ""
+
 browser:
   replicas: 1
   # OAuth2 client credentials for the browser's CAS reads through the

@@ -1,6 +1,56 @@
 {{/* Shared routing fields; keep the inline form when hot reload is disabled. */}}
 {{- define "buildbarn.schedulerRouting" -}}
   actionRouter: {
+    {{- if include "buildbarn.persistentWorkersEnabled" . }}
+    {{- /* Bazel adds a hash of the tool to the platform of every action
+         that can use a persistent worker, so those platforms can't be listed.
+         Match on the instance name alone: `static: {}` gives every action the
+         empty platform before it is compared with the backends. */}}
+    demultiplexing: {
+      platformKeyExtractor: { static: {} },
+      backends: [{
+        instanceNamePrefix: {{ .Values.persistentWorkers.instanceNamePrefix | quote }},
+        platform: {},
+        actionRouter: {
+          simple: {
+            platformKeyExtractor: { static: { properties: [{ name: 'pool', value: 'persistent-workers' }] } },
+            {{ include "buildbarn.schedulerRouterTail" . | indent 12 | trim }}
+          },
+        },
+      }],
+      // Every other instance name: scheduler.actionRouter, unchanged.
+      defaultActionRouter: {
+        {{ include "buildbarn.schedulerActionRouter" . | indent 4 | trim }}
+      },
+    },
+    {{- else }}
+    {{- include "buildbarn.schedulerActionRouter" . }}
+    {{- end }}
+  },
+  {{- if or .Values.scheduler.configurationReloadInterval .Values.scheduler.predeclaredPlatformQueues (include "buildbarn.persistentWorkersEnabled" .) }}
+  predeclaredPlatformQueues: [
+    {{- if include "buildbarn.persistentWorkersEnabled" . }}
+    {
+      instanceNamePrefix: {{ .Values.persistentWorkers.instanceNamePrefix | quote }},
+      platform: { properties: [{ name: 'pool', value: 'persistent-workers' }] },
+      sizeClasses: [0],
+    },
+    {{- end }}
+    {{- range .Values.scheduler.predeclaredPlatformQueues }}
+    {
+      {{- if .instanceNamePrefix }}
+      instanceNamePrefix: {{ .instanceNamePrefix | quote }},
+      {{- end }}
+      platform: { properties: {{ .platform | toJson }} },
+      sizeClasses: {{ .sizeClasses | toJson }},
+    },
+    {{- end }}
+  ],
+  {{- end }}
+{{- end -}}
+
+{{/* The router that scheduler.actionRouter describes. */}}
+{{- define "buildbarn.schedulerActionRouter" -}}
     {{- if eq .Values.scheduler.actionRouter.mode "simple" }}
     simple: {
       platformKeyExtractor: { action: {} },
@@ -48,18 +98,4 @@
     {{- else }}
     {{- fail "scheduler.actionRouter.mode must be one of simple, demultiplexing, custom" }}
     {{- end }}
-  },
-  {{- if or .Values.scheduler.configurationReloadInterval .Values.scheduler.predeclaredPlatformQueues }}
-  predeclaredPlatformQueues: [
-    {{- range .Values.scheduler.predeclaredPlatformQueues }}
-    {
-      {{- if .instanceNamePrefix }}
-      instanceNamePrefix: {{ .instanceNamePrefix | quote }},
-      {{- end }}
-      platform: { properties: {{ .platform | toJson }} },
-      sizeClasses: {{ .sizeClasses | toJson }},
-    },
-    {{- end }}
-  ],
-  {{- end }}
 {{- end -}}

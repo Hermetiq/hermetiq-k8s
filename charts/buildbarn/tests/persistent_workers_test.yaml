@@ -1,0 +1,105 @@
+suite: buildbarn persistent workers
+templates:
+  - templates/configmap-persistent-workers.yaml
+  - templates/validate.yaml
+set:
+  persistentWorkers.enabled: true
+  persistentWorkers.images.worker.repository: registry.example.com/bb-worker
+  persistentWorkers.images.worker.tag: v1.2.3
+  persistentWorkers.images.runnerInstaller.repository: registry.example.com/bb-runner-installer
+  persistentWorkers.images.runnerInstaller.tag: v1.2.3
+tests:
+  - it: renders nothing by default
+    template: templates/configmap-persistent-workers.yaml
+    set:
+      persistentWorkers: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders nothing while disabled, even with images set
+    template: templates/configmap-persistent-workers.yaml
+    set:
+      persistentWorkers.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: publishes the pool's configuration and the images the operator reads
+    template: templates/configmap-persistent-workers.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: buildbarn-persistent-worker-config
+      - equal:
+          path: data.workerImage
+          value: registry.example.com/bb-worker:v1.2.3
+      - equal:
+          path: data.runnerInstallerImage
+          value: registry.example.com/bb-runner-installer:v1.2.3
+      - matchRegex:
+          path: data["worker.jsonnet"]
+          pattern: 'enablePersistentWorkers: true,\n *maximumPersistentWorkers: 16,'
+      - matchRegex:
+          path: data["runner.jsonnet"]
+          pattern: 'sessionLeaseDuration: "60s"'
+
+  - it: requires an image for both containers
+    template: templates/validate.yaml
+    set:
+      persistentWorkers.images.runnerInstaller.tag: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "persistentWorkers.images.runnerInstaller needs both repository and tag"
+
+  - it: rejects the upstream images, which cannot read the configuration
+    template: templates/validate.yaml
+    set:
+      persistentWorkers.images.worker.repository: ghcr.io/buildbarn/bb-worker
+    asserts:
+      - failedTemplate:
+          errorPattern: "the upstream Buildbarn images don't support persistent workers"
+
+  - it: rejects an empty prefix, which would capture every build
+    template: templates/validate.yaml
+    set:
+      persistentWorkers.instanceNamePrefix: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "An empty prefix would send every build to the persistent worker pool"
+
+  - it: rejects fewer persistent workers than concurrent actions
+    template: templates/validate.yaml
+    set:
+      persistentWorkers.maximumPersistentWorkers: 4
+    asserts:
+      - failedTemplate:
+          errorPattern: "maximumPersistentWorkers \\(4\\) must be at least persistentWorkers.concurrency \\(8\\)"
+
+  - it: rejects a lease bb_runner would refuse
+    template: templates/validate.yaml
+    set:
+      persistentWorkers.sessionLeaseDuration: 5s
+    asserts:
+      - failedTemplate:
+          errorPattern: "it must be at least 10s"
+
+  - it: rejects an override that would drop the route
+    template: templates/validate.yaml
+    set:
+      configOverrides:
+        scheduler.jsonnet: "{}"
+    asserts:
+      - failedTemplate:
+          errorPattern: "persistentWorkers.enabled needs the chart's scheduler.jsonnet"
+
+  - it: rejects a second declaration of the pool's queue
+    template: templates/validate.yaml
+    set:
+      scheduler.predeclaredPlatformQueues:
+        - instanceNamePrefix: persistent-workers
+          platform: [{name: pool, value: persistent-workers}]
+          sizeClasses: [0]
+    asserts:
+      - failedTemplate:
+          errorPattern: "declares the persistent worker queue, which persistentWorkers.enabled already adds"

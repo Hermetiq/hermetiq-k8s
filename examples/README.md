@@ -17,6 +17,7 @@ container-dependent workflows.
 - [abseil-cpp](#abseil-cpp)
 - [bazel-examples](#bazel-examples)
 - [codex](#codex)
+- [dagger (persistent workers)](#dagger-persistent-workers)
 - [drake](#drake)
 - [envoy](#envoy)
 
@@ -130,6 +131,15 @@ and the expected `bazel test //...` validation command. It also covers building
 the Codex CLI on the macOS workers example.
 
 - [codex.md](codex.md)
+
+## dagger (persistent workers)
+
+`dagger-persistent-workers.md` builds the Kotlin tests of
+`github.com/google/dagger` with persistent workers, which keep the Java and
+Kotlin compilers running between remote actions. It includes the client
+configuration and the build times with and without them.
+
+- [dagger-persistent-workers.md](dagger-persistent-workers.md)
 
 ## drake
 

@@ -17,8 +17,6 @@ annotations:
     - kind: added
       description: "Document how to recover storage PVCs after a confirmed node power loss and how to tune storage pod eviction with storage.tolerations."
     - kind: added
-      description: "scheduler.podAntiAffinity.enabled, off by default, prefers a different node for each scheduler Pod. The README describes running a standby scheduler with scheduler.handover"
-    - kind: added
       description: "storage.replication keeps every item on two storage pods, in different zones (storage.failureDomain), so builds keep running while one storage pod is down. Off by default; needs storage, scheduler and worker images built from Hermetiq's forks. Turning it on restarts the storage pods once"
     - kind: added
       description: "Advertise HTTP/2 on the scheduler worker Service port for external gRPC workers. The kgateway example restricts the worker method by JWT identity and source network."
@@ -30,6 +28,8 @@ annotations:
       description: "The install notes no longer join the storage-operations link and the endpoint list on one line"
     - kind: added
       description: "storage, frontend, scheduler, browser, remoteAsset, portal and frontend.jwks.sync accept podAnnotations for their own Pods, merged over commonAnnotations and podAnnotations, so storage.podAnnotations can set karpenter.sh/do-not-disrupt on storage shards only"
+    - kind: added
+      description: "Experimental: persistentWorkers, off by default, routes one instance name to a separate worker pool that keeps compilers and other build tools running between remote actions, for Bazel rules that support persistent workers. It needs bb-worker and bb-runner-installer images built from Hermetiq's fork of bb-remote-execution; see docs/persistent-workers.md"
     - kind: fixed
       description: "Setting both commonAnnotations and podAnnotations no longer renders invalid Pod annotations"
     - kind: added
@@ -42,6 +42,8 @@ annotations:
       description: "frontend.jwks.allowAnonymous and metadataExtractionExpression, configurable CAS and Action Cache read and FindMissingBlobs authorizers, and browser.backendAuth.oauth2 so bb-browser can read CAS when anonymous access is off; see docs/entra-id.md"
     - kind: fixed
       description: "Changing storage.replicas with helm upgrade no longer restarts every storage pod. The storage checksum is rendered with the shard count recorded on the StatefulSet (hermetiq.com/storage-checksum-shards); the first upgrade records the live replica count, so the checksum stays as it is and the upgrade restarts no storage pod. Offline renders (helm template, Argo CD) still restart storage on a shard-count change"
+    - kind: added
+      description: "scheduler.podAntiAffinity.enabled, off by default, prefers a different node for each scheduler Pod. The README describes running a standby scheduler with scheduler.handover"
 
 keywords:
   - buildbarn

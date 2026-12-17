@@ -1,0 +1,128 @@
+# Persistent worker pool: keeps compilers and other build tools running
+# between actions. Set persistentWorkers.enabled=true in the Buildbarn values
+# first; the chart then renders the ConfigMap this pool reads. See
+# charts/buildbarn/docs/persistent-workers.md.
+# Experimental: this manifest may change in a future release.
+apiVersion: bb.hermetiq.com/v1
+kind: RbeWorker
+metadata:
+  name: worker-persistent
+  labels:
+    # Lets an overlay patch generated configurations without matching this pool.
+    hermetiq.com/worker-config: files
+spec:
+  config:
+    files:
+      configMapName: buildbarn-persistent-worker-config
+      workerConfigPath: worker.jsonnet
+      runnerConfigPath: runner.jsonnet
+    rolloutOnChange: true
+  images:
+    # The worker and runnerInstaller images come from persistentWorkers.images in
+    # the Buildbarn values, through the ConfigMap. Don't set them here.
+    runner: ghcr.io/catthehacker/ubuntu:act-22.04@sha256:5f9c35c25db1d51a8ddaae5c0ba8d3c163c5e9a4a6cc97acd409ac7eae239448
+    volumeInit: busybox:1.31.1-uclibc
+  pod:
+    nodeSelector:
+      kubernetes.io/arch: amd64
+      kubernetes.io/os: linux
+    schedulerName: default-scheduler
+    # Lets running actions finish when a Pod is removed; covers the
+    # scheduler's 1800-second default execution timeout.
+    terminationGracePeriodSeconds: 1860
+  replicas: 0
+  autoscaling:
+    enabled: true
+    minReplicas: 0
+    maxReplicas: 2
+    cooldownPeriodSeconds: 450
+    fallback:
+      failureThreshold: 3
+      replicas: 1
+      behavior: currentReplicasIfHigher
+    prometheus:
+      serverAddress: http://vmselect-vmks.hermetiq.svc.cluster.local:8481/select/0/prometheus
+      metricName: worker_persistent_active_or_queued_tasks
+      threshold: "8" # matches persistentWorkers.concurrency
+      # The operator only generates this query for pools with a generated
+      # configuration. Change persistent-workers with
+      # persistentWorkers.instanceNamePrefix. If several Buildbarn installs share
+      # this metrics server, add namespace="<namespace>" to both selectors.
+      query: |-
+        avg_over_time((
+          clamp_min(
+            (sum(buildbarn_builder_in_memory_build_queue_tasks_scheduled_total{instance_name_prefix="persistent-workers", size_class="0"}) or vector(0))
+            -
+            (sum(buildbarn_builder_in_memory_build_queue_tasks_executing_duration_seconds_count{instance_name_prefix="persistent-workers", size_class="0"}) or vector(0)),
+            0
+          )
+        )[1m:15s])
+    advanced:
+      horizontalPodAutoscalerConfig:
+        behavior:
+          scaleDown:
+            stabilizationWindowSeconds: 450
+            selectPolicy: Min
+            policies:
+              - {type: Percent, value: 50, periodSeconds: 60}
+              - {type: Pods, value: 2, periodSeconds: 60}
+  runner:
+    imagePullPolicy: IfNotPresent
+    # The persistent workers live in this container. 16 of them peaked at
+    # about 12 GiB in a Kotlin build; other tools differ. Raise the memory with
+    # maximumPersistentWorkers.
+    resources:
+      requests:
+        cpu: 13000m
+        memory: 40Gi
+      limits:
+        cpu: 13000m
+        memory: 40Gi
+    securityContext:
+      allowPrivilegeEscalation: false
+      privileged: false
+      runAsNonRoot: true
+      runAsUser: 65534
+      capabilities:
+        drop:
+          - ALL
+  storage:
+    casMountPath: /storage-worker-cas
+    casVolume:
+      emptyDir: {}
+    fuse:
+      mountPath: /dev/fuse
+      path: /dev/fuse
+      type: CharDevice
+    workerMountPath: /worker
+    workerVolume:
+      emptyDir: {}
+  worker:
+    # The pod's own namespace, for a customized common.libsonnet that reads
+    # std.extVar('POD_NAMESPACE'), as in the starter pools.
+    env:
+      - name: POD_NAMESPACE
+        valueFrom:
+          fieldRef:
+            fieldPath: metadata.namespace
+      # Read when tracing.nodeLocal.enabled=true in the Buildbarn values.
+      - name: K8S_LOCAL_NODE_IP
+        valueFrom:
+          fieldRef:
+            fieldPath: status.hostIP
+    imagePullPolicy: IfNotPresent
+    # Holds a 16 GiB local cache and a 32 GiB file pool on disk.
+    resources:
+      requests:
+        cpu: 1000m
+        memory: 9Gi
+        ephemeral-storage: 52Gi
+      limits:
+        cpu: 1000m
+        memory: 9Gi
+        ephemeral-storage: 52Gi
+    securityContext:
+      allowPrivilegeEscalation: true
+      privileged: true
+      runAsGroup: 0
+      runAsUser: 0

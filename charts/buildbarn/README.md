@@ -73,6 +73,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Hermetiq grpc-cache-proxy sidecar](#hermetiq-grpc-cache-proxy-sidecar)
 - [Testcontainers worker fleets](#testcontainers-worker-fleets)
 - [Action routing and catch-all workers](#action-routing-and-catch-all-workers)
+- [Persistent workers](#persistent-workers)
 
 **Production readiness**
 
@@ -2016,10 +2017,14 @@ scheduler:
 ```
 
 [Pod annotations](#pod-annotations) lists what the annotation does not block.
-To roll out a new scheduler configuration without losing the queue, see
-[scheduler handover](#optional-configuration-reload-and-scheduler-handover).
+To restart the scheduler without losing the queue, see
+[Upgrade the Buildbarn scheduler while builds run](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md).
 
 ### Optional configuration reload and scheduler handover
+
+[Upgrade the Buildbarn scheduler while builds run](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md)
+covers turning these features on, checking them, and troubleshooting. This
+section lists what the chart requires.
 
 Both features are disabled by default. They retain inline routing, the normal
 pod permissions and restart strategy unless you explicitly opt in:
@@ -2034,8 +2039,9 @@ scheduler:
 The default upstream scheduler image does not support these options. To enable
 them, supply a scheduler image built from the handover/reload implementation in
 Hermetiq's `bb-remote-execution` fork. Handover also needs a matching
-`bb-scheduler-coordinator` image and Kubernetes native sidecar support
-(Kubernetes 1.29+ with `SidecarContainers` enabled). Keep these settings in a
+`bb-scheduler-coordinator` image. Neither image is in the public registry yet;
+ask support@hermetiq.com for access. Handover also needs Kubernetes native
+sidecar support (Kubernetes 1.29+ with `SidecarContainers` enabled). Keep these settings in a
 separate environment override; publishing or upgrading the chart alone does
 not activate them.
 
@@ -2110,9 +2116,10 @@ Only raise `scheduler.replicas` together with handover. Without it each Pod
 keeps its own queue, and the Service splits clients and workers between them.
 
 After a handover the old Pod keeps relaying open streams for up to
-`relayDrainPeriod`. Until it exits, its metrics still count the work it handed
-over, so autoscalers that sum scheduler metrics, such as the RbeWorker ones,
-can ask for more workers than the queue needs.
+`relayDrainPeriod`. Early builds of the fork also keep counting the work they
+handed over in their metrics until they exit, so autoscalers that sum scheduler
+metrics, such as the RbeWorker ones, can ask for more workers than the queue
+needs.
 
 Handover requires a mounted ServiceAccount token for the coordinator's
 Kubernetes API access. Leave `scheduler.automountServiceAccountToken` null
@@ -2406,6 +2413,7 @@ The other large worker series, and what reads them:
 | `buildbarn_blobstore_blob_access_operations_blob_size_bytes_bucket` and `..._duration_seconds_bucket` | Grafana blob access heatmaps. Hermetiq storage health reads these from storage Pods only. | The heatmaps show frontend, scheduler and storage traffic only. |
 | `buildbarn_blobstore_blob_access_operations_find_missing_batch_size_bucket` | One Grafana heatmap | That heatmap loses worker traffic. |
 | `grpc_client_handling_seconds_bucket` | The Grafana gRPC clients dashboard | That dashboard no longer shows calls made by workers. |
+| `grpc_client_handled_total` | The Grafana gRPC clients dashboard, and the [persistent worker checks](docs/persistent-workers.md#check-that-it-works) | Neither shows calls made by workers. |
 
 The three blob access buckets are about 1,800 more series per worker Pod on
 our test pools. To drop them as well, list every rule you want, because
@@ -3158,6 +3166,27 @@ Platform properties must be sorted by name, then value: `platform.NewKey`
 rejects an unsorted platform with `InvalidArgument` rather than sorting it, so
 a misordered list stops the scheduler starting. The chart fails the install
 first, naming the list and the required order.
+
+## Persistent workers
+
+**Values:** `persistentWorkers`.
+
+> **Experimental.** The values, worker pool manifest and behavior may change in
+> a future release.
+
+Off by default. Enabling it lets a separate worker pool keep compilers and other
+build tools running between remote actions instead of starting one for each. It
+works with any Bazel rules that support persistent workers. It needs `bb-worker`
+and `bb-runner-installer` images built from
+[Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),
+for that pool only. The fork builds on Mauricio Galindo's
+[buildbarn/bb-remote-execution#255](https://github.com/buildbarn/bb-remote-execution/pull/255),
+and we intend to contribute our changes upstream.
+
+The [persistent workers guide](docs/persistent-workers.md) covers the values,
+the pool, the Bazel flags, sizing, limits and the fork's commits. The
+[Dagger example](../../examples/dagger-persistent-workers.md) has measured build
+times.
 
 ## Large-scale deployments (10 TiB cache / 5–10 shards)
 

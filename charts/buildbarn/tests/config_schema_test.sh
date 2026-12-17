@@ -74,6 +74,9 @@ EXPECTED_DESCRIPTOR_SHA256 = {
     "buildbarn_descriptors_cdc.pb": "e08e0b969d71f8dd41f52063de2e252a9ac77c85a5e3681d62109ab20f73b5b4",
     "scheduler_fork_descriptors.pb": "91a82d605600f25e8cb67d7cd49f098472a9f789465d56ce9528893c9eecc7c2",
     "bb_scheduler_fork.proto": "aa2512178031613eb7eeaa4830b90b4d56aabfae6566a1a35913124c5dd43faf",
+    "worker_fork_descriptors.pb": "6aa1a4f98d4f8b741158b25218d6f987fe10cdf2d2a98b76de6ad1a680f66224",
+    "bb_worker_fork.proto": "523948c21522b96d3d154f1f71304fb4c71660fbab29700d411b475e6cb3ac07",
+    "bb_runner_fork.proto": "c82e11a5c97acb46c3cb6ef89ae41eee95e15fd1b2878d731a2df2aefd884018",
 }
 for name, expected in EXPECTED_DESCRIPTOR_SHA256.items():
     actual = hashlib.sha256((testdata / name).read_bytes()).hexdigest()
@@ -86,6 +89,7 @@ for name, expected in EXPECTED_DESCRIPTOR_SHA256.items():
 cdc_registry = load_descriptor_set(testdata / "buildbarn_descriptors_cdc.pb")
 pre_cdc_registry = load_descriptor_set(testdata / "buildbarn_descriptors.pb")
 fork_registry = load_descriptor_set(testdata / "scheduler_fork_descriptors.pb")
+worker_fork_registry = load_descriptor_set(testdata / "worker_fork_descriptors.pb")
 
 CONFIG_SPECS = {
     "storage.jsonnet": (
@@ -517,6 +521,88 @@ for reload_enabled, handover_enabled in [(True, False), (False, True), (True, Tr
         label + "-not-upstream", "buildbarn.configuration.bb_scheduler.ApplicationConfiguration",
         scheduler, "configurationReloadInterval" if reload_enabled else "coordinator",
     )
+
+# The persistent worker pool. Its settings exist only in the fork, so the
+# same files must fail against the stock worker's schema; that is why the pool
+# needs images of its own.
+WORKER_CONFIG = "buildbarn.configuration.bb_worker.ApplicationConfiguration"
+RUNNER_CONFIG = "buildbarn.configuration.bb_runner.ApplicationConfiguration"
+persistent_images = {
+    "worker": {"repository": "example.com/bb-worker", "tag": "v1"},
+    "runnerInstaller": {"repository": "example.com/bb-runner-installer", "tag": "v1"},
+}
+
+
+def persistent_configs(label, overrides=None, settings=None):
+    values = dict(overrides or {})
+    values["persistentWorkers"] = {"enabled": True, "images": persistent_images, **(settings or {})}
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmpdir = pathlib.Path(tmpdir)
+        (tmpdir / "overrides.yaml").write_text(yaml.safe_dump(values))
+        output = subprocess.check_output(
+            ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn",
+             "-f", str(ci_values), "-f", str(tmpdir / "overrides.yaml")], text=True,
+        )
+        data = next(
+            obj["data"] for obj in yaml.safe_load_all(output)
+            if obj and obj["kind"] == "ConfigMap"
+            and obj["metadata"]["name"] == "buildbarn-persistent-worker-config"
+        )
+        for name, content in data.items():
+            (tmpdir / name).write_text(content)
+        # Exactly what the operator and the pool's manifest set.
+        ext_vars = {
+            "POD_NAME": "pod-0", "NODE_NAME": "node-0", "SERVICE_NAME": "worker-persistent",
+            "POD_NAMESPACE": "buildbarn", "K8S_LOCAL_NODE_IP": "10.0.0.2",
+        }
+        worker, runner = (
+            json.loads(_jsonnet.evaluate_file(str(tmpdir / name), ext_vars=ext_vars))
+            for name in ("worker.jsonnet", "runner.jsonnet")
+        )
+    validate_message(WORKER_CONFIG, worker, worker_fork_registry, f"{label}:worker.jsonnet")
+    validate_message(RUNNER_CONFIG, runner, worker_fork_registry, f"{label}:runner.jsonnet")
+    print(f"PASS {label}: worker.jsonnet, runner.jsonnet")
+    return worker, runner
+
+
+worker, runner = persistent_configs("persistent-workers")
+expect_invalid("persistent-worker-on-stock-image", WORKER_CONFIG, worker, "enablePersistentWorkers")
+expect_invalid("persistent-runner-on-stock-image", RUNNER_CONFIG, runner, "persistentWorkers")
+
+worker, _ = persistent_configs(
+    "persistent-workers-all-features",
+    overrides={
+        "security": {"grpcMtls": {
+            "enabled": True,
+            "certificateAuthorities": "ca", "serverName": "buildbarn",
+        }},
+        "tracing": {"enabled": True, "nodeLocal": {"enabled": True}},
+        "bbcal": {"address": "publisher:50091"},
+    },
+)
+assert worker["scheduler"]["tls"], "an mTLS scheduler needs client TLS from this pool"
+assert worker["completedActionLoggers"][0]["client"]["address"] == "publisher:50091"
+
+worker, _ = persistent_configs(
+    "persistent-workers-minimal",
+    overrides={"bbcal": {"address": ""}, "storage": {"persistence": {"fsac": {"enabled": False}}}},
+    settings={"linuxBackingDevInfoTunables": {"max_ratio": None, "strict_limit": None}},
+)
+assert "completedActionLoggers" not in worker and "prefetching" not in worker
+assert "linuxBackingDevInfoTunables" not in worker["buildDirectories"][0]["virtual"]["mount"]["fuse"]
+
+# The published pool must match the chart's defaults: a queue query for another
+# prefix never starts a worker.
+defaults_values = yaml.safe_load((chart / "values.yaml").read_text())["persistentWorkers"]
+pool = yaml.safe_load((
+    repo_root / "custom-values/rbeworkers/optional/persistent-workers/worker-persistent.yaml"
+).read_text())["spec"]
+assert pool["config"]["files"]["configMapName"] == "buildbarn-persistent-worker-config"
+assert "worker" not in pool["images"] and "runnerInstaller" not in pool["images"]
+prometheus = pool["autoscaling"]["prometheus"]
+assert prometheus["threshold"] == str(defaults_values["concurrency"])
+assert prometheus["query"].count(f'instance_name_prefix="{defaults_values["instanceNamePrefix"]}"') == 2
+print("PASS persistent worker pool matches the chart defaults")
 
 # 11. Storage keepalive: the client keepalive on every shard client and the
 # enforcement policy on the storage listener must parse.
