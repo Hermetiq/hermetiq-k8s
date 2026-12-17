@@ -1082,9 +1082,9 @@ frontend:
     # Native Kubernetes preStop sleep requires PodLifecycleSleepAction (enabled
     # by default since Kubernetes 1.30; stable in 1.34). No shell is required.
     drainDelaySeconds: 5
-    # Proxy RPCs get this much time after the endpoint propagation delay. The
-    # backend stays alive for this entire window plus a 5-second margin, then
-    # gracefully stops its own gRPC server. This is a finite drain budget.
+    # Proxy RPCs get at most this much time after the endpoint propagation
+    # delay. The backend stops accepting new RPCs 5 seconds after the proxy does,
+    # and exits once the active ones have finished.
     rpcGracePeriodSeconds: 1800
     eventDrainTimeoutSeconds: 5
   # Set to true/false to override serviceAccount.automountServiceAccountToken.

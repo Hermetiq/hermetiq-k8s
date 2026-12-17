@@ -12,6 +12,8 @@ annotations:
   artifacthub.io/displayName: Buildbarn Helm Chart
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
+    - kind: fixed
+      description: "With grpc-cache-proxy enabled, frontend pods without active calls stop within seconds instead of after 30 minutes. Active calls still get their full grace period"
     - kind: added
       description: "Document how to recover storage PVCs after a confirmed node power loss and how to tune storage pod eviction with storage.tolerations."
     - kind: added
