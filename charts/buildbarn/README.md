@@ -1557,9 +1557,10 @@ same `storage.replicas`.
 Add storage pods one at a time. Running pods learn of a new one when they next
 restart; until then they cannot hand it items, and frontends fill it instead.
 
-For how the two copies are placed, how a restarted pod catches up, and what
-is not handled yet, see the
-[design summary](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/buildbarn-storage-two-copies.md).
+This is high availability for storage: builds keep running through any event
+that takes one storage pod down at a time. For what that covers, how it works
+and what is not handled yet, see
+[High availability for Buildbarn storage](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/buildbarn-storage-high-availability.md).
 
 ### Sharding settings for custom storage images
 

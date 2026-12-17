@@ -1,19 +1,25 @@
-# Buildbarn storage: two copies of every item
+# High availability for Buildbarn storage
 
-Upstream Buildbarn keeps each cached item on one storage shard, so builds fail
-while that shard is down. Hermetiq's fork of bb-storage adds an opt-in mode
-that keeps every item on two shards, in different zones where the cluster has
-them, and keeps serving while one of them is down. This page summarises what
-was built, why it places the copies the way it does, and what it does not
-handle yet.
+Hermetiq's fork of bb-storage adds a high-availability (HA) mode to
+Buildbarn's sharded storage. With it on, builds keep running while a storage
+pod is down, whether it was taken down on purpose or failed: a rolling
+restart, an upgrade, a node drain, a crashed pod, a failed node or a lost
+disk. Upstream Buildbarn keeps each cached item on one storage shard, so each
+of those events fails builds until the shard is back.
 
-It is written for people who run or maintain Buildbarn. To turn the feature on
+The mode is opt-in. It keeps every item on two storage pods, in different
+zones where the cluster has them, and every call uses whichever copy answers.
+This page says what the mode covers, why the copies are placed the way they
+are, how it works, and what it does not handle yet.
+
+It is written for people who run or maintain Buildbarn. To turn the mode on
 with this repository's chart, see
 [Two copies of every item](../charts/buildbarn/README.md#two-copies-of-every-item)
 in the Buildbarn chart README.
 
 **Contents**
 - [In short](#in-short)
+- [What it covers](#what-it-covers)
 - [The problem](#the-problem)
 - [Two ways to keep a second copy](#two-ways-to-keep-a-second-copy)
 - [Why spread copies](#why-spread-copies)
@@ -28,12 +34,17 @@ in the Buildbarn chart README.
 ## In short
 
 - **The problem:** with one copy of each item, one storage pod down fails
-  nearly every remote action until the pod is back. A rolling upgrade causes
-  that outage once per pod.
-- **The change:** a `replication` block on Buildbarn's `sharding` backend.
-  Each item's first copy stays on the shard `sharding` picks today, and a
-  second copy goes to the item's best-ranked shard in another zone. Reads,
-  writes and lookups use whichever copy answers.
+  nearly every remote action until the pod is back. Every rolling restart,
+  upgrade and node drain causes that outage once per storage pod.
+- **What HA gives you:** no single storage pod is a point of failure for
+  builds. Builds keep running through any event that takes one storage pod
+  down at a time. That covers routine maintenance, because Kubernetes
+  restarts and drains storage pods one at a time, and it covers the single
+  failures: a crashed pod, a failed node, a lost disk, a pod that hangs.
+- **How:** a `replication` block on Buildbarn's `sharding` backend. Each
+  item's first copy stays on the shard `sharding` picks today, and a second
+  copy goes to the item's best-ranked shard in another zone. Reads, writes
+  and lookups use whichever copy answers.
 - **Rolling restarts:** a write that reached only one pod leaves a note with
   that pod to copy the item to the other. A restarted pod reports ready only
   once it has been handed everything it missed, so Kubernetes never stops the
@@ -42,9 +53,18 @@ in the Buildbarn chart README.
   With pairs, a down pod's partner serves twice its usual reads. With spread
   copies, the reads spread over many pods: 12 pods carry about 10 pods' worth
   of reads through a failure, where pairs carry 6.
-- **Scope:** one storage pod down at a time, as in a restart, an upgrade, a
-  node drain or a single failed node. Two pods down together, and a zone
-  outage, are not handled yet.
+- **What it costs:** twice the disk for the same retention, and writes and
+  lookups that go to two pods.
+- **Where it stops:** two storage pods down at once that hold both copies of
+  the same items. Calls for those items fail until one of the pods is back:
+  about 2.8% of items, for two pods in different zones of a 12-pod, two-zone
+  cluster. A zone outage leaves one copy of every item up, but this version
+  is not built or tested for one.
+- **Evidence:** the fork's tests run every call against storage that fails,
+  hangs or has lost an item, and replay a rolling restart. On a three-zone
+  test cluster, each storage pod was held down in turn: new builds succeeded
+  and every earlier result was read back. A crash or node loss in the middle
+  of a build has not been tried yet.
 - **Status:** merged in
   [Hermetiq/bb-storage](https://github.com/Hermetiq/bb-storage)
   ([pull request 20][pr20]) and supported by this chart as
@@ -56,12 +76,50 @@ Terms used on this page:
 
 | Term | Meaning |
 |---|---|
+| High availability (HA) | Builds keep running while a storage pod is unavailable. |
 | Shard, storage pod | One storage server. In this chart each shard is one pod of the storage StatefulSet, `storage-0`, `storage-1` and so on. |
 | Client | A process that reads and writes the shards: the frontend that Bazel talks to, the scheduler and the workers. |
 | Home | One of the two shards that hold an item. |
 | Failure domain, zone | A group of pods that can fail together. In this chart, the zone of the pod's node. |
 | Hint | A note, held by the home that stored a write, to copy the item to the home that missed it. |
 | Miss, failure | A miss means the cache says it does not have an item, and Bazel uploads it again or reruns the action that made it. A failure means a remote action or build ends with an error. |
+
+## What it covers
+
+The mode is built for one storage pod down at a time. Planned and unplanned
+events both arrive that way:
+
+- **Planned:** Kubernetes restarts the pods of the storage StatefulSet one at
+  a time, and the chart's PodDisruptionBudget lets a node drain evict one at
+  a time.
+- **Unplanned:** the chart puts each storage pod on its own node, so a failed
+  node or disk takes one storage pod with it.
+
+| Event | With one copy of each item | With HA on |
+|---|---|---|
+| Rolling restart of the storage pods: a configuration change, a chart upgrade, a new image | Nearly every remote action fails while each pod restarts, once per pod | Builds keep running. Each restarted pod is handed what it missed before the next pod stops |
+| Node drain or node pool upgrade | The same outage for each storage pod that moves | Builds keep running. One storage pod is evicted at a time, and the next waits until it has caught up |
+| A storage pod crashes | Builds fail until it is serving again | Builds keep running. What the pod wrote since its last sync to disk is still on the other home, and is copied back as builds use it |
+| A node fails or loses power | Builds fail until the pod is running on another node with its volumes. In trials on GKE that took two minutes at best, and more than 20 when the failed VM stayed off and nobody stepped in | Builds keep running on the other copies for as long as that takes |
+| A storage volume is lost or replaced | Every item on it is gone from the cache and is built again | Every item that had two copies is still on its other home. The empty pod is refilled as builds use those items |
+| A storage pod hangs, for example on a disk that stops responding | Calls to it wait until their deadline | Each call waits `backendTimeout`, 5 seconds in this chart, then uses the other home. Builds slow down but do not fail |
+
+To a client, a restart, a drain and a failed node are one event: a storage pod
+stops answering. That event has been tried on a cluster. The other three
+differ: a crash also loses the pod's unsynced writes, a lost volume brings the
+pod back empty, and a hung pod keeps its connections open. The fork's tests
+cover them, and they have not been tried on a cluster yet. See
+[What has been tested](#what-has-been-tested).
+
+Not covered yet:
+
+- **Two storage pods down at once that hold the same items.** Calls for the
+  items with both copies on those pods fail until one of them is back. Two
+  pods in the same zone share no items.
+- **A zone outage.** An item's two copies are in different zones, so one copy
+  of every item stays up, but this version is not built or tested for it.
+
+[What it does not handle](#what-it-does-not-handle) has the full list.
 
 ## The problem
 
@@ -100,10 +158,10 @@ one pod have their second copies on many other pods, not on one partner.
 Both were designed in detail. The figure shows the difference that decided
 between them: where a down pod's reads go.
 
-![Twelve storage pods in two zones with storage-2 down. With mirrored pairs, its partner storage-3 serves twice its usual reads. With spread copies, the six pods in zone B each serve about 17% more.](../buildbarn-storage-two-copies-one-pod-down.png)
+![Twelve storage pods in two zones with storage-2 down. With mirrored pairs, its partner storage-3 serves twice its usual reads. With spread copies, the six pods in zone B each serve about 17% more.](../buildbarn-storage-ha-one-pod-down.png)
 
 SVG source:
-[`docs/diagrams/buildbarn-storage-two-copies-one-pod-down.svg`](diagrams/buildbarn-storage-two-copies-one-pod-down.svg).
+[`docs/diagrams/buildbarn-storage-ha-one-pod-down.svg`](diagrams/buildbarn-storage-ha-one-pod-down.svg).
 
 The comparison below uses 12 storage pods in two zones, six in each. The
 [appendix](#appendix-the-arithmetic) has the formulas.
@@ -261,10 +319,10 @@ home is certain to be restarted later in the same roll. If the pod that missed
 the item has not received it by then, the item is unavailable while its only
 copy restarts. Hinted handoff closes that gap.
 
-![While storage-2 restarts, the frontend writes item X to storage-1 only and leaves a hint there. When storage-2 is back, storage-1 copies item X to it. storage-2 reports ready only once no other storage pod holds a hint for it, and Kubernetes restarts storage-1 after that.](../buildbarn-storage-two-copies-rolling-restart.png)
+![While storage-2 restarts, the frontend writes item X to storage-1 only and leaves a hint there. When storage-2 is back, storage-1 copies item X to it. storage-2 reports ready only once no other storage pod holds a hint for it, and Kubernetes restarts storage-1 after that.](../buildbarn-storage-ha-rolling-restart.png)
 
 SVG source:
-[`docs/diagrams/buildbarn-storage-two-copies-rolling-restart.svg`](diagrams/buildbarn-storage-two-copies-rolling-restart.svg).
+[`docs/diagrams/buildbarn-storage-ha-rolling-restart.svg`](diagrams/buildbarn-storage-ha-rolling-restart.svg).
 
 The pieces, in [`pkg/handoff`][f-handoff]:
 
@@ -384,8 +442,11 @@ This version is built and tested for one storage pod down at a time.
   those pods fail until one is back; they are not turned into misses. In the
   12-pod, two-zone example that is about 2.8% of items for two pods in
   different zones, which is enough to fail about three lookups in four of 50
-  digests. Two pods in the same zone share no items. A zone outage is the same
-  case at a larger scale.
+  digests. Two pods in the same zone share no items.
+- **A zone outage.** Placement puts an item's two homes in different zones, so
+  losing a zone leaves one home of every item up. This version is not built
+  or tested for it. Every write made during the outage leaves a hint, a pod
+  holds at most 200,000, and the writes beyond that wait for repair.
 - **A pod that hangs.** A storage process whose disk stops responding keeps
   its connections open. Every call to its items waits `backendTimeout` before
   using the other home, until the pod is restarted. Builds slow down but do
@@ -426,6 +487,13 @@ This version is built and tested for one storage pod down at a time.
   succeeded. The pods that stayed up handed over every missed item before the
   returning pod reported ready
   ([pull request 132](https://github.com/Hermetiq/hermetiq-k8s/pull/132)).
+- **Node failure, recovery time:** on an idle GKE cluster with HA on, a
+  storage node was powered off. The replacement pod was ready about two
+  minutes later when the node was marked out of service, and when the
+  instance group recreated the VM. With the VM kept off and nobody marking
+  the node, the pod had not been replaced after 20 minutes. HA is what keeps
+  builds running for that time. The operations guide has the
+  [recovery steps](buildbarn-storage-operations.md#recover-a-storage-pvc-after-node-failure).
 - **Not tried yet:** a storage process that crashes on its own, the loss of a
   node during a build, and a rolling restart during a large build. Write
   latency with two copies, and the gain from pipelined uploads, have not been
