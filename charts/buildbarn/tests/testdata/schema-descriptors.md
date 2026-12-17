@@ -77,3 +77,16 @@ with tempfile.TemporaryDirectory() as directory:
 An intentional fork update must change the source commit, source file, generated
 descriptor, and their checksums together. Keep all negative parser controls and
 all three reload/handover combinations when updating the fixture.
+
+## Fork worker and runner descriptor
+
+`bb_worker_fork.proto` and `bb_runner_fork.proto` are the unmodified worker and
+runner configuration sources from
+[Hermetiq/bb-remote-execution commit `a6fb1a91fbb23d429b6da75b31598cbb7fac903b`](https://github.com/Hermetiq/bb-remote-execution/tree/a6fb1a91fbb23d429b6da75b31598cbb7fac903b/pkg/proto/configuration),
+under the license in `bb_scheduler_fork.LICENSE`. They add the persistent
+worker settings that `persistentWorkers` renders. `worker_fork_descriptors.pb`
+compiles both against the pinned CDC descriptor. The tests also check that the
+stock schema rejects them.
+
+Regenerate it like the scheduler descriptor, with both sources and
+`worker_fork_descriptors.pb` as the output.

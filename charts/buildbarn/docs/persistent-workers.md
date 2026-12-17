@@ -1,0 +1,260 @@
+# Persistent workers
+
+With remote execution, every action starts its compiler or other build tool from
+scratch. On a workstation, Bazel can avoid that with
+[persistent workers](https://bazel.build/remote/persistent): it keeps the tool
+running and sends it one action after another. `persistentWorkers` does the same
+for remote execution, in a separate worker pool.
+
+It works with any Bazel rules that support persistent workers, whatever the
+language. The [Dagger example](../../../examples/dagger-persistent-workers.md)
+has measured build times for a Kotlin build.
+
+> **Experimental.** This feature is off by default. Its values, worker pool
+> manifest and behavior may change in a future release. Try it on a separate
+> instance name before you rely on it.
+
+The worker support isn't in upstream Buildbarn yet. It builds on Mauricio
+Galindo's work; see [Where the worker support comes
+from](#where-the-worker-support-comes-from).
+
+## Which builds gain from it
+
+Two things decide it:
+
+- **The tool is slow to start.** What matters is how the build tool itself runs,
+  not the language it compiles. A tool on a virtual machine, such as the JVM or
+  Node.js, has to start the VM, load its own code, and run slowly until that code
+  has been optimized. The Java, Kotlin and Scala compilers are like this. A
+  persistent worker pays that cost once instead of for every action, so builds
+  with many small actions gain the most.
+- **The Bazel rules support persistent workers.** They mark their actions with
+  the `supports-workers` execution requirement. Actions without it run as usual.
+
+C++ and Go builds gain little or nothing. Clang, GCC and the Go compiler are
+native programs that start in milliseconds. Their time goes into the work for
+each action, such as parsing headers and optimizing code, and keeping the process
+running doesn't avoid that. Bazel's C++ rules and `rules_go` don't mark their
+compile actions for persistent workers either. A C++ or Go repository can still
+gain on other steps, such as a code generator that runs on the JVM.
+
+## How it works
+
+### Bazel marks the actions that can share a tool
+
+A remote action is a command and a set of files. Nothing in it says that its rule
+supports persistent workers, or which files are the tool and which are your
+sources. Without that, `bb_worker` has to start the tool again for every action.
+
+Bazel does know, and `--experimental_remote_mark_tool_inputs` makes it say so. For
+each action that can use a persistent worker, it adds:
+
+- **A mark on each input file that belongs to the tool.** `bb_worker` starts the
+  tool from these files and keeps them in place between actions.
+- **A platform property named `persistentWorkerKey`.** It is a hash of the tool's
+  files, startup arguments and environment. Actions with the same key can run in
+  the same persistent worker.
+
+The flag is off by default in Bazel. If you leave it out, the build still works,
+but no action uses a persistent worker.
+
+### The scheduler picks the pool by instance name
+
+Normally the scheduler compares an action's platform properties with those of
+each pool, and they must match exactly. `persistentWorkerKey` breaks that: it is
+an extra property that no pool has. You can't add it to a pool either, because
+each tool has its own key and the key changes when the tool does.
+
+So for these builds the scheduler looks only at the instance name. Every action
+whose instance name matches `persistentWorkers.instanceNamePrefix` goes to the
+persistent worker pool, whatever its platform properties are. That includes
+actions that can't use a persistent worker. `bb_worker` still sees the key when it
+gets the action.
+
+Builds with any other instance name are routed as before, by
+`scheduler.actionRouter`.
+
+### Slots share the pod's persistent workers
+
+A pod has `persistentWorkers.concurrency` slots, 8 by default. Each slot runs one
+action at a time, and so does each persistent worker.
+
+Persistent workers belong to the pod, not to a slot. When a slot gets an action
+with a key, it takes the first of these that is possible:
+
+1. Use an idle persistent worker with the same key.
+2. Start a new one, if the pod has fewer than
+   `persistentWorkers.maximumPersistentWorkers`, 16 by default.
+3. Stop the one that has been idle longest, and start a new one in its place.
+
+When the action finishes, the persistent worker stays running, and any slot in the
+pod can use it next. If the action times out, its persistent worker is stopped.
+An action without a key runs in its slot as usual, in a new process.
+
+With the defaults, up to 8 persistent workers are busy and the others wait for an
+action with their key. Pods don't share them, so a new pod starts with none. The
+scheduler doesn't know which keys a pod has ready; it gives an action to any free
+slot in the pool.
+
+## Requirements
+
+- Worker images built from
+  [Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),
+  `v<release>` below. The upstream images reject the pool's configuration, so
+  the chart refuses them. Your other pools, the scheduler and storage keep their
+  images.
+- [bb-worker-operator](../../bb-worker-operator/README.md) 1.0.0 or later.
+- The same node requirements as the starter FUSE pools; see
+  [FUSE kernel tuning](../../../custom-values/rbeworkers/README.md#fuse-kernel-tuning).
+- An instance name for the builds that use the pool. Hermetiq reads the project
+  from the instance name, so create a project for these builds and use its ID.
+
+## Enable it
+
+Add this to your Buildbarn values and upgrade the release. Use the same release
+for both images.
+
+```yaml
+persistentWorkers:
+  enabled: true
+  instanceNamePrefix: <project-id>
+  images:
+    worker:
+      repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker
+      tag: v<release>
+    runnerInstaller:
+      repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer
+      tag: v<release>
+```
+
+This changes the scheduler's configuration, so the upgrade restarts the
+scheduler. Pick a quiet moment; see
+[Scheduler restarts](../README.md#scheduler-restarts). No other Buildbarn pod
+restarts.
+
+`helm upgrade --reuse-values` leaves out settings that your installed chart
+version didn't have. Pass your values file with `-f`, or use
+`--reset-then-reuse-values`.
+
+Next, edit
+[`worker-persistent.yaml`](../../../custom-values/rbeworkers/optional/persistent-workers/worker-persistent.yaml)
+for your cluster: the node selector, the metrics server address, and
+`persistent-workers` in the autoscaling query, which must be your
+`instanceNamePrefix`. Then apply it in the Buildbarn namespace:
+
+```bash
+kubectl apply -n hermetiq -f worker-persistent.yaml
+kubectl get rbeworker worker-persistent -n hermetiq
+```
+
+If you use a kustomize overlay, add the directory to its `components` instead;
+see [Environment overlays](../../../custom-values/rbeworkers/README.md#environment-overlays).
+
+## Build with it
+
+Use the pool's instance name and turn on the Bazel flag:
+
+```bazelrc
+build:persistent --remote_instance_name=<project-id>
+build:persistent --experimental_remote_mark_tool_inputs
+```
+
+```bash
+bazel build --config=hermetiq --config=persistent //...
+```
+
+- **Every remote action runs in the pool's runner image.** The scheduler ignores
+  the `container-image` property for this instance name. Set
+  `spec.images.runner` on the pool to the image your build needs.
+- **The flag changes the cache key** of each action that can use a persistent
+  worker. The first build with it recompiles those actions.
+- **Use the flag and the instance name together.** With only the instance name,
+  the build runs in the pool without persistent workers. With only the flag, the
+  actions go to your other pools, where no worker matches their platform, and
+  they fail with `No workers exist`. If `scheduler.actionRouter` has a
+  catch-all, they run there instead, without persistent workers.
+
+## Limits
+
+- **Rules that use Bazel's JSON worker protocol are not supported.** Bazel
+  doesn't tell the remote side which protocol a rule needs, so those actions
+  fail. Give their targets `exec_properties = {"persistentWorkerProtocol":
+  "json"}` to run them without a persistent worker.
+- **Builds share persistent workers.** One started by a build can serve the next
+  build that uses the same tool. Don't let builds you don't trust use the
+  pool's instance name.
+
+## Sizing
+
+| Value | Default | What it does |
+|---|---|---|
+| `persistentWorkers.concurrency` | `8` | Slots in a pod: how many actions it runs at once. Keep the pool's autoscaling `threshold` equal to it. |
+| `persistentWorkers.maximumPersistentWorkers` | `16` | Persistent workers a pod keeps, busy and idle together. When it needs another, it stops the one that has been idle longest. |
+| `persistentWorkers.sessionLeaseDuration` | `60s` | How long persistent workers outlive a `bb_worker` that crashed. |
+
+Each tool needs its own persistent worker, and many builds use several tools. A
+Kotlin build, for example, uses the Kotlin compiler, the Java compiler and a
+dependency merger. With `maximumPersistentWorkers` equal to `concurrency`, the
+tools keep replacing each other and little is gained. Use at least twice the
+concurrency.
+
+Every persistent worker uses memory in the runner container, and how much depends
+on the tool. In the Dagger build, 16 of them peaked at about 12 GiB.
+
+## Check that it works
+
+`bb_worker` counts its calls to the runner. These two queries show how many
+persistent workers it started and how many actions they ran:
+
+```promql
+sum(increase(grpc_client_handled_total{grpc_service="buildbarn.runner.PersistentRunner", grpc_method="CreateSession"}[1h]))
+sum(increase(grpc_client_handled_total{grpc_service="buildbarn.runner.PersistentRunner", grpc_method="ExecuteInPersistentWorker"}[1h]))
+```
+
+The second number should be many times the first. If both are empty, no action
+used a persistent worker: check the Bazel flag, and that your rules support
+persistent workers. If they are close together, raise
+`maximumPersistentWorkers`.
+
+| Symptom | Cause |
+|---|---|
+| `helm upgrade` says an image needs both repository and tag | There is no default image. Set both, for both containers. |
+| The pool's pods restart with `unknown field "enablePersistentWorkers"` | The pool runs an upstream `bb-worker` image. Remove `spec.images.worker` and `spec.images.runnerInstaller` from the pool. |
+| The build waits and no pod starts | The prefix in the pool's autoscaling query doesn't match `instanceNamePrefix`. |
+| `No workers exist for instance name prefix ...` | The build has the flag but not the pool's instance name. |
+
+## Turn it off
+
+Delete the pool first, because it reads a ConfigMap that the chart removes:
+
+```bash
+kubectl delete rbeworker worker-persistent -n hermetiq
+```
+
+Then set `persistentWorkers.enabled: false` and upgrade. Builds that still use
+the instance name go back to your other pools, so remove
+`--experimental_remote_mark_tool_inputs` from them.
+
+## Where the worker support comes from
+
+Mauricio Galindo ([mauriciogg](https://github.com/mauriciogg)) wrote the original
+persistent worker support for Buildbarn and proposed it upstream in
+[buildbarn/bb-remote-execution#255](https://github.com/buildbarn/bb-remote-execution/pull/255).
+That pull request is still open.
+
+[Hermetiq's fork](https://github.com/Hermetiq/bb-remote-execution) includes its
+commits with their original authorship, merged in
+[aacc680](https://github.com/Hermetiq/bb-remote-execution/commit/aacc6801232d38847b9d2b372ddcbd050c361289).
+We added these changes on top, and we intend to contribute them upstream:
+
+| Commit | Change |
+|---|---|
+| [bfbfb6a](https://github.com/Hermetiq/bb-remote-execution/commit/bfbfb6a74b3aa5464f2f25e74f8d3fe82a6b4133) | Share persistent workers between a pod's slots, replace ones that exited while idle, and stop ones left behind by a `bb_worker` that crashed |
+| [cb1c20c](https://github.com/Hermetiq/bb-remote-execution/commit/cb1c20cbc3b59e2e9d018f9c350c2c50a1ea43bf) | Start a new persistent worker when one exits just before it gets an action |
+| [a74b9c3](https://github.com/Hermetiq/bb-remote-execution/commit/a74b9c3619a2e3a227d026b4779f79bf59ce4fc6) | Remove hidden files between actions |
+| [55bee42](https://github.com/Hermetiq/bb-remote-execution/commit/55bee42ce7a67c00e9faaa52afa158f504eeb3ab) | Stop using a persistent worker whose tool files were changed |
+| [0635525](https://github.com/Hermetiq/bb-remote-execution/commit/0635525ff77576f0b0d9d3b3f51a6ebc44c4ab42) | Free the slot when a stopped persistent worker's directory can't be removed |
+| [de4c6e0](https://github.com/Hermetiq/bb-remote-execution/commit/de4c6e016f11a7fbbb15933459eedae312d55083) | Stop a persistent worker when `bb_worker` doesn't learn whether it started |
+
+When upstream Buildbarn supports persistent workers, its settings may differ from
+the ones here.

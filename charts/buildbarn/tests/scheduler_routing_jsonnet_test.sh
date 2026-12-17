@@ -68,6 +68,32 @@ root_router["custom"] = root_router["custom"].replace("common.maximumMessageSize
 routers.append(root_router)
 queue_sets = [[], [{"instanceNamePrefix": "project", "platform": platform, "sizeClasses": [1, 2]}]]
 
+persistent_workers = {
+    "enabled": True,
+    "images": {
+        "worker": {"repository": "example.com/bb-worker", "tag": "v1"},
+        "runnerInstaller": {"repository": "example.com/bb-runner-installer", "tag": "v1"},
+    },
+}
+persistent_platform = {"properties": [{"name": "pool", "value": "persistent-workers"}]}
+
+
+def check_persistent_routing(enabled, disabled):
+    """Enabling persistentWorkers adds one route and one queue. Every other
+    instance name keeps the router and queues the release had without it."""
+    outer = enabled["actionRouter"]["demultiplexing"]
+    assert outer["platformKeyExtractor"] == {"static": {}}, "must ignore Bazel's persistentWorkerKey"
+    assert outer["defaultActionRouter"] == disabled["actionRouter"]
+    backend, = outer["backends"]
+    assert (backend["instanceNamePrefix"], backend["platform"]) == ("persistent-workers", {})
+    assert backend["actionRouter"]["simple"]["platformKeyExtractor"] == {"static": persistent_platform}
+    assert enabled["predeclaredPlatformQueues"] == [{
+        "instanceNamePrefix": "persistent-workers", "platform": persistent_platform, "sizeClasses": [0],
+    }] + disabled.get("predeclaredPlatformQueues", [])
+    rest = ("actionRouter", "predeclaredPlatformQueues")
+    assert {k: v for k, v in enabled.items() if k not in rest} == {k: v for k, v in disabled.items() if k not in rest}
+
+
 for router in routers:
     for queues in queue_sets:
         values = {
@@ -75,6 +101,9 @@ for router in routers:
             "scheduler": {"actionRouter": router, "predeclaredPlatformQueues": queues},
         }
         inline = evaluate(values)
+        persistent_values = copy.deepcopy(values)
+        persistent_values["persistentWorkers"] = persistent_workers
+        check_persistent_routing(evaluate(persistent_values), inline)
         reloading_values = copy.deepcopy(values)
         reloading_values["scheduler"]["configurationReloadInterval"] = "30s"
         reloading_values["scheduler"]["handover"] = {"cdcCompatibleFork": True}
@@ -82,6 +111,8 @@ for router in routers:
         assert inline["actionRouter"] == reloading["actionRouter"], router["mode"]
         assert inline.get("predeclaredPlatformQueues", []) == reloading["predeclaredPlatformQueues"], router["mode"]
         assert reloading["configurationReloadInterval"] == "30s"
+        reloading_values["persistentWorkers"] = persistent_workers
+        check_persistent_routing(evaluate(reloading_values), reloading)
         if router["mode"] == "custom":
             analyzer = reloading["actionRouter"]["simple"]["initialSizeClassAnalyzer"]
             expected = str(inline["maximumMessageSizeBytes"] // 1024 // 1024) + "s"
