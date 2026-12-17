@@ -1921,10 +1921,14 @@ scheduler:
 ```
 
 [Pod annotations](#pod-annotations) lists what the annotation does not block.
-To roll out a new scheduler configuration without losing the queue, see
-[scheduler handover](#optional-configuration-reload-and-scheduler-handover).
+To restart the scheduler without losing the queue, see
+[Upgrade the Buildbarn scheduler while builds run](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md).
 
 ### Optional configuration reload and scheduler handover
+
+[Upgrade the Buildbarn scheduler while builds run](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md)
+covers turning these features on, checking them, and troubleshooting. This
+section lists what the chart requires.
 
 Both features are disabled by default. They retain inline routing, the normal
 pod permissions and restart strategy unless you explicitly opt in:
@@ -1939,8 +1943,9 @@ scheduler:
 The default upstream scheduler image does not support these options. To enable
 them, supply a scheduler image built from the handover/reload implementation in
 Hermetiq's `bb-remote-execution` fork. Handover also needs a matching
-`bb-scheduler-coordinator` image and Kubernetes native sidecar support
-(Kubernetes 1.29+ with `SidecarContainers` enabled). Keep these settings in a
+`bb-scheduler-coordinator` image. Neither image is in the public registry yet;
+ask support@hermetiq.com for access. Handover also needs Kubernetes native
+sidecar support (Kubernetes 1.29+ with `SidecarContainers` enabled). Keep these settings in a
 separate environment override; publishing or upgrading the chart alone does
 not activate them.
 
@@ -1994,6 +1999,31 @@ handover cannot transfer state from a scheduler running without it: apply it
 when builds are idle. Subsequent handover-enabled rollouts can transfer queued
 and running work. This does not preserve queue state through scheduler crashes or
 node loss.
+
+With one replica, draining the scheduler's node makes the leader wait for its
+replacement Pod before it hands over. To have a Pod ready instead, run a
+standby. It forwards every request to the leader, so clients and workers can
+reach either Pod:
+
+```yaml
+scheduler:
+  replicas: 2
+  podAntiAffinity:
+    enabled: true
+  podDisruptionBudget:
+    enabled: true
+  handover:
+    enabled: true
+```
+
+Only raise `scheduler.replicas` together with handover. Without it each Pod
+keeps its own queue, and the Service splits clients and workers between them.
+
+After a handover the old Pod keeps relaying open streams for up to
+`relayDrainPeriod`. Early builds of the fork also keep counting the work they
+handed over in their metrics until they exit, so autoscalers that sum scheduler
+metrics, such as the RbeWorker ones, can ask for more workers than the queue
+needs.
 
 Handover requires a mounted ServiceAccount token for the coordinator's
 Kubernetes API access. Leave `scheduler.automountServiceAccountToken` null

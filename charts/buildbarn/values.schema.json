@@ -193,6 +193,7 @@
             "type": "object",
             "properties": {
               "podAnnotations": {"type": "object"},
+              "podAntiAffinity": {"type": "object", "properties": {"enabled": {"type": "boolean"}}},
               "actionRouter": {
                 "type": "object",
                 "properties": {

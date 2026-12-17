@@ -36,6 +36,8 @@ annotations:
       description: "frontend.jwks.allowAnonymous and metadataExtractionExpression, configurable CAS and Action Cache read and FindMissingBlobs authorizers, and browser.backendAuth.oauth2 so bb-browser can read CAS when anonymous access is off; see docs/entra-id.md"
     - kind: fixed
       description: "Changing storage.replicas with helm upgrade no longer restarts every storage pod. The storage checksum is rendered with the shard count recorded on the StatefulSet (hermetiq.com/storage-checksum-shards); the first upgrade records the live replica count, so the checksum stays as it is and the upgrade restarts no storage pod. Offline renders (helm template, Argo CD) still restart storage on a shard-count change"
+    - kind: added
+      description: "scheduler.podAntiAffinity.enabled, off by default, prefers a different node for each scheduler Pod. The README describes running a standby scheduler with scheduler.handover"
 
 keywords:
   - buildbarn
