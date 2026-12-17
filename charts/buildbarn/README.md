@@ -1557,6 +1557,10 @@ same `storage.replicas`.
 Add storage pods one at a time. Running pods learn of a new one when they next
 restart; until then they cannot hand it items, and frontends fill it instead.
 
+For how the two copies are placed, how a restarted pod catches up, and what
+is not handled yet, see the
+[design summary](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/buildbarn-storage-two-copies.md).
+
 ### Sharding settings for custom storage images
 
 **Values:** `storage.sharding.extraConfig`. Empty by default.

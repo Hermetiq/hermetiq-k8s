@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1520" height="800" viewBox="0 0 1520 800" xmlns="http://www.w3.org/2000/svg" role="img">
+  <title>A rolling restart with two copies</title>
+  <desc>While storage-2 restarts, the frontend writes item X to storage-1 only and leaves a hint there. When storage-2 is back, storage-1 copies item X to it. storage-2 reports ready only once no other storage pod holds a hint for it, and Kubernetes restarts storage-1 after that.</desc>
+  <defs>
+    <style>
+  .t{font-family:'Noto Sans','DejaVu Sans',sans-serif;fill:#0F172A}
+  .h1{font-size:28px;font-weight:700}
+  .sub{font-size:15px;fill:#475569}
+  .zone{font-size:12.5px;font-weight:700;letter-spacing:1.6px;fill:#475569}
+  .pt{font-size:19px;font-weight:700}
+  .bt{font-size:16px;font-weight:700}
+  .pod{font-size:12.5px;font-weight:700}
+  .bs{font-size:13px;fill:#475569}
+  .load{font-size:13px;font-weight:700}
+  .num{font-size:13px;font-weight:700;fill:#ffffff;text-anchor:middle;dominant-baseline:central}
+  .leg{font-size:12.5px;fill:#334155}
+  .step{font-size:15px;fill:#1E293B}
+  .note{font-size:14px;fill:#334155}
+</style>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563EB"/></marker>
+    <marker id="agn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#059669"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748B"/></marker>
+  </defs>
+  <rect width="1520" height="800" fill="#ffffff"/>
+  <text class="t h1" x="40" y="54" text-anchor="start">A rolling restart with two copies</text>
+  <text class="t sub" x="40" y="82" text-anchor="start">How storage-2 gets the writes it missed before Kubernetes restarts the next storage pod, storage-1</text>
+  <line x1="1010" y1="28" x2="1044" y2="28" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <text class="t leg" x="1056" y="32" text-anchor="start">request from the frontend</text>
+  <line x1="1010" y1="50" x2="1044" y2="50" stroke="#059669" stroke-width="2.2" marker-end="url(#agn)"/>
+  <text class="t leg" x="1056" y="54" text-anchor="start">call from one storage pod to another</text>
+  <line x1="1010" y1="72" x2="1044" y2="72" stroke="#64748B" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#ag)"/>
+  <text class="t leg" x="1056" y="76" text-anchor="start">Kubernetes: readiness check or restart</text>
+  <rect x="1016" y="88" width="22" height="14" rx="3" fill="#F1F5F9" stroke="#64748B" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <text class="t leg" x="1056" y="100" text-anchor="start">dashed box: a pod that is down</text>
+  <rect x="40" y="124" width="460" height="390" rx="10" fill="#ffffff" stroke="#CBD5E1" stroke-width="1.4"/>
+  <text class="t pt" x="64" y="160" text-anchor="start">storage-2 is down</text>
+  <rect x="50" y="330" width="190" height="168" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text class="t zone" x="62" y="486" text-anchor="start">ZONE A</text>
+  <rect x="300" y="330" width="190" height="168" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text class="t zone" x="312" y="486" text-anchor="start">ZONE B</text>
+  <rect x="170" y="186" width="200" height="70" rx="8" fill="#ffffff" stroke="#94A3B8" stroke-width="1.4"/>
+  <text class="t bt" x="270" y="214" text-anchor="middle">Frontend</text>
+  <text class="t bs" x="270" y="236" text-anchor="middle">writes item X to its two pods</text>
+  <rect x="60" y="352" width="170" height="108" rx="8" fill="#F1F5F9" stroke="#64748B" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <text class="t bt" x="145" y="380" text-anchor="middle">storage-2</text>
+  <text class="t bs" x="145" y="402" text-anchor="middle">down for a restart</text>
+  <rect x="310" y="352" width="170" height="108" rx="8" fill="#ffffff" stroke="#94A3B8" stroke-width="1.4"/>
+  <text class="t bt" x="395" y="378" text-anchor="middle">storage-1</text>
+  <text class="t bs" x="395" y="400" text-anchor="middle">stores item X,</text>
+  <text class="t bs" x="395" y="418" text-anchor="middle">holds a hint for storage-2</text>
+  <line x1="225" y1="256" x2="162" y2="346" stroke="#2563EB" stroke-width="2.2" stroke-dasharray="2 5"/>
+  <circle cx="159" cy="350" r="8" fill="#DC2626" stroke="#ffffff" stroke-width="1.5"/>
+  <path d="M155.5,346.5 L162.5,353.5 M162.5,346.5 L155.5,353.5" stroke="#ffffff" stroke-width="2"/>
+  <text class="t leg" x="102" y="296" text-anchor="start">no answer</text>
+  <line x1="302" y1="256" x2="362" y2="350" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <line x1="344" y1="256" x2="438" y2="350" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <circle cx="332" cy="303" r="12" fill="#2563EB" stroke="#ffffff" stroke-width="2"/>
+  <text class="t num" x="332" y="303">1</text>
+  <circle cx="391" cy="303" r="12" fill="#2563EB" stroke="#ffffff" stroke-width="2"/>
+  <text class="t num" x="391" y="303">2</text>
+  <rect x="530" y="124" width="460" height="390" rx="10" fill="#ffffff" stroke="#CBD5E1" stroke-width="1.4"/>
+  <text class="t pt" x="554" y="160" text-anchor="start">storage-2 is back, but not ready</text>
+  <rect x="540" y="330" width="190" height="168" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text class="t zone" x="552" y="486" text-anchor="start">ZONE A</text>
+  <rect x="790" y="330" width="190" height="168" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text class="t zone" x="802" y="486" text-anchor="start">ZONE B</text>
+  <rect x="630" y="186" width="260" height="70" rx="8" fill="#ffffff" stroke="#94A3B8" stroke-width="1.4"/>
+  <text class="t bt" x="760" y="214" text-anchor="middle">Kubernetes</text>
+  <text class="t bs" x="760" y="236" text-anchor="middle">waits before it restarts the next pod</text>
+  <rect x="550" y="352" width="170" height="108" rx="8" fill="#ffffff" stroke="#94A3B8" stroke-width="1.4"/>
+  <text class="t bt" x="635" y="378" text-anchor="middle">storage-2</text>
+  <text class="t bs" x="635" y="400" text-anchor="middle">serves calls,</text>
+  <text class="t bs" x="635" y="418" text-anchor="middle">reports not ready</text>
+  <rect x="800" y="352" width="170" height="108" rx="8" fill="#ffffff" stroke="#94A3B8" stroke-width="1.4"/>
+  <text class="t bt" x="885" y="378" text-anchor="middle">storage-1</text>
+  <text class="t bs" x="885" y="400" text-anchor="middle">has item X,</text>
+  <text class="t bs" x="885" y="418" text-anchor="middle">holds a hint for storage-2</text>
+  <line x1="720" y1="256" x2="654" y2="350" stroke="#64748B" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#ag)"/>
+  <text class="t leg" x="704" y="314" text-anchor="start">not ready yet</text>
+  <line x1="800" y1="386" x2="722" y2="386" stroke="#059669" stroke-width="2.2" marker-end="url(#agn)"/>
+  <line x1="720" y1="430" x2="798" y2="430" stroke="#059669" stroke-width="2.2" marker-end="url(#agn)"/>
+  <circle cx="762" cy="386" r="12" fill="#059669" stroke="#ffffff" stroke-width="2"/>
+  <text class="t num" x="762" y="386">3</text>
+  <circle cx="758" cy="430" r="12" fill="#059669" stroke="#ffffff" stroke-width="2"/>
+  <text class="t num" x="758" y="430">4</text>
+  <rect x="1020" y="124" width="460" height="390" rx="10" fill="#ffffff" stroke="#CBD5E1" stroke-width="1.4"/>
+  <text class="t pt" x="1044" y="160" text-anchor="start">storage-2 is ready</text>
+  <rect x="1030" y="330" width="190" height="168" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text class="t zone" x="1042" y="486" text-anchor="start">ZONE A</text>
+  <rect x="1280" y="330" width="190" height="168" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text class="t zone" x="1292" y="486" text-anchor="start">ZONE B</text>
+  <rect x="1040" y="186" width="170" height="70" rx="8" fill="#ffffff" stroke="#94A3B8" stroke-width="1.4"/>
+  <text class="t bt" x="1125" y="214" text-anchor="middle">Frontend</text>
+  <text class="t bs" x="1125" y="236" text-anchor="middle">reads item X</text>
+  <rect x="1290" y="186" width="170" height="70" rx="8" fill="#ffffff" stroke="#94A3B8" stroke-width="1.4"/>
+  <text class="t bt" x="1375" y="214" text-anchor="middle">Kubernetes</text>
+  <text class="t bs" x="1375" y="236" text-anchor="middle">restarts the next pod</text>
+  <rect x="1040" y="352" width="170" height="108" rx="8" fill="#ffffff" stroke="#94A3B8" stroke-width="1.4"/>
+  <text class="t bt" x="1125" y="378" text-anchor="middle">storage-2</text>
+  <text class="t bs" x="1125" y="400" text-anchor="middle">reports ready,</text>
+  <text class="t bs" x="1125" y="418" text-anchor="middle">has item X</text>
+  <rect x="1290" y="352" width="170" height="108" rx="8" fill="#F1F5F9" stroke="#64748B" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <text class="t bt" x="1375" y="380" text-anchor="middle">storage-1</text>
+  <text class="t bs" x="1375" y="402" text-anchor="middle">down for a restart</text>
+  <line x1="1375" y1="256" x2="1375" y2="350" stroke="#64748B" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#ag)"/>
+  <line x1="1125" y1="256" x2="1125" y2="350" stroke="#2563EB" stroke-width="2.2" marker-end="url(#ab)"/>
+  <circle cx="1375" cy="300" r="12" fill="#64748B" stroke="#ffffff" stroke-width="2"/>
+  <text class="t num" x="1375" y="300">5</text>
+  <circle cx="1125" cy="300" r="12" fill="#2563EB" stroke="#ffffff" stroke-width="2"/>
+  <text class="t num" x="1125" y="300">6</text>
+  <circle cx="54" cy="562" r="12" fill="#2563EB" stroke="#ffffff" stroke-width="2"/>
+  <text class="t num" x="54" y="562">1</text>
+  <text class="t step" x="78" y="567" text-anchor="start">While storage-2 is down, the frontend writes item X. storage-1 stores it, and storage-2 does not answer.</text>
+  <circle cx="54" cy="598" r="12" fill="#2563EB" stroke="#ffffff" stroke-width="2"/>
+  <text class="t num" x="54" y="598">2</text>
+  <text class="t step" x="78" y="603" text-anchor="start">The frontend asks storage-1 to hold a hint: a note to copy item X to storage-2.</text>
+  <circle cx="54" cy="634" r="12" fill="#059669" stroke="#ffffff" stroke-width="2"/>
+  <text class="t num" x="54" y="634">3</text>
+  <text class="t step" x="78" y="639" text-anchor="start">storage-2 starts and serves calls again. storage-1 copies item X to it and drops the hint.</text>
+  <circle cx="54" cy="670" r="12" fill="#059669" stroke="#ffffff" stroke-width="2"/>
+  <text class="t num" x="54" y="670">4</text>
+  <text class="t step" x="78" y="675" text-anchor="start">storage-2 asks every other storage pod how many hints it holds for storage-2. It reports ready once none holds any and it has served calls for 40 seconds.</text>
+  <circle cx="54" cy="706" r="12" fill="#64748B" stroke="#ffffff" stroke-width="2"/>
+  <text class="t num" x="54" y="706">5</text>
+  <text class="t step" x="78" y="711" text-anchor="start">Kubernetes restarts the next pod, storage-1, only after storage-2 reports ready.</text>
+  <circle cx="54" cy="742" r="12" fill="#2563EB" stroke="#ffffff" stroke-width="2"/>
+  <text class="t num" x="54" y="742">6</text>
+  <text class="t step" x="78" y="747" text-anchor="start">While storage-1 is down, the frontend reads item X from storage-2.</text>
+</svg>
