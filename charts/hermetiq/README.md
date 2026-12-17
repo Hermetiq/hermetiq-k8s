@@ -1117,35 +1117,19 @@ has the partition arithmetic for long retention windows.
 |---|---|---|---|
 | `partition-maintenance` | `partitionMaintenance` | `0 1 * * *` | `pg_partman` maintenance for the analytics tables |
 | `progresses-partition-maintenance` | `progressesPartitionMaintenance` | `15 * * * *` | The same for `public.progresses` |
-<<<<<<< HEAD
-| `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Refreshes the hourly rollups shared by every target-trends window |
-| `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | Disabled (`""`) | Optional extra legacy schedule; repeats the same all-window refresh |
-| `olap-ship` | `olap.clickhouse.ship` | `15 * * * *`, only with `olap.clickhouse.enabled` | Loads finished builds into ClickHouse; see [Loading finished builds](#loading-finished-builds) |
-=======
 | `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Folds finished builds into the hourly target, critical-path and test trend rollups, and fills retained history newest first. By default a build is counted two hours after it finishes. |
 | `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | Disabled (`""`) | Optional second schedule for the same refresh; usually leave it disabled |
->>>>>>> origin/clickhouse-step-0
+| `olap-ship` | `olap.clickhouse.ship` | `15 * * * *`, only with `olap.clickhouse.enabled` | Loads finished builds into ClickHouse; see [Loading finished builds](#loading-finished-builds) |
 
 Target refresh uses a five-minute per-statement limit, a 45-minute Kubernetes
 active deadline, and no immediate failed-Job retries. The hourly schedule tries
 again on its next tick. `statementTimeout`, `activeDeadlineSeconds` and
 `backoffLimit` can be overridden under `targetTrendsRefresh`.
 
-<<<<<<< HEAD
-The refresh algorithm and its command-level budget depend on the BEP image's
-`dbadmin` implementation; updating the chart alone does not change the command
-inside an older image. By default the chart passes only the existing
-`--statement-timeout` flag so images without the new optional flags still start.
-Those images remain bounded
-by Kubernetes' 45-minute active deadline; the updated image also applies its
-40-minute command default. A scheduled refresh can continue remaining history
-on subsequent runs.
-=======
 Each refresh pass stops after 40 minutes and commits as it goes, so the next
 run continues where it left off. Turning `targetTrendsRefresh` off stops
 target, critical-path and test trends from updating. The CronJobs run the
 schema bootstrap image (`images.bepNats.bootstrapTag`).
->>>>>>> origin/clickhouse-step-0
 
 `targetTrendsRefresh.closedDuration` optionally passes `--closed-duration` to
 both refresh schedules. Leave it empty for older images; images supporting
@@ -1485,7 +1469,8 @@ or a table's sort key, it changes nothing, names each difference and fails the
 Job, which fails the install or upgrade. Running it again with nothing to
 change is safe.
 
-`topology` accepts only `single` (one server) in this release.
+`topology` accepts `single` (one self-hosted server, the default) or `cloud`
+(ClickHouse Cloud, where `MergeTree` tables are stored as `SharedMergeTree`).
 
 ### Loading finished builds
 

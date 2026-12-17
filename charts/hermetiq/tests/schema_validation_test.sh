@@ -202,6 +202,8 @@ expect_schema_failure 'olap.bigquery.alerts.groupBy=["namespace","namespace"]' \
   "groupBy: array items\[0,1\] must be unique|groupBy': items at 0 and 1 are equal"
 # ClickHouse offers only the topologies whose tests pass, takes its password
 # only from a Secret, and names its database with an identifier.
+expect_schema_success --set-json 'olap.clickhouse.topology="single"'
+expect_schema_success --set-json 'olap.clickhouse.topology="cloud"'
 expect_schema_failure 'olap.clickhouse.topology="cluster"' \
   "topology.*(one of|enum|must be)"
 expect_schema_failure 'olap.clickhouse.password="plain-text"' \

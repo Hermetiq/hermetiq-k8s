@@ -367,7 +367,8 @@ olap:
       password:
         existingSecret: ""
         existingSecretKey: password
-    # Only single is supported in this release.
+    # Server topology: single (one self-hosted server) or cloud (ClickHouse
+    # Cloud, where MergeTree tables are stored as SharedMergeTree).
     topology: single
     # For an https url whose certificate a private CA signed: a Secret
     # holding the CA bundle in PEM.

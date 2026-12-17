@@ -495,7 +495,32 @@ tests:
       - template: templates/validate.yaml
         notFailedTemplate: {}
 
-  - it: offers only the single topology
+  - it: accepts the cloud topology
+    set:
+      olap.clickhouse:
+        enabled: true
+        url: https://clickhouse.example.com:8443
+        topology: cloud
+        password:
+          existingSecret: clickhouse-auth
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        equal:
+          path: spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_TOPOLOGY")].value
+          value: cloud
+      - template: templates/cronjobs.yaml
+        documentSelector:
+          path: metadata.name
+          value: olap-ship
+        equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[?(@.name == "QUERY_OLAP_CH_TOPOLOGY")].value
+          value: cloud
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_CH_TOPOLOGY")].value
+          value: cloud
+
+  - it: rejects the cluster topology
     set:
       olap.clickhouse:
         enabled: true

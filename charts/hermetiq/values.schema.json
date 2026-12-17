@@ -250,7 +250,8 @@
             "topology": {
               "type": "string",
               "enum": [
-                "single"
+                "single",
+                "cloud"
               ]
             },
             "caCertificate": {
