@@ -78,6 +78,12 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 **Production readiness**
 
 - [Large-scale deployments (10 TiB cache / 5–10 shards)](#large-scale-deployments-10-tib-cache--510-shards)
+- [High availability for storage](#high-availability-for-storage)
+  (experimental): two copies of every item, so builds continue while a storage
+  pod is down. [How it works](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/buildbarn-storage-high-availability.md)
+- [Scheduler handover and standby](#optional-configuration-reload-and-scheduler-handover)
+  (experimental): upgrade the scheduler, or drain its node, without losing the
+  queue. [Guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md)
 - [DIY mirrored storage (advanced)](#diy-mirrored-storage-advanced)
 - [In-cluster mutual TLS](#in-cluster-mutual-tls)
 - [Security and availability hardening](#security-and-availability-hardening):
@@ -1544,6 +1550,9 @@ rolls the storage pods.
 
 **Values:** `storage.replication`, `storage.failureDomain`. Off by default.
 
+> **Experimental.** The values, images and behavior may change in a future
+> release.
+
 With `storage.replication.enabled: true`, the frontend, scheduler and workers
 write to two storage pods by default. If one pod is down, these clients can
 read items present on the other pod and continue writing there. Clients place
@@ -2061,6 +2070,9 @@ To restart the scheduler without losing the queue, see
 [Upgrade the Buildbarn scheduler while builds run](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md)
 covers turning these features on, checking them, and troubleshooting. This
 section lists what the chart requires.
+
+> **Experimental.** Scheduler handover, including running a standby, may change in
+> a future release, as may its values and images.
 
 Both features are disabled by default. They retain inline routing, the normal
 pod permissions and restart strategy unless you explicitly opt in:

@@ -479,10 +479,11 @@ storage:
   #     worker: {replicationFactor: 2}
   sharding:
     extraConfig: {}
+  # Experimental: this may change in a future release.
   # Selected clients try to write each item to two pods. They can read a surviving
   # copy and write to one pod while its peer is down. Use compatible storage,
-  # scheduler, worker and runnerInstaller builds, including persistentWorkers.images
-  # when that pool is enabled. Allow roughly twice the disk for the same retention.
+  # scheduler, worker and runnerInstaller builds, also in RbeWorkers that set
+  # spec.images. Allow roughly twice the disk for the same retention.
   # Set grpcClient.keepalive so clients detect a silent node.
   #
   # Enabling it rolls storage and lowers persistent stores' minimum checkpoint
@@ -1560,6 +1561,7 @@ scheduler:
   # (kubectl rollout restart); until then it is reported by
   # buildbarn_scheduler_predeclared_platform_queues_pending_restart.
   configurationReloadInterval: ""
+  # Experimental: this may change in a future release.
   # Optional zero-downtime blue/green handover for scheduler rollouts (Phase 1).
   # Disabled by default; requires a compatible fork scheduler image and a
   # matching coordinator image. Keep opt-in images/settings in environment

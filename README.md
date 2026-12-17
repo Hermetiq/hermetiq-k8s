@@ -537,8 +537,8 @@ For Bazel client examples, start with [`examples/README.md`](examples/README.md)
 | [`docs/buildbarn-storage-model.md`](docs/buildbarn-storage-model.md) | Storage sizing, sharding, and eviction model |
 | [`docs/buildbarn-storage-operations.md`](docs/buildbarn-storage-operations.md) | Buildbarn storage lifecycle and runbooks |
 | [`docs/buildbarn-block-storage.md`](docs/buildbarn-block-storage.md) | Raw block-device deployment guidance |
-| [`docs/buildbarn-storage-high-availability.md`](docs/buildbarn-storage-high-availability.md) | Buildbarn storage replication, how clients use surviving copies during a shard outage, and what readiness checks during a rolling restart |
-| [`docs/scheduler-handover.md`](docs/scheduler-handover.md) | Upgrading the Buildbarn scheduler without losing its queue, and changing queues and routing without a restart |
+| [`docs/buildbarn-storage-high-availability.md`](docs/buildbarn-storage-high-availability.md) | Experimental: Buildbarn storage replication, how clients use surviving copies during a shard outage, and what readiness checks during a rolling restart |
+| [`docs/scheduler-handover.md`](docs/scheduler-handover.md) | Upgrading the Buildbarn scheduler without losing its queue (experimental), and changing queues and routing without a restart |
 | [`docs/iscc-size-classes.md`](docs/iscc-size-classes.md) | Initial Size Class Cache design and operations |
 | [`docs/bb-clientd.md`](docs/bb-clientd.md) | bb_clientd local cache and lazy Bazel outputs on developer machines |
 | [`docs/mcp-authentication.md`](docs/mcp-authentication.md) | MCP chart authentication, resource audiences, and IdP requirements |

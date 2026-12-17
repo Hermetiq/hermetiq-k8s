@@ -17,7 +17,7 @@ annotations:
     - kind: added
       description: "Document how to recover storage PVCs after a confirmed node power loss and how to tune storage pod eviction with storage.tolerations."
     - kind: added
-      description: "Opt-in storage.replication lets selected clients read a surviving copy and write during a single-shard outage. Enabling it rolls storage and requires compatible storage, scheduler, worker and runner installer images. The chart checks component overrides and applies frontend repair tuning without rolling other workloads."
+      description: "Experimental: storage.replication, off by default, lets selected clients read a surviving copy and write during a single-shard outage. Enabling it rolls storage and requires compatible storage, scheduler, worker and runner installer images. The chart checks component overrides and applies frontend repair tuning without rolling other workloads."
     - kind: added
       description: "Advertise HTTP/2 on the scheduler worker Service port for external gRPC workers. The kgateway example restricts the worker method by JWT identity and source network."
     - kind: added
@@ -43,7 +43,7 @@ annotations:
     - kind: fixed
       description: "Changing storage.replicas with helm upgrade no longer restarts every storage pod. The storage checksum is rendered with the shard count recorded on the StatefulSet (hermetiq.com/storage-checksum-shards); the first upgrade records the live replica count, so the checksum stays as it is and the upgrade restarts no storage pod. Offline renders (helm template, Argo CD) still restart storage on a shard-count change"
     - kind: added
-      description: "scheduler.podAntiAffinity.enabled, off by default, prefers a different node for each scheduler Pod. The README describes running a standby scheduler with scheduler.handover"
+      description: "scheduler.podAntiAffinity.enabled, off by default, prefers a different node for each scheduler Pod. The README describes running a standby scheduler with scheduler.handover, which is experimental"
 
 keywords:
   - buildbarn
