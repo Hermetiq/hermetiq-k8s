@@ -1464,6 +1464,16 @@ as loaded. A batch whose counts disagree is removed from ClickHouse and its
 builds load again in a later batch. A failed run fails its Job
 (`backoffLimit: 0`) and the next hourly run carries on from there.
 
+Batch size adjusts itself to how many targets and tests your builds have. A
+batch whose PostgreSQL read runs past the mover's 10-minute statement timeout
+is dropped and its builds load again in batches half its size. After that,
+each batch grows or shrinks according to how long its reads took, and the
+next run starts at the last size that worked. The mover's own PostgreSQL
+session uses `work_mem = 256MB` and up to 4 parallel workers per query
+(`QUERY_OLAP_CH_SHIP_WORK_MEM`, `QUERY_OLAP_CH_SHIP_PARALLEL_WORKERS`), so
+size the database for one such session alongside the API's. No other
+connection's settings change.
+
 ### Parity, shadow reads, and serving queries
 
 Before turning on `olap.clickhouse.serveReads`, you can verify the loaded data:
