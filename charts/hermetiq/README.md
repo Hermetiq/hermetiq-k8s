@@ -1404,7 +1404,7 @@ supported analytics queries to ClickHouse once the mover has caught up.
 
 You run the server; the chart creates no ClickHouse resources. It needs:
 
-- ClickHouse 26.8 or later, reachable from the chart's namespace over HTTP or
+- ClickHouse 26.6 or later, reachable from the chart's namespace over HTTP or
   HTTPS (port 8123 or 8443 by default).
 - A writer user (for `ensure-schema` and `olap-ship`) whose password is in a
   Kubernetes Secret, and optionally a separate read-only user

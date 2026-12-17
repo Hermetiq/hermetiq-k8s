@@ -342,7 +342,7 @@ olap:
     # migrate, runs the olap-ship CronJob (`dbadmin olap-ship`) every hour,
     # and wires the API Deployment to probe publication freshness and
     # optionally serve analytics reads (`serveReads: true`) or run shadow
-    # comparisons (`shadow`). Bring your own server: ClickHouse 26.8 or later,
+    # comparisons (`shadow`). Bring your own server: ClickHouse 26.6 or later,
     # with a database and a user as the README describes. A failed schema run
     # fails the schema Job, and with it the upgrade. Needs application images
     # 1.1.1 or later.
