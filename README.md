@@ -134,6 +134,9 @@ execution backend, with storage and worker pools sized for your workloads.
   running actions to the new Pod. On a cluster with about 200 actions in flight, it
   took 2 to 4 seconds, and every action finished without a retry. A standby takes
   over when a node is drained, and queues and routing can change without a restart.
+- **Run upstream Buildbarn's images, or ours.** The chart defaults to Hermetiq's
+  signed builds of Buildbarn, which these three experimental features need.
+  [Upstream's images](charts/buildbarn/README.md#images) run everything else.
 - **Run Docker-dependent tests remotely.** Optional Docker-in-Docker and Sysbox
   fleets support Testcontainers suites, with image preloading and registry
   mirrors to reduce startup overhead.
@@ -257,7 +260,7 @@ This guide uses the following chart bundle:
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
 | Hermetiq |       `1.1.0` |             `1.1.0` |
-| Buildbarn |       `1.1.0` |  `20261118T120531Z` |
+| Buildbarn |       `1.1.0` |     `v1.2.0-beta.1` |
 | BB Worker Operator |       `1.1.1` |            `v1.1.1` |
 
 Run the three charts at these versions together. Hermetiq reads the

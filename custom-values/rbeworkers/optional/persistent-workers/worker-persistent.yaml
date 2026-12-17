@@ -53,10 +53,7 @@ spec:
   images:
     # worker and runnerInstaller have to be builds of Hermetiq's fork of
     # bb-remote-execution. They default to images.worker and
-    # images.runnerInstaller in the Buildbarn values. If those are upstream's,
-    # set the fork's here, from the same release as images.scheduler:
-    # worker: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker:v<release>
-    # runnerInstaller: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer:v<release>
+    # images.runnerInstaller in the Buildbarn values, which are.
     runner: ghcr.io/catthehacker/ubuntu:act-22.04@sha256:5f9c35c25db1d51a8ddaae5c0ba8d3c163c5e9a4a6cc97acd409ac7eae239448
     volumeInit: busybox:1.31.1-uclibc
   pod:

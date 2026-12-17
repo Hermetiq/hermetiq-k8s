@@ -122,10 +122,10 @@ do share the pod's slots, memory and `maximumCount`.
 
 - Scheduler, worker and runner installer images built from
   [Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),
-  `v<release>` below. Use a release that includes
-  [bb-remote-execution#49](https://github.com/Hermetiq/bb-remote-execution/pull/49).
-  The upstream images reject these settings, so the chart and the operator refuse
-  them. Your other pools and storage can keep their images.
+  v1.2.0-beta.1 or later. They are the chart's defaults. If your values override
+  `images.scheduler`, `images.worker` or `images.runnerInstaller`, remove those
+  overrides, or point them at a Hermetiq release. Upstream's images reject these
+  settings, so the chart and the operator refuse them.
 - [bb-worker-operator](../../bb-worker-operator/README.md) 1.1.1 or later, with its
   CRD.
 - The same node requirements as the starter FUSE pools; see
@@ -136,24 +136,9 @@ do share the pod's slots, memory and `maximumCount`.
 
 ## Enable it
 
-Add this to your Buildbarn values and upgrade the release. Use the same release
-for all images.
+Add this to your Buildbarn values and upgrade the release.
 
 ```yaml
-images:
-  scheduler:
-    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler
-    tag: v<release>
-    digest: ""
-  worker:
-    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker
-    tag: v<release>
-    digest: ""
-  runnerInstaller:
-    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer
-    tag: v<release>
-    digest: ""
-
 persistentWorkers:
   enabled: true
 

@@ -189,29 +189,37 @@ config:
       cacheReplacementPolicy: LEAST_RECENTLY_USED
 
 images:
+  # storage, scheduler, worker and runnerInstaller are signed builds of
+  # Hermetiq's forks of bb-storage and bb-remote-execution, from the same
+  # release. Keep the four together: storage, the scheduler and the workers have
+  # to agree on where blobs live, and the persistentWorkers, storage.replication
+  # and scheduler.handover settings need these builds. Their tags are immutable;
+  # the comments give each image's digest. The other images are upstream
+  # Buildbarn's. Upstream's ghcr.io/buildbarn images also work for these four,
+  # without those features; see "Images" in the README.
   storage:
-    repository: ghcr.io/buildbarn/bb-storage
-    tag: 20261118T120531Z-06739f2
-    digest: "" # sha256:53f9b3834b6bc565bb1160e28f82d7750e00278413f89e9ebcee8519657a03ee
+    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-storage
+    tag: v1.2.0-beta.1
+    digest: "" # sha256:9a8f43f7939c0a8969cf19d614fca9a1db9a1317b9054e6ba5a07f424ab14ffa
     pullPolicy: IfNotPresent
   scheduler:
-    repository: ghcr.io/buildbarn/bb-scheduler
-    tag: 20261113T075319Z-f22e022
-    digest: "" # sha256:f8ff583267708354d2550e43c3b89c358d6e0c28fa5f4216521275b431db9fa8
+    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler
+    tag: v1.2.0-beta.1
+    digest: "" # sha256:73189649ed2daccda8a9f9817bbc215b601f5edba4e99b46dde68846b84655bd
     pullPolicy: IfNotPresent
   # Default worker and runner-installer images published into the
   # buildbarn-worker-config ConfigMap (workerImage / runnerInstallerImage) so
   # RbeWorker CRs without explicit spec.images.worker / spec.images.runnerInstaller
   # stay lockstep-aligned with the chart's storage and scheduler protocol.
   worker:
-    repository: ghcr.io/buildbarn/bb-worker
-    tag: 20261113T075319Z-f22e022
-    digest: "" # sha256:d90166553e03c4bc46c98d3b52efb437263ba35e1cfe855bf214da313f14000e
+    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker
+    tag: v1.2.0-beta.1
+    digest: "" # sha256:b1a81805c4a17f3acc84c4b036c500c8b753a3a38e1126da92bdd581bd4d9bab
     pullPolicy: IfNotPresent
   runnerInstaller:
-    repository: ghcr.io/buildbarn/bb-runner-installer
-    tag: 20261113T075319Z-f22e022
-    digest: "" # sha256:9261efdd72fb4e24896450104e04397402856beb5515d5891711877d0b0fc05c
+    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer
+    tag: v1.2.0-beta.1
+    digest: "" # sha256:388767a04af3dd161ae632c4db3d4ae155dc925ff5ea02ff6b9c411db00e761c
     pullPolicy: IfNotPresent
   browser:
     repository: ghcr.io/buildbarn/bb-browser
@@ -1545,8 +1553,8 @@ scheduler:
   # seconds notation; empty disables reloading. Zero, ms, m, and h are rejected.
   #
   # REQUIRES a bb-scheduler image built from Hermetiq's fork of
-  # bb-remote-execution, including CDC contentAddressableStorage support.
-  # Also set scheduler.handover.cdcCompatibleFork=true for that verified image.
+  # bb-remote-execution, including CDC contentAddressableStorage support, such
+  # as the default one (see scheduler.handover.cdcCompatibleFork).
   # The upstream ghcr.io/buildbarn/bb-scheduler image
   # rejects the configurationReloadInterval option and will not start.
   #
@@ -1573,10 +1581,10 @@ scheduler:
   handover:
     enabled: false
     # This chart emits CDC contentAddressableStorage, including for handover
-    # and reload. Set true only after selecting a fork image that implements
-    # both CDC and the requested fork features. It also covers
-    # scheduler.configurationReloadInterval; no fork image is selected for you.
-    cdcCompatibleFork: false
+    # and reload. The default images.scheduler implements both CDC and these
+    # features. Set false if you pin a fork image that doesn't: the render then
+    # fails while handover or scheduler.configurationReloadInterval is on.
+    cdcCompatibleFork: true
     # TLS identity shared by scheduler certificates. Peer connections dial
     # Pod IPs but verify this DNS SAN, including the coordinator's local Ping.
     peerServerName: scheduler

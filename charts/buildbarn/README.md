@@ -38,6 +38,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Migration guides](#migration-guides)
 - [What the chart installs](#what-the-chart-installs): workloads, service
   topology
+- [Images](#images): Hermetiq's builds by default, or upstream Buildbarn's
 - [Install prerequisites](#install-prerequisites): checklist
 - [Configure your values file](#configure-your-values-file): what to set,
   block by block
@@ -169,6 +170,43 @@ The chart follows Buildbarn's standard split:
 - `browser` provides the Buildbarn Browser UI. It reads CAS through the frontend on `:8980` and the Action Cache from the storage shards.
 - `remote-asset`, when enabled, serves the Bazel Remote Asset Fetch API and stores fetched blobs in CAS.
 - `bb-portal`, when enabled, serves the bb-portal build-event dashboard and BES endpoint (see [bb-portal](#bb-portal)).
+
+## Images
+
+**Values:** `images`.
+
+The storage, scheduler, worker and runner installer images default to
+Hermetiq's signed releases in `us-docker.pkg.dev/hermetiq-cloud/hermetiq-public`,
+built from its forks of
+[bb-storage](https://github.com/Hermetiq/bb-storage) and
+[bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution). The
+browser, remote asset and portal images are upstream Buildbarn's.
+
+You can run upstream Buildbarn's images from `ghcr.io/buildbarn` instead, from a
+release of 2 November 2026 or later. Everything else in this chart works with
+them, but not these experimental features, which need Hermetiq's builds:
+
+- [Persistent workers](docs/persistent-workers.md) (`persistentWorkers`)
+- [Scheduler handover](#optional-configuration-reload-and-scheduler-handover)
+  and configuration reload (`scheduler.handover`,
+  `scheduler.configurationReloadInterval`)
+- [Storage high availability](#high-availability-for-storage)
+  (`storage.replication`)
+
+The chart refuses these settings with upstream images, because those images
+reject them and don't start. To use upstream's images, set all four together,
+for example:
+
+```yaml
+images:
+  storage: {repository: ghcr.io/buildbarn/bb-storage, tag: 20261118T120531Z-06739f2}
+  scheduler: {repository: ghcr.io/buildbarn/bb-scheduler, tag: 20261113T075319Z-f22e022}
+  worker: {repository: ghcr.io/buildbarn/bb-worker, tag: 20261113T075319Z-f22e022}
+  runnerInstaller: {repository: ghcr.io/buildbarn/bb-runner-installer, tag: 20261113T075319Z-f22e022}
+```
+
+An `RbeWorker` that sets `spec.images.worker` needs a matching
+`spec.images.runnerInstaller` from the same build.
 
 ## Install prerequisites
 
@@ -1562,11 +1600,6 @@ the copies in different zones when they know the pods' zones and the ring
 spans more than one.
 
 ```yaml
-images: # built from Hermetiq's forks
-  storage: {repository: <registry>/bb-storage, tag: <tag>}
-  scheduler: {repository: <registry>/bb-scheduler, tag: <tag>}
-  worker: {repository: <registry>/bb-worker, tag: <tag>}
-  runnerInstaller: {repository: <registry>/bb-runner-installer, tag: <tag>} # same build as worker
 storage:
   replicas: 6
   replication:
@@ -1578,7 +1611,9 @@ storage:
     keepalive: {time: 10s, timeout: 5s, permitWithoutStream: true}
 ```
 
-- **Images:** stock Buildbarn images refuse these settings and do not start.
+- **Images:** the chart's default storage, scheduler, worker and runner
+  installer images are Hermetiq's builds, which support it. Stock Buildbarn
+  images refuse these settings and do not start.
   The chart refuses them for storage and for each component in
   `storage.replication.components`. The worker also needs the runner installer
   from its own build: the stock one starts, but rejects every action with
@@ -2086,10 +2121,9 @@ scheduler:
     enabled: false
 ```
 
-The default upstream scheduler image does not support these options. To enable
-them, supply a scheduler image built from the handover/reload implementation in
-Hermetiq's `bb-remote-execution` fork. Handover also needs a matching
-`bb-scheduler-coordinator` image. Neither image is in the public registry yet;
+The chart's default scheduler image, Hermetiq's build of `bb-remote-execution`,
+supports these options; upstream's does not. Handover also needs a matching
+`bb-scheduler-coordinator` image, which is not in the public registry yet;
 ask support@hermetiq.com for access. Handover also needs Kubernetes native
 sidecar support (Kubernetes 1.29+ with `SidecarContainers` enabled). Keep these settings in a
 separate environment override; publishing or upgrading the chart alone does
@@ -3231,8 +3265,8 @@ send the actions that can use one to `pool=persistent-workers`; every other acti
 goes to your other pools. The pools themselves are `RbeWorker`s, shared by all
 tenants or private to one. It needs `bb-scheduler`, `bb-worker` and
 `bb-runner-installer` images built from
-[Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution);
-the last two for those pools only. The fork builds on Mauricio Galindo's
+[Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),
+the last two for those pools only. The chart's default images are. The fork builds on Mauricio Galindo's
 [buildbarn/bb-remote-execution#255](https://github.com/buildbarn/bb-remote-execution/pull/255),
 and we intend to contribute our changes upstream.
 
@@ -4159,6 +4193,9 @@ templated pass-through values.
 The chart source in this package is licensed under the Apache License 2.0;
 see the packaged `LICENSE` file. The Buildbarn images it deploys from
 `ghcr.io/buildbarn` are Apache-2.0 open source maintained by the Buildbarn
-project. The optional Hermetiq grpc-cache-proxy sidecar image is proprietary
+project. Its default storage, scheduler, worker and runner installer images are
+built from Hermetiq's Apache-2.0 forks,
+[bb-storage](https://github.com/Hermetiq/bb-storage) and
+[bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution). The optional Hermetiq grpc-cache-proxy sidecar image is proprietary
 software distributed under the
 [Hermetiq Software License Agreement](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md).
