@@ -2126,9 +2126,10 @@ On termination, the proxy marks health not serving, waits 5 seconds for endpoint
 changes to propagate, then stops accepting new RPCs and gives active calls up to
 1800 seconds to finish. Cache events receive up to 5 more seconds to drain, and
 OTEL shutdown has its own 5-second timeout. The backend's native `preStop` sleep
-keeps it available for `drainDelaySeconds + rpcGracePeriodSeconds + 5` seconds
-(1810 by default), then SIGTERM starts its own graceful gRPC shutdown. Kubernetes
-enforces the final 1860-second pod deadline. Without the proxy, the backend
+keeps it accepting RPCs for `drainDelaySeconds + 5` seconds (10 by default),
+longer than the proxy does. Then SIGTERM starts its own graceful gRPC shutdown,
+which waits for the proxy's active calls. Kubernetes enforces the final
+1860-second pod deadline. Without the proxy, the backend
 sleeps only `drainDelaySeconds` before graceful shutdown; active calls use the
 remaining pod grace period. The RPC and event drain settings apply only to the
 proxy.
@@ -2142,8 +2143,9 @@ delay plus 15 seconds. Configure these values instead of the reserved proxy
 environment variables `SHUTDOWN_DRAIN_DELAY`, `SHUTDOWN_TIMEOUT` and
 `CACHE_EVENT_DRAIN_TIMEOUT`.
 
-The backend hook waits its full duration even if the proxy finishes early, so a
-terminating pod can retain resources for just over 30 minutes. Use a timeout
+A pod without active calls stops within seconds. One with a long-running call,
+such as an `Execute` that waits for a slow action, can retain its resources for
+just over 30 minutes. Use a timeout
 longer than the pod grace period for tools that wait for old pods to disappear;
 for example `helm upgrade --wait --timeout 35m` with the default budget. The
 Deployment progress deadline is at least 600 seconds and otherwise the pod grace

@@ -36,14 +36,14 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.terminationGracePeriodSeconds
 
-  - it: keeps the backend alive throughout the proxy RPC grace window
+  - it: keeps the backend accepting RPCs for longer than the proxy
     template: templates/deployment-frontend.yaml
     set:
       frontend.grpcCacheProxy.enabled: true
     asserts:
       - equal:
           path: spec.template.spec.containers[1].lifecycle.preStop.sleep.seconds
-          value: 1810
+          value: 10
       - notExists:
           path: spec.template.spec.containers[0].lifecycle
       - equal:
@@ -77,7 +77,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[1].lifecycle.preStop.sleep.seconds
-          value: 3615
+          value: 15
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: SHUTDOWN_DRAIN_DELAY, value: 10s}

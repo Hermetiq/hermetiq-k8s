@@ -31,7 +31,7 @@
 {{- $minimumGrace := add $shutdown.drainDelaySeconds 15 -}}
 {{- if .Values.frontend.grpcCacheProxy.enabled -}}
 {{- /* Include proxy RPCs, cache events, 5s OTEL shutdown and 15s headroom.
-       This also leaves time after the backend's drain + RPC + 5s preStop. */ -}}
+       The backend's shorter preStop and graceful stop run alongside. */ -}}
 {{- $minimumGrace = add $minimumGrace $shutdown.rpcGracePeriodSeconds $shutdown.eventDrainTimeoutSeconds 5 -}}
 {{- range $name := list "SHUTDOWN_DRAIN_DELAY" "SHUTDOWN_TIMEOUT" "CACHE_EVENT_DRAIN_TIMEOUT" -}}
 {{- if hasKey (default (dict) $.Values.frontend.grpcCacheProxy.env) $name -}}
