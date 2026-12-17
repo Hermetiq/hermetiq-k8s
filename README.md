@@ -153,6 +153,7 @@ Define and manage Buildbarn worker pools as Kubernetes resources.
 | [`custom-values/rbeworkers/`](custom-values/rbeworkers/) | Sample `RbeWorker` pools to apply after Buildbarn |
 | [`examples/`](examples/) | Bazel integrations, runner images, and validation projects |
 | [`tools/siso-bep/`](tools/siso-bep/) | Reports Siso (Chromium) builds to Hermetiq as Build Event Protocol events |
+| [`tools/siso-bep/cmd/buck2-bep/`](tools/siso-bep/cmd/buck2-bep/) | The same for Buck2 builds |
 | [`iac/gcp-analytics/`](iac/gcp-analytics/) | Optional OpenTofu module for the BigQuery analytics store, with its contract in [`iac/bundle/`](iac/bundle/). The bundle is generated with each Hermetiq release; don't edit it here |
 | [`docs/`](docs/) | Focused architecture and operational runbooks |
 

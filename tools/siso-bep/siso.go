@@ -83,7 +83,10 @@ func (b *sisoBuild) Describe(out *bep.Invocation) bool {
 // siso_output.
 func (b *sisoBuild) Collect(_ *bep.Invocation, result bep.Result) *bep.Report {
 	start, failures := b.startAndFailures(result)
-	report := &bep.Report{Start: start, Failures: failures}
+	report := &bep.Report{Start: start}
+	for _, f := range failures {
+		report.Failures = append(report.Failures, f.Message())
+	}
 	metrics, err := readSisoMetrics(filepath.Join(b.outDir, "siso_metrics.json"))
 	switch {
 	case err != nil:

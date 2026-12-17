@@ -62,7 +62,7 @@ func run(opts *options) int {
 	ctx := context.Background()
 	args, ids := prepareSisoArgs(opts.Command)
 	b := &sisoBuild{id: ids.invocationID, outDir: sisoOutDir(args), command: opts.Command, started: time.Now(), noFrontend: opts.noFrontend}
-	inv := &bep.Invocation{ID: ids.invocationID, BuildID: ids.jobID, Started: b.started, Tool: "siso", Subcommand: "ninja", Command: opts.Command}
+	inv := &bep.Invocation{ID: ids.invocationID, BuildID: ids.jobID, Started: b.started, Tool: "siso", Subcommand: "ninja", Kind: "build", Command: opts.Command}
 	inv.CollectEnvironment(ctx, b.workspaceDir(), opts.Metadata)
 	return bep.Run(ctx, &opts.Options, b, inv, args, nil)
 }

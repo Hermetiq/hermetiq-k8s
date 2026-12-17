@@ -35,6 +35,7 @@ type Invocation struct {
 	Tool        string // "siso"
 	ToolVersion string // "siso v1.4.22"
 	Subcommand  string // "ninja"
+	Kind        string // what Bazel calls such a command: "build", "test", "run"
 	Command     []string
 	Flags       []string // the tool's flags, with values joined as --name=value
 	Targets     []string
@@ -54,9 +55,14 @@ type Invocation struct {
 // Report is a finished build. Build is nil when the tool left no record of the
 // steps; the result and failures are still reported then.
 type Report struct {
-	Start    time.Time
-	Failures []*Failure
-	Build    *Build
+	Start time.Time
+	// Failures say why the build failed, for a person.
+	Failures []string
+	// Built says that the build itself succeeded, so a nonzero exit code is
+	// from what the tool ran afterwards: a program, or failed tests.
+	Built       bool
+	TestsFailed bool
+	Build       *Build
 }
 
 // Build is what a build tool did.
@@ -95,6 +101,7 @@ type Step struct {
 	Mnemonic string // "cxx"
 	Kind     string // rule kind of the target, "cxx_library rule"
 	Output   string // main output, if known
+	Name     string // tells it apart from the target's other steps, if Output doesn't
 
 	Begin, End time.Duration
 	Runner     Runner

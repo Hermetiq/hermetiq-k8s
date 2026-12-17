@@ -128,6 +128,7 @@ type Result struct {
 	ExitCode    int
 	Interrupted bool
 	StartErr    error // the process could not be started
+	TestsFailed bool
 }
 
 // bazelExitCode is the result in Bazel's terms, used for both the Finished
@@ -136,6 +137,8 @@ func (r Result) bazelExitCode() (name string, code int32, status buildpb.BuildSt
 	switch {
 	case r.Interrupted:
 		return "INTERRUPTED", 8, buildpb.BuildStatus_CANCELLED //nolint:misspell // the proto enum's name
+	case r.TestsFailed:
+		return "TESTS_FAILED", 3, buildpb.BuildStatus_COMMAND_FAILED
 	case r.ExitCode != 0:
 		return "BUILD_FAILURE", 1, buildpb.BuildStatus_COMMAND_FAILED
 	default:

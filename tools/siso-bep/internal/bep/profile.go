@@ -2,11 +2,13 @@ package bep
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -63,15 +65,18 @@ func stepSpan(s *Step) (start, dur int64) {
 	return max(start, 1), max(dur, phases, 1)
 }
 
+// stepOutput names a step in both its action event and the profile. Hermetiq
+// matches the two by it, and ignores profile actions without one.
 func stepOutput(s *Step) string {
-	if s.Output != "" {
-		return s.Output
-	}
-	return s.Label
+	return cmp.Or(s.Output, s.ID)
 }
 
 func stepDescription(s *Step) string {
-	return fmt.Sprintf("%s %s", s.Mnemonic, stepOutput(s))
+	what := s.Output
+	if what == "" {
+		what = strings.TrimSpace(s.Label + " " + s.Name)
+	}
+	return s.Mnemonic + " " + what
 }
 
 // buildProfile returns the gzipped Bazel-format trace for the build.

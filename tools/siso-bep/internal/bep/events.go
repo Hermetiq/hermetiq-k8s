@@ -28,7 +28,7 @@ func startedEvent(inv *Invocation) *bes.BuildEvent {
 			StartTime:          timestamppb.New(inv.Started),
 			BuildToolVersion:   inv.ToolVersion,
 			OptionsDescription: strings.Join(inv.Flags, " "),
-			Command:            "build",
+			Command:            inv.Kind,
 			WorkingDirectory:   inv.WorkingDir,
 			WorkspaceDirectory: inv.WorkspaceDir,
 		}},
@@ -264,13 +264,9 @@ func actionEvent(start time.Time, s *Step, configuration string) *bes.BuildEvent
 		}
 		action.FailureDetail = &bazel.FailureDetail{Message: msg}
 	}
-	primary := s.Output
-	if primary == "" {
-		primary = s.ID
-	}
 	return &bes.BuildEvent{
 		Id: &bes.BuildEventId{Id: &bes.BuildEventId_ActionCompleted{ActionCompleted: &bes.BuildEventId_ActionCompletedId{
-			PrimaryOutput: primary,
+			PrimaryOutput: stepOutput(s),
 			Label:         s.Label,
 			Configuration: &bes.BuildEventId_ConfigurationId{Id: configuration},
 		}}},
@@ -458,7 +454,7 @@ func percent(part, whole time.Duration) float64 {
 	return 100 * float64(part) / float64(whole)
 }
 
-func finishedEvent(at time.Time, tool string, result Result, failures []*Failure) *bes.BuildEvent {
+func finishedEvent(at time.Time, tool string, result Result, failures []string) *bes.BuildEvent {
 	name, code, _ := result.bazelExitCode()
 	finished := &bes.BuildFinished{
 		ExitCode:   &bes.BuildFinished_ExitCode{Name: name, Code: code},
@@ -470,11 +466,7 @@ func finishedEvent(at time.Time, tool string, result Result, failures []*Failure
 		case result.StartErr != nil:
 			msg = result.StartErr.Error()
 		case len(failures) > 0:
-			lines := make([]string, 0, len(failures))
-			for _, f := range failures {
-				lines = append(lines, f.Message())
-			}
-			msg = strings.Join(lines, "\n\n")
+			msg = strings.Join(failures, "\n\n")
 		}
 		finished.FailureDetail = &bazel.FailureDetail{Message: truncate(msg, maxFailureMessage)}
 	}

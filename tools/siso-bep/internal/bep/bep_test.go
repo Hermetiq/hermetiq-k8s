@@ -278,6 +278,7 @@ func TestFinishedEventMapsExitCodes(t *testing.T) {
 	}{
 		{Result{ExitCode: 0}, "SUCCESS", 0},
 		{Result{ExitCode: 1}, "BUILD_FAILURE", 1},
+		{Result{TestsFailed: true}, "TESTS_FAILED", 3},
 		{Result{ExitCode: 130, Interrupted: true}, "INTERRUPTED", 8},
 	} {
 		ev := finishedEvent(at, "siso", tt.result, nil)
@@ -804,9 +805,12 @@ func TestStepWithoutOutputStaysUsable(t *testing.T) {
 	if got := ev.GetId().GetActionCompleted().GetPrimaryOutput(); got != "step-1" {
 		t.Errorf("ActionCompleted PrimaryOutput = %q, want step-1", got)
 	}
-	// The profile parser drops action events without an output.
-	if got := stepOutput(s); got != "//base:base" {
-		t.Errorf("profile output = %q, want the label", got)
+	// Hermetiq matches the profile's action to the event by this name.
+	if got := stepOutput(s); got != "step-1" {
+		t.Errorf("profile output = %q, want the event's primary output", got)
+	}
+	if got := stepDescription(s); got != "action //base:base" {
+		t.Errorf("description = %q, want the label", got)
 	}
 }
 

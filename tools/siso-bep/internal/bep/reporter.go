@@ -183,6 +183,11 @@ func (r *reporter) finishBuild(ctx context.Context, inv *Invocation, result Resu
 	r.flushConsoleOutput(true)
 
 	report := r.tool.Collect(inv, result)
+	if report.Built {
+		// Like "bazel run", report the build and not the program's exit code.
+		result.ExitCode = 0
+		result.TestsFailed = report.TestsFailed
+	}
 	if b := report.Build; b != nil {
 		for _, t := range summarizeTargets(report.Start, b) {
 			r.send(targetConfiguredEvent(t, inv.Tool), t.first)
