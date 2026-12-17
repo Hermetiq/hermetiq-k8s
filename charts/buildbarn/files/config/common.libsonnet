@@ -4,6 +4,7 @@
 {{- $cdc := .Values.config.contentAddressableStorage.cdcParameterCache }}
 {{- $storageKeepalive := (default (dict) .Values.storage.grpcClient).keepalive }}
 {{- $shardingExtra := include "buildbarn.shardingExtraEnabled" . }}
+{{- $replication := include "buildbarn.replicationClientsEnabled" . }}
 {{- if include "buildbarn.fullDeployment" . }}
 {{- if .Values.security.grpcMtls.enabled }}
 // Dialling half of the in-cluster mTLS hop to storage, shared by every shard
@@ -41,6 +42,30 @@ local addShardingExtra(v, extra) =
     if std.objectHas(v, 'sharding') then v + { sharding+: extra }
     else { [k]: addShardingExtra(v[k], extra) for k in std.objectFields(v) }
   else if std.isArray(v) then [addShardingExtra(x, extra) for x in v]
+  else v;
+{{- end }}
+{{- if $replication }}
+
+// storage.replication: the components it lists keep every item on two shards.
+// Each client passes its own settings, so a component on a stock image
+// never sees fields it does not know.
+local addReplication(v, config) =
+  if std.isObject(v) then
+    if std.objectHas(v, 'sharding') then v {
+      sharding+: {
+        replication: config,
+        shards: {
+          [key]: v.sharding.shards[key]{{ if ne (include "buildbarn.failureDomainSource" .) "none" }} {
+            // Ask the shard for its failure domain on the connection that
+            // already carries its storage traffic.
+            failureDomain: { grpc: v.sharding.shards[key].backend.grpc.client },
+          }{{ end }}
+          for key in std.objectFields(v.sharding.shards)
+        },
+      },
+    }
+    else { [k]: addReplication(v[k], config) for k in std.objectFields(v) }
+  else if std.isArray(v) then [addReplication(x, config) for x in v]
   else v;
 {{- end }}
 
@@ -195,5 +220,8 @@ local completenessCheckedActionCache = {
   },
 {{- if $shardingExtra }}
   withShardingExtra(component):: addShardingExtra(self, shardingExtra[component]),
+{{- end }}
+{{- if $replication }}
+  withReplication(config):: addReplication(self, config),
 {{- end }}
 }

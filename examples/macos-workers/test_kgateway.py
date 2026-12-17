@@ -117,7 +117,12 @@ server {
                 args += ["-H", "authorization: Bearer " + bearer]
             deadline = time.monotonic() + 60
             while True:
-                headers = run(*args, address + RPC, data=frame).decode().lower()
+                try:
+                    headers = run(*args, address + RPC, data=frame).decode().lower()
+                except subprocess.CalledProcessError as error:
+                    # The gateway can drop or stall a request while it applies a
+                    # policy. Ask again, as for an answer it has yet to change.
+                    headers = f"curl exit status {error.returncode}"
                 if f"grpc-status: {status}" in headers.splitlines() and message.lower() in headers:
                     return
                 if time.monotonic() > deadline:

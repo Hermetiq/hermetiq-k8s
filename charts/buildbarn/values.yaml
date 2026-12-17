@@ -451,18 +451,17 @@ storage:
     #     permitWithoutStream: true
     keepaliveEnforcementPolicy: null
   # Every client's connection to the storage shards: the frontend, scheduler,
-  # browser, remote asset, bb-portal and RbeWorkers.
+  # browser, remote asset, bb-portal, RbeWorkers and replicated storage peers.
   grpcClient:
     # gRPC keepalive on each shard connection, rendered as the client's
     # keepalive. A storage node that dies without closing its connections
     # (a lost machine, a network partition) is otherwise noticed only when each
     # RPC reaches its deadline. With pings, a dead connection is closed after
-    # time + timeout and the client reconnects. With today's single copy per
-    # blob, requests for that shard still fail until it is back; they fail
-    # fast instead of hanging. Needs a storage.grpcServers
+    # time + timeout and the client reconnects. Single-copy clients still
+    # fail requests that need that shard until it returns. Needs a storage.grpcServers
     # .keepaliveEnforcementPolicy whose minTime is below time; the chart
     # refuses a combination the server would reject. grpc-go raises a time
-    # below 10s to 10s. Changing it does not restart storage. Recommended:
+    # below 10s to 10s. Changing it rolls storage pods when replication is on.
     #   keepalive:
     #     time: 10s
     #     timeout: 5s
@@ -480,6 +479,38 @@ storage:
   #     worker: {replicationFactor: 2}
   sharding:
     extraConfig: {}
+  # Selected clients try to write each item to two pods. They can read a surviving
+  # copy and write to one pod while its peer is down. Use compatible storage,
+  # scheduler, worker and runnerInstaller builds, including persistentWorkers.images
+  # when that pool is enabled. Allow roughly twice the disk for the same retention.
+  # Set grpcClient.keepalive so clients detect a silent node.
+  #
+  # Enabling it rolls storage and lowers persistent stores' minimum checkpoint
+  # interval to 60s. Readiness waits at least 40s and checks responding peers
+  # for outstanding hints. Preserving older items through a roll requires
+  # recoverable blocks, indexes and state.
+  replication:
+    enabled: false
+    # Components that use replicated routing. Remote Asset, the portal and
+    # Browser's direct Action Cache reads use single-copy routing.
+    components: [frontend, scheduler, worker]
+    # How long a call waits on one copy before also asking the other.
+    backendTimeout: 5s
+    # Frontends copy an item they find on only one of its two pods to the
+    # other. Limits are per store and per frontend.
+    repair:
+      maximumQueueSize: 100000
+      concurrency: 16
+      maximumConcurrencyPerShard: 4
+  # Where a storage pod's failure domain comes from, so that the two copies of
+  # an item are kept in different ones. Used only with storage.replication.
+  failureDomain:
+    # podLabel: the pod's own topology label, which Kubernetes copies from the
+    #   node it schedules the pod on (PodTopologyLabels, on by default from
+    #   1.35). On a cluster that does not, every pod is a domain of its own.
+    # none: every pod is a domain of its own.
+    source: podLabel
+    topologyKey: topology.kubernetes.io/zone
   # Mounts secrets.mtlsClientCert into the storage pod. Use together with
   # tracing.enabled + tracing.tls.clientCertificate.enabled for mTLS tracing.
   mtlsClientCert:
@@ -994,12 +1025,11 @@ storage:
     enabled: true
     maxUnavailable: 1
   # Allow persistent stores time to checkpoint during routine pod termination.
-  # Tune for measured flush time; null uses the Kubernetes default (30s).
+  # Tune for measured flush time. Null gives 30s. HA adds 15s to drain hints.
   # Persistent stores flush on shutdown with two full syncs of the blocks
   # device plus a state write; on large network-attached volumes give this
-  # enough headroom or recent unsynchronized writes may be lost. The 300s
-  # minimumEpochInterval is not a maximum loss window: slow or failed syncs
-  # can delay persistence further.
+  # enough headroom or recent unsynchronized writes may be lost. Slow or
+  # failed syncs can exceed the 300s minimum epoch interval (60s with HA).
   terminationGracePeriodSeconds: 120
   # Optional NetworkPolicy for the storage tier. Storage gRPC (:8981) accepts
   # unauthenticated traffic — authentication and cache-write authorization
