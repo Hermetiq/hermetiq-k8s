@@ -2,24 +2,28 @@
 {{- define "buildbarn.schedulerRouting" -}}
   actionRouter: {
     {{- if include "buildbarn.persistentWorkersEnabled" . }}
-    {{- /* Bazel adds a hash of the tool to the platform of every action
-         that can use a persistent worker, so those platforms can't be listed.
-         Match on the instance name alone: `static: {}` gives every action the
-         empty platform before it is compared with the backends. */}}
-    demultiplexing: {
-      platformKeyExtractor: { static: {} },
-      backends: [{
-        instanceNamePrefix: {{ .Values.persistentWorkers.instanceNamePrefix | quote }},
-        platform: {},
-        actionRouter: {
-          simple: {
-            platformKeyExtractor: { static: { properties: [{ name: 'pool', value: 'persistent-workers' }] } },
-            {{ include "buildbarn.schedulerRouterTail" . | indent 12 | trim }}
-          },
+    {{- /* Bazel adds persistentWorkerKey, a hash of the tool, to the platform
+         of exactly those actions that can use a persistent worker. Only these
+         go to the dedicated pool, whatever their instance name is, so all
+         tenants share it. persistentWorkerProtocol is what targets that need
+         the JSON protocol set with Bazel 9 and earlier. It ends up on all of
+         their actions, and no other pool announces it. */}}
+    platformPropertyPresence: {
+      platformPropertyNames: ['persistentWorkerKey', 'persistentWorkerProtocol'],
+      presentActionRouter: {
+        simple: {
+          platformKeyExtractor: { static: { properties: [{ name: 'pool', value: 'persistent-workers' }] } },
+          // Prefer a pod that already runs the tool for this tenant.
+          invocationKeyExtractors: [
+            { platformPropertyName: 'persistentWorkerKey' },
+            { correlatedInvocationsId: {} },
+            { toolInvocationId: {} },
+          ],
+          {{ include "buildbarn.schedulerSizeClassAnalyzer" . | indent 10 | trim }}
         },
-      }],
-      // Every other instance name: scheduler.actionRouter, unchanged.
-      defaultActionRouter: {
+      },
+      // Every other action: scheduler.actionRouter, unchanged.
+      absentActionRouter: {
         {{ include "buildbarn.schedulerActionRouter" . | indent 4 | trim }}
       },
     },
@@ -31,9 +35,10 @@
   predeclaredPlatformQueues: [
     {{- if include "buildbarn.persistentWorkersEnabled" . }}
     {
-      instanceNamePrefix: {{ .Values.persistentWorkers.instanceNamePrefix | quote }},
       platform: { properties: [{ name: 'pool', value: 'persistent-workers' }] },
       sizeClasses: [0],
+      // Let slots keep using the same tool while actions are queued.
+      workerInvocationStickinessLimits: ['300s'],
     },
     {{- end }}
     {{- range .Values.scheduler.predeclaredPlatformQueues }}

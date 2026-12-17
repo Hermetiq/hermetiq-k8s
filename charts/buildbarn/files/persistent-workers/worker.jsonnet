@@ -79,7 +79,6 @@ local cas = common.blobstore.contentAddressableStorage;
     runners: [{
       endpoint: { address: 'unix:///worker/runner' },
       concurrency: {{ int .Values.persistentWorkers.concurrency }},
-      instanceNamePrefix: {{ .Values.persistentWorkers.instanceNamePrefix | quote }},
       platform: { properties: [{ name: 'pool', value: 'persistent-workers' }] },
       workerId: {
         pod: std.extVar('POD_NAME'),

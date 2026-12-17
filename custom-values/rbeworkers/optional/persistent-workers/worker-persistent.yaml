@@ -1,5 +1,6 @@
 # Persistent worker pool: keeps compilers and other build tools running
-# between actions. Set persistentWorkers.enabled=true in the Buildbarn values
+# between actions. It only receives actions that can use a persistent worker,
+# from all tenants. Set persistentWorkers.enabled=true in the Buildbarn values
 # first; the chart then renders the ConfigMap this pool reads. See
 # charts/buildbarn/docs/persistent-workers.md.
 # Experimental: this manifest may change in a future release.
@@ -45,15 +46,15 @@ spec:
       metricName: worker_persistent_active_or_queued_tasks
       threshold: "8" # matches persistentWorkers.concurrency
       # The operator only generates this query for pools with a generated
-      # configuration. Change persistent-workers with
-      # persistentWorkers.instanceNamePrefix. If several Buildbarn installs share
-      # this metrics server, add namespace="<namespace>" to both selectors.
+      # configuration. The labels select this pool's queue, which serves all
+      # instance names. If several Buildbarn installs share this metrics server,
+      # add namespace="<namespace>" to both selectors.
       query: |-
         avg_over_time((
           clamp_min(
-            (sum(buildbarn_builder_in_memory_build_queue_tasks_scheduled_total{instance_name_prefix="persistent-workers", size_class="0"}) or vector(0))
+            (sum(buildbarn_builder_in_memory_build_queue_tasks_scheduled_total{instance_name_prefix="", platform="{\"properties\":[{\"name\":\"pool\",\"value\":\"persistent-workers\"}]}", size_class="0"}) or vector(0))
             -
-            (sum(buildbarn_builder_in_memory_build_queue_tasks_executing_duration_seconds_count{instance_name_prefix="persistent-workers", size_class="0"}) or vector(0)),
+            (sum(buildbarn_builder_in_memory_build_queue_tasks_executing_duration_seconds_count{instance_name_prefix="", platform="{\"properties\":[{\"name\":\"pool\",\"value\":\"persistent-workers\"}]}", size_class="0"}) or vector(0)),
             0
           )
         )[1m:15s])

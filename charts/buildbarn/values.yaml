@@ -1626,20 +1626,23 @@ scheduler:
 
 # Persistent workers for remote execution (opt-in). Every remote action
 # normally starts its compiler or other build tool from scratch. With this
-# enabled, a separate worker pool keeps the tools running between actions, for
+# enabled, a dedicated worker pool keeps the tools running between actions, for
 # any Bazel rules that support persistent workers.
 #
 # Enabling it adds a route and a queue to the scheduler, and the
 # buildbarn-persistent-worker-config ConfigMap for the pool in
-# custom-values/rbeworkers/optional/persistent-workers. Other pools, and builds
-# with other instance names, are unaffected. See docs/persistent-workers.md.
+# custom-values/rbeworkers/optional/persistent-workers. Only actions that can
+# use a persistent worker go to the pool. Bazel marks them with a platform
+# property, so this doesn't depend on the instance name and all tenants share
+# the pool. Other actions and pools are unaffected. See
+# docs/persistent-workers.md.
+#
+# The scheduler needs an image built from Hermetiq's fork too; set
+# images.scheduler to the same release as the images below.
 #
 # Experimental: these values may change in a future release.
 persistentWorkers:
   enabled: false
-  # Builds that use this --remote_instance_name, or one below it such as
-  # persistent-workers/ci, run all their actions on the pool.
-  instanceNamePrefix: persistent-workers
   # Actions a pod runs at once. Keep the pool's autoscaling threshold equal.
   concurrency: 8
   # Persistent workers a pod keeps, busy and idle together. At least concurrency.

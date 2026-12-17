@@ -3,6 +3,7 @@ templates:
   - templates/configmap-persistent-workers.yaml
   - templates/validate.yaml
 set:
+  images.scheduler.repository: registry.example.com/bb-scheduler
   persistentWorkers.enabled: true
   persistentWorkers.images.worker.repository: registry.example.com/bb-worker
   persistentWorkers.images.worker.tag: v1.2.3
@@ -60,13 +61,20 @@ tests:
       - failedTemplate:
           errorPattern: "the upstream Buildbarn images don't support persistent workers"
 
-  - it: rejects an empty prefix, which would capture every build
+  - it: rejects the upstream scheduler, which cannot route to the pool
     template: templates/validate.yaml
     set:
-      persistentWorkers.instanceNamePrefix: ""
+      images.scheduler.repository: ghcr.io/buildbarn/bb-scheduler
     asserts:
       - failedTemplate:
-          errorPattern: "An empty prefix would send every build to the persistent worker pool"
+          errorPattern: "persistentWorkers.enabled requires a bb-scheduler image built from Hermetiq's fork"
+
+  - it: serves all instance names
+    template: templates/configmap-persistent-workers.yaml
+    asserts:
+      - notMatchRegex:
+          path: data["worker.jsonnet"]
+          pattern: instanceNamePrefix
 
   - it: rejects fewer persistent workers than concurrent actions
     template: templates/validate.yaml
@@ -97,8 +105,7 @@ tests:
     template: templates/validate.yaml
     set:
       scheduler.predeclaredPlatformQueues:
-        - instanceNamePrefix: persistent-workers
-          platform: [{name: pool, value: persistent-workers}]
+        - platform: [{name: pool, value: persistent-workers}]
           sizeClasses: [0]
     asserts:
       - failedTemplate:

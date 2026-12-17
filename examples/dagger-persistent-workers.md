@@ -16,13 +16,18 @@ Bazelisk, it picks that version from `.bazelversion`.
 ## Build Image
 
 No custom image is needed. The build downloads its own JDK, and runs in the
-`act-22.04` image that the worker pool already uses.
+`act-22.04` image that both worker pools already use.
 
 Follow
 [Enable it](../charts/buildbarn/docs/persistent-workers.md#enable-it) to turn on
 `persistentWorkers` in the Buildbarn chart and apply the pool:
 
 - [`custom-values/rbeworkers/optional/persistent-workers/worker-persistent.yaml`](../custom-values/rbeworkers/optional/persistent-workers/worker-persistent.yaml)
+
+That pool only runs the actions that can use a persistent worker. The others, such
+as the Java header compiles, need an ordinary pool. These examples use:
+
+- [`custom-values/rbeworkers/worker-ubuntu22-04.yaml`](../custom-values/rbeworkers/worker-ubuntu22-04.yaml)
 
 ## Project Configuration
 
@@ -36,8 +41,7 @@ git checkout 57d07f7c2d8cd8cc2b389173fd745d5210f9b272
 
 Replace the following placeholders with your Hermetiq account data.
 
-- `$INSTANCE_NAME`: The Project ID you set as
-  `persistentWorkers.instanceNamePrefix`.
+- `$INSTANCE_NAME`: Your Hermetiq Project ID.
 - `$CREDENTIAL_HELPER`: Path to your credential helper executable.
 - `<your-domain>`: The `hosts.domainBase` you configured for the Hermetiq
   and Buildbarn charts. These examples assume both charts share one base
@@ -59,6 +63,7 @@ build:hermetiq --remote_instance_name=$INSTANCE_NAME
 build:hermetiq --remote_executor=grpcs://bb.<your-domain>
 build:hermetiq --credential_helper=bb.<your-domain>=$CREDENTIAL_HELPER
 build:hermetiq --spawn_strategy=remote
+build:hermetiq --remote_default_exec_properties=container-image=docker://ghcr.io/catthehacker/ubuntu:act-22.04
 build:hermetiq --jobs=8
 
 # Dagger's .bazelrc turns on a local disk cache.
@@ -68,8 +73,11 @@ build:hermetiq --disk_cache=
 build:persistent --experimental_remote_mark_tool_inputs
 ```
 
-`--jobs=8` matches the 8 actions that one pod of the pool runs at once. With more
-pods, raise it to 8 for each.
+`container-image` selects the ordinary pool. The scheduler ignores it for the
+actions that go to the persistent worker pool.
+
+`--jobs=8` matches the 8 actions that one pod of the persistent worker pool runs
+at once. With more pods, raise it to 8 for each.
 
 ### Build Targets
 
@@ -81,7 +89,9 @@ bazel --bazelrc=hermetiq.bazelrc build --config=hermetiq --config=persistent \
 ### Build Times
 
 Every build ran all 2,840 remote actions on one pod, with no cache hits. Their
-outputs were identical.
+outputs were identical. These times are from an earlier version of the chart,
+which also ran the actions that can't use a persistent worker on that pod. They
+have not been measured again since those go to an ordinary pool.
 
 | Build | Time |
 |---|---|

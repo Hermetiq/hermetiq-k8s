@@ -72,7 +72,8 @@ import hashlib
 EXPECTED_DESCRIPTOR_SHA256 = {
     "buildbarn_descriptors.pb": "3c7760bcddbc0516efdfc33f667a5e2c2382e461dac91713d87bfdeeaab60aa0",
     "buildbarn_descriptors_cdc.pb": "e08e0b969d71f8dd41f52063de2e252a9ac77c85a5e3681d62109ab20f73b5b4",
-    "scheduler_fork_descriptors.pb": "91a82d605600f25e8cb67d7cd49f098472a9f789465d56ce9528893c9eecc7c2",
+    "scheduler_fork_descriptors.pb": "0622289892303c5cb14f80375b593db8942535dfb6f8e81947cdcb8634d21815",
+    "scheduler_routing_fork.proto": "74b7ca4eabc3a94157ff809e27db482c9ff1f55c15b147105c1726d8cc1e148b",
     "bb_scheduler_fork.proto": "aa2512178031613eb7eeaa4830b90b4d56aabfae6566a1a35913124c5dd43faf",
     "worker_fork_descriptors.pb": "6aa1a4f98d4f8b741158b25218d6f987fe10cdf2d2a98b76de6ad1a680f66224",
     "bb_worker_fork.proto": "523948c21522b96d3d154f1f71304fb4c71660fbab29700d411b475e6cb3ac07",
@@ -534,7 +535,7 @@ persistent_images = {
 
 
 def persistent_configs(label, overrides=None, settings=None):
-    values = dict(overrides or {})
+    values = {"images": {"scheduler": {"repository": "example.com/bb-scheduler"}}, **(overrides or {})}
     values["persistentWorkers"] = {"enabled": True, "images": persistent_images, **(settings or {})}
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir = pathlib.Path(tmpdir)
@@ -565,6 +566,21 @@ def persistent_configs(label, overrides=None, settings=None):
     return worker, runner
 
 
+# Only the fork's scheduler can tell which actions use a persistent worker.
+scheduler = render_and_validate(
+    "persistent-workers-scheduler",
+    value_files=[ci_values],
+    inline_overrides={
+        "images": {"scheduler": {"repository": "example.com/bb-scheduler"}},
+        "persistentWorkers": {"enabled": True, "images": persistent_images},
+    },
+    scheduler_registry=fork_registry,
+)["scheduler.jsonnet"]
+expect_invalid(
+    "persistent-workers-on-stock-scheduler", "buildbarn.configuration.bb_scheduler.ApplicationConfiguration",
+    scheduler, "platformPropertyPresence",
+)
+
 worker, runner = persistent_configs("persistent-workers")
 expect_invalid("persistent-worker-on-stock-image", WORKER_CONFIG, worker, "enablePersistentWorkers")
 expect_invalid("persistent-runner-on-stock-image", RUNNER_CONFIG, runner, "persistentWorkers")
@@ -591,8 +607,8 @@ worker, _ = persistent_configs(
 assert "completedActionLoggers" not in worker and "prefetching" not in worker
 assert "linuxBackingDevInfoTunables" not in worker["buildDirectories"][0]["virtual"]["mount"]["fuse"]
 
-# The published pool must match the chart's defaults: a queue query for another
-# prefix never starts a worker.
+# The published pool must match the chart: a queue query for another platform or
+# prefix never starts a worker, and one without a platform counts other pools.
 defaults_values = yaml.safe_load((chart / "values.yaml").read_text())["persistentWorkers"]
 pool = yaml.safe_load((
     repo_root / "custom-values/rbeworkers/optional/persistent-workers/worker-persistent.yaml"
@@ -601,7 +617,12 @@ assert pool["config"]["files"]["configMapName"] == "buildbarn-persistent-worker-
 assert "worker" not in pool["images"] and "runnerInstaller" not in pool["images"]
 prometheus = pool["autoscaling"]["prometheus"]
 assert prometheus["threshold"] == str(defaults_values["concurrency"])
-assert prometheus["query"].count(f'instance_name_prefix="{defaults_values["instanceNamePrefix"]}"') == 2
+queue, = scheduler["predeclaredPlatformQueues"]
+runner_configuration, = worker["buildDirectories"][0]["runners"]
+assert queue["platform"] == runner_configuration["platform"], "bb_worker must join the queue the chart declares"
+assert "instanceNamePrefix" not in queue and "instanceNamePrefix" not in runner_configuration
+platform_label = json.dumps(json.dumps(queue["platform"], separators=(",", ":")))
+assert prometheus["query"].count(f'{{instance_name_prefix="", platform={platform_label}, size_class="0"}}') == 2
 print("PASS persistent worker pool matches the chart defaults")
 
 # 11. Storage keepalive: the client keepalive on every shard client and the

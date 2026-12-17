@@ -75,8 +75,9 @@ Optional components under `optional/`:
   [`examples/drake-runner-image`](../../examples/drake-runner-image/README.md)
   first.
 - `persistent-workers/` (experimental): pool that keeps compilers and other build tools
-  running between actions. It needs `persistentWorkers.enabled=true` in the
-  Buildbarn values; see
+  running between actions. It only receives actions that can use a persistent
+  worker, from all tenants, so keep a pool for the other actions. It needs
+  `persistentWorkers.enabled=true` in the Buildbarn values; see
   [Persistent workers](../../charts/buildbarn/docs/persistent-workers.md).
 
 Every manifest references the `buildbarn-worker-config` ConfigMap rendered by

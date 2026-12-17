@@ -1033,6 +1033,10 @@ invocationKeyExtractors: [
   { correlatedInvocationsId: {} },
   { toolInvocationId: {} },
 ],
+{{ include "buildbarn.schedulerSizeClassAnalyzer" . }}
+{{- end -}}
+
+{{- define "buildbarn.schedulerSizeClassAnalyzer" -}}
 initialSizeClassAnalyzer: {
   defaultExecutionTimeout: {{ .Values.scheduler.defaultExecutionTimeout | quote }},
   maximumExecutionTimeout: {{ .Values.scheduler.maximumExecutionTimeout | quote }},

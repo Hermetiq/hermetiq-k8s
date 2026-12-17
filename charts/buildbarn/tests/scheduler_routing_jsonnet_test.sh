@@ -79,16 +79,23 @@ persistent_platform = {"properties": [{"name": "pool", "value": "persistent-work
 
 
 def check_persistent_routing(enabled, disabled):
-    """Enabling persistentWorkers adds one route and one queue. Every other
-    instance name keeps the router and queues the release had without it."""
-    outer = enabled["actionRouter"]["demultiplexing"]
-    assert outer["platformKeyExtractor"] == {"static": {}}, "must ignore Bazel's persistentWorkerKey"
-    assert outer["defaultActionRouter"] == disabled["actionRouter"]
-    backend, = outer["backends"]
-    assert (backend["instanceNamePrefix"], backend["platform"]) == ("persistent-workers", {})
-    assert backend["actionRouter"]["simple"]["platformKeyExtractor"] == {"static": persistent_platform}
+    """Enabling persistentWorkers adds one route and one queue, for the actions
+    that can use a persistent worker. Every other action keeps the router and
+    queues the release had without it, whatever its instance name is."""
+    outer = enabled["actionRouter"]["platformPropertyPresence"]
+    assert outer["platformPropertyNames"] == ["persistentWorkerKey", "persistentWorkerProtocol"]
+    assert outer["absentActionRouter"] == disabled["actionRouter"]
+    pool = outer["presentActionRouter"]["simple"]
+    assert pool["platformKeyExtractor"] == {"static": persistent_platform}
+    assert pool["invocationKeyExtractors"] == [
+        {"platformPropertyName": "persistentWorkerKey"},
+        {"correlatedInvocationsId": {}},
+        {"toolInvocationId": {}},
+    ]
+    assert set(pool) == {"platformKeyExtractor", "invocationKeyExtractors", "initialSizeClassAnalyzer"}
+    # An empty prefix serves all tenants.
     assert enabled["predeclaredPlatformQueues"] == [{
-        "instanceNamePrefix": "persistent-workers", "platform": persistent_platform, "sizeClasses": [0],
+        "platform": persistent_platform, "sizeClasses": [0], "workerInvocationStickinessLimits": ["300s"],
     }] + disabled.get("predeclaredPlatformQueues", [])
     rest = ("actionRouter", "predeclaredPlatformQueues")
     assert {k: v for k, v in enabled.items() if k not in rest} == {k: v for k, v in disabled.items() if k not in rest}

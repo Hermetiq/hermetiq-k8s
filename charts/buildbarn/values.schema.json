@@ -46,7 +46,6 @@
       "additionalProperties": false,
       "properties": {
         "enabled": {"type": "boolean"},
-        "instanceNamePrefix": {"type": "string"},
         "concurrency": {"type": "integer", "minimum": 1},
         "maximumPersistentWorkers": {"type": "integer", "minimum": 1},
         "sessionLeaseDuration": {"type": "string", "pattern": "^[0-9]+([.][0-9]+)?s$"},

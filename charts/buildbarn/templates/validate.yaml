@@ -84,13 +84,10 @@
 {{- end -}}
 {{- if include "buildbarn.persistentWorkersEnabled" $ -}}
 {{- with $.Values.persistentWorkers -}}
-{{- range $key := list "instanceNamePrefix" "concurrency" "maximumPersistentWorkers" "sessionLeaseDuration" "images" -}}
+{{- range $key := list "concurrency" "maximumPersistentWorkers" "sessionLeaseDuration" "images" -}}
 {{- if not (hasKey $.Values.persistentWorkers $key) -}}
 {{- fail (printf "persistentWorkers.%s is not set. `helm upgrade --reuse-values` leaves out the defaults this chart version added; use --reset-then-reuse-values or pass your values file with -f" $key) -}}
 {{- end -}}
-{{- end -}}
-{{- if not (regexMatch "^[^/[:space:]]+(/[^/[:space:]]+)*$" (default "" .instanceNamePrefix)) -}}
-{{- fail (printf "persistentWorkers.instanceNamePrefix is %q; it must be a non-empty instance name without leading, trailing or double slashes. An empty prefix would send every build to the persistent worker pool" (default "" .instanceNamePrefix)) -}}
 {{- end -}}
 {{- if lt (int .maximumPersistentWorkers) (int .concurrency) -}}
 {{- fail (printf "persistentWorkers.maximumPersistentWorkers (%d) must be at least persistentWorkers.concurrency (%d); bb_worker refuses to start otherwise" (int .maximumPersistentWorkers) (int .concurrency)) -}}
@@ -108,19 +105,18 @@
 {{- end -}}
 {{- range $file := list "scheduler.jsonnet" "scheduler-routing.libsonnet" -}}
 {{- if and (index (default (dict) $.Values.configOverrides) $file) (or (eq $file "scheduler.jsonnet") $.Values.scheduler.configurationReloadInterval) -}}
-{{- fail (printf "persistentWorkers.enabled needs the chart's %s, but configOverrides replaces it, so no build would reach the pool. Remove the override, or leave persistentWorkers off and add the route and queue to your file" $file) -}}
+{{- fail (printf "persistentWorkers.enabled needs the chart's %s, but configOverrides replaces it, so no action would reach the pool. Remove the override, or leave persistentWorkers off and add the route and queue to your file" $file) -}}
 {{- end -}}
 {{- end -}}
-{{- $prefix := .instanceNamePrefix -}}
 {{- range $i, $q := $.Values.scheduler.predeclaredPlatformQueues -}}
-{{- if and (eq (default "" $q.instanceNamePrefix) $prefix) (eq (toJson $q.platform) (toJson (list (dict "name" "pool" "value" "persistent-workers")))) -}}
+{{- if and (not $q.instanceNamePrefix) (eq (toJson $q.platform) (toJson (list (dict "name" "pool" "value" "persistent-workers")))) -}}
 {{- fail (printf "scheduler.predeclaredPlatformQueues[%d] declares the persistent worker queue, which persistentWorkers.enabled already adds; the scheduler rejects duplicates. Remove the entry" $i) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- /* configurationReloadInterval and the handover settings only exist in
-     Hermetiq's fork of bb-remote-execution. The upstream image parses its
+{{- /* configurationReloadInterval, the handover settings and the router that
+     persistentWorkers adds only exist in Hermetiq's fork of bb-remote-execution. The upstream image parses its
      configuration strictly, so it would crash-loop on them. */ -}}
 {{- with $.Values.scheduler.configurationReloadInterval -}}
 {{- if gt (int64 (first (splitList "." (trimSuffix "s" .)))) (int64 315576000000) -}}
@@ -133,6 +129,9 @@
 {{- if or (eq $.Values.images.scheduler.repository "ghcr.io/buildbarn/bb-scheduler") (hasSuffix "/buildbarn/bb-scheduler" $schedulerRepo) (eq $schedulerDigest $upstreamSchedulerDigest) -}}
 {{- if $.Values.scheduler.configurationReloadInterval -}}
 {{- fail "scheduler.configurationReloadInterval requires a bb-scheduler image built from Hermetiq's fork of bb-remote-execution; the upstream ghcr.io/buildbarn/bb-scheduler image rejects this option and will not start. Point images.scheduler.repository (and clear images.scheduler.digest if pinned to upstream) at the fork's image, or leave scheduler.configurationReloadInterval empty." -}}
+{{- end -}}
+{{- if include "buildbarn.persistentWorkersEnabled" $ -}}
+{{- fail "persistentWorkers.enabled requires a bb-scheduler image built from Hermetiq's fork of bb-remote-execution; the upstream ghcr.io/buildbarn/bb-scheduler image can't tell which actions use a persistent worker and will not start. Point images.scheduler.repository (and clear images.scheduler.digest if pinned to upstream) at the fork's image, from the same release as persistentWorkers.images, or disable persistentWorkers." -}}
 {{- end -}}
 {{- if $.Values.scheduler.handover.enabled -}}
 {{- fail "scheduler.handover.enabled requires a bb-scheduler image built from Hermetiq's fork of bb-remote-execution; the upstream ghcr.io/buildbarn/bb-scheduler image rejects the handover options and will not start. Point images.scheduler.repository (and clear images.scheduler.digest if pinned to upstream) at the fork's image, or disable scheduler.handover." -}}
