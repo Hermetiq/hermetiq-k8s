@@ -44,13 +44,16 @@ configuration.
 - [Post-installation configuration](#post-installation-configuration)
 - [Examples and runbooks](#examples-and-runbooks)
   - [Chromium (Siso)](examples/README.md#chromium-siso): Build Chromium remotely with Siso and report builds to Hermetiq.
+  - [macOS Workers](examples/README.md#macos-workers): Run macOS and Xcode actions remotely on Apple Silicon Macs outside the cluster.
   - [CI exit codes](examples/README.md#ci-exit-codes): Keep the build's own exit code when only the build event upload fails.
   - [Testcontainers](examples/README.md#testcontainers): Run Bazel/Go container tests on Docker-capable workers.
+  - [rules_itest](examples/README.md#rules_itest): Run integration tests with their own Redis and PostgreSQL, without a Docker daemon.
   - [Sysbox Runner Image](examples/README.md#sysbox-runner-image): Run Docker inside a Buildbarn runner using Sysbox.
   - [Drake Runner Image](examples/README.md#drake-runner-image): Ubuntu 24.04 runner with CMake, GCC, and Clang for Drake.
   - [abseil-cpp](examples/README.md#abseil-cpp): Configure C++ remote builds with a hermetic toolchain.
   - [bazel-examples](examples/README.md#bazel-examples): Remote execution setup notes for the Go and Rust tutorials.
   - [codex](examples/README.md#codex): Bazel test, remote cache, and remote execution configuration for OpenAI Codex.
+  - [dagger (persistent workers)](examples/README.md#dagger-persistent-workers): Build Kotlin with compilers that stay running between remote actions.
   - [drake](examples/README.md#drake): Configure remote execution; full-build validation remains incomplete.
   - [envoy](examples/README.md#envoy): Build Envoy with its remote execution platform and matching worker pool.
 - [Shared chart conventions](#shared-chart-conventions)
@@ -114,6 +117,23 @@ execution backend, with storage and worker pools sized for your workloads.
 - **Deploy a coordinated build backend.** One chart configures the frontend,
   scheduler, sharded storage, and Browser from a shared Jsonnet model, keeping
   authentication, tracing, and service addresses aligned.
+- **Compile at full speed with persistent workers** (experimental). Stop paying
+  for a cold compiler on every remote action. Java, Kotlin and Scala compilers stay
+  warm from one action to the next, and from one build of a project to the next.
+  With warm compilers,
+  [Dagger's Kotlin tests](examples/dagger-persistent-workers.md) built in 3 minutes
+  instead of 26. One Bazel flag turns it on, and only actions that can benefit go to
+  the [persistent worker pools](charts/buildbarn/docs/persistent-workers.md).
+- **Lose a storage pod, not your builds** (experimental).
+  [Storage high availability](docs/buildbarn-storage-high-availability.md) keeps two
+  copies of every cached item, in different zones where possible. In tests, builds
+  kept passing while storage pods restarted, crashed and lost their disks, and
+  missed writes were handed back when a pod returned.
+- **Upgrade the scheduler while builds run** (experimental).
+  [Scheduler handover](docs/scheduler-handover.md) passes the live queue and all
+  running actions to the new Pod. On a cluster with about 200 actions in flight, it
+  took 2 to 4 seconds, and every action finished without a retry. A standby takes
+  over when a node is drained, and queues and routing can change without a restart.
 - **Run Docker-dependent tests remotely.** Optional Docker-in-Docker and Sysbox
   fleets support Testcontainers suites, with image preloading and registry
   mirrors to reduce startup overhead.
@@ -139,6 +159,10 @@ Define and manage Buildbarn worker pools as Kubernetes resources.
   small and large workers for size-class routing.
 - **Tailor each pool.** Configure runner images, resources, storage, and Pod
   scheduling for different build environments and dedicated worker nodes.
+- **Share pools, or reserve them for one tenant.** One setting makes a pool
+  private. Another gives it
+  [persistent workers](charts/bb-worker-operator/README.md#persistent-workers)
+  (experimental). Combine them as you like.
 - **Choose the operator's scope.** Run it within the Buildbarn namespace or
   manage pools across namespaces with cluster-scoped RBAC.
 
