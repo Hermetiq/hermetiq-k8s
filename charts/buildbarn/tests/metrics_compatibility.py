@@ -316,7 +316,7 @@ def storage_shard_alert_tests():
                         },
                         "exp_annotations": {
                             "summary": f"Buildbarn storage shard 1 in {namespace} is not answering",
-                            "description": f"Storage pod storage-1 in namespace {namespace} has not answered a metrics scrape for 2 minutes. Its shard of the cache is unreachable, so uploads fail across the cluster until it is back. If its node is gone, the StatefulSet does not replace the pod until the Node object is removed or the pod is force-deleted.",
+                            "description": f"Storage pod storage-1 in namespace {namespace} has not answered a metrics scrape for 2 minutes. Check the pod, node and storage gRPC endpoint. If the shard is down, single-copy clients can fail requests that need it. Replicated clients can read surviving copies and write to their other home.",
                         },
                     },
                 ],
@@ -329,7 +329,7 @@ def storage_shard_alert_tests():
                         "exp_labels": {"namespace": namespace, "severity": "critical"},
                         "exp_annotations": {
                             "summary": f"Buildbarn storage in {namespace} has fewer shards than in the last day",
-                            "description": f"Namespace {namespace} has 2 storage scrape targets, fewer than at some point in the last 24 hours. A storage pod is missing or Pending, and its shard of the cache is unreachable, so uploads fail across the cluster until it is back. Ignore this for a day after deliberately reducing storage.replicas.",
+                            "description": f"Namespace {namespace} has 2 storage scrape targets, below its 24-hour high. Check for a missing or Pending shard, scrape discovery changes, or a planned scale-down. If a shard is down, single-copy requests that need it can fail and affected replicated items may have only one available copy.",
                         },
                     },
                 ],

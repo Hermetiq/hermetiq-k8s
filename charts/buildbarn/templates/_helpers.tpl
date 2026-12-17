@@ -181,11 +181,55 @@ Call with (dict "root" $ "workload" .Values.<workload>).
 {{- if include "buildbarn.shardingExtraFor" (dict "root" $root "component" $component) -}}true{{- end -}}
 {{- end -}}
 {{- end -}}
+{{/* storage.replication: two copies of every item on two storage shards.
+     `helm upgrade --reuse-values` can arrive without the key. */}}
+{{- define "buildbarn.replicationEnabled" -}}
+{{- if (default (dict) .Values.storage.replication).enabled -}}true{{- end -}}
+{{- end -}}
+{{/* Whether one component keeps two copies. The storage config checksum
+     renders common.libsonnet with an empty component list, so that client
+     settings do not restart storage. */}}
+{{- define "buildbarn.replicationFor" -}}
+{{- if and (include "buildbarn.fullDeployment" .root) (include "buildbarn.replicationEnabled" .root) -}}
+{{- if has .component (default (list) .root.Values.storage.replication.components) -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- define "buildbarn.replicationClientsEnabled" -}}
+{{- $root := . -}}
+{{- range $component := list "frontend" "scheduler" "worker" -}}
+{{- if include "buildbarn.replicationFor" (dict "root" $root "component" $component) -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+{{/* Render the selected component's settings in its own config. Changing
+     frontend repair limits must not restart the scheduler or worker pools. */}}
+{{- define "buildbarn.replicationConfig" -}}
+{{- $replication := .root.Values.storage.replication -}}
+{{- $block := dict "backendTimeout" $replication.backendTimeout -}}
+{{- if and (eq .component "frontend") $replication.repair -}}
+{{- $_ := set $block "repair" (dict "maximumQueueSize" (int64 $replication.repair.maximumQueueSize) "concurrency" (int64 $replication.repair.concurrency) "maximumConcurrencyPerShard" (int64 $replication.repair.maximumConcurrencyPerShard)) -}}
+{{- end -}}
+{{- toJson $block -}}
+{{- end -}}
+{{- define "buildbarn.failureDomainSource" -}}
+{{- default "podLabel" (default (dict) .Values.storage.failureDomain).source -}}
+{{- end -}}
+{{- define "buildbarn.failureDomainTopologyKey" -}}
+{{- default "topology.kubernetes.io/zone" (default (dict) .Values.storage.failureDomain).topologyKey -}}
+{{- end -}}
+{{/* How often storage syncs to disk. A crashed pod loses its writes since the
+     last sync; with two copies those items are down to one, so sync more
+     often. */}}
+{{- define "buildbarn.storage.epochInterval" -}}
+{{- if include "buildbarn.replicationEnabled" . -}}60s{{- else -}}300s{{- end -}}
+{{- end -}}
 {{/* The Jsonnet expression a component config binds to `common`: the shared
-     common.libsonnet, or its withShardingExtra view for a component with an
-     entry in storage.sharding.extraConfig. */}}
+     common.libsonnet, or its withReplication or withShardingExtra view for a
+     component in storage.replication.components or with an entry in
+     storage.sharding.extraConfig. */}}
 {{- define "buildbarn.commonImport" -}}
-{{- if include "buildbarn.shardingExtraFor" . -}}
+{{- if include "buildbarn.replicationFor" . -}}
+(import 'common.libsonnet').withReplication({{ include "buildbarn.replicationConfig" . }})
+{{- else if include "buildbarn.shardingExtraFor" . -}}
 (import 'common.libsonnet').withShardingExtra('{{ .component }}')
 {{- else -}}
 import 'common.libsonnet'
@@ -208,6 +252,11 @@ import 'common.libsonnet'
 // sharding blocks with those fields merged in.
 (
 {{ end -}}
+{{- $workerReplication := include "buildbarn.replicationFor" (dict "root" . "component" "worker") -}}
+{{- if $workerReplication -}}
+// storage.replication lists workers, so they keep two copies of every item.
+(
+{{ end -}}
 {{ tpl (.Files.Get "files/config/common.libsonnet") . }}
 {{- if gt (int64 $chunkCache.cacheSize) 0 }}
 + {
@@ -226,6 +275,9 @@ import 'common.libsonnet'
 {{- end -}}
 {{- if $workerShardingExtra }}
 ).withShardingExtra('worker')
+{{- end -}}
+{{- if $workerReplication }}
+).withReplication({{ include "buildbarn.replicationConfig" (dict "root" . "component" "worker") }})
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -249,20 +301,22 @@ import 'common.libsonnet'
 {{/* The storage pods' config checksum, given the root context and `shards`,
      the shard count from buildbarn.storageChecksumShards. storage.jsonnet
      reads only maximumMessageSizeBytes and global from common.libsonnet, so
-     the settings that change only the clients' side of it are rendered out
-     before hashing: storage.grpcClient.keepalive and
-     storage.sharding.extraConfig are removed, and the shard list is rendered
-     with `shards` entries instead of storage.replicas. Turning on a client
-     setting or adding a shard must not restart every storage shard. Rendering
-     the file this way, rather than hashing only what storage reads, keeps the
-     checksum of a release that sets neither client setting unchanged, so
-     upgrading the chart does not restart storage either. */}}
+     client-only settings are removed before hashing. Replicated storage also
+     dials peers using storage.grpcClient.keepalive, so a change to keepalive
+     must roll those pods. The pinned count covers the client shard list and
+     storage.jsonnet's peer list. Existing pods learn of an added shard on
+     their next restart. Keeping the original render for single-copy storage
+     preserves existing releases' checksums. */}}
 {{- define "buildbarn.storageConfigChecksum" -}}
 {{- $root := .root -}}
 {{- $values := deepCopy $root.Values -}}
 {{- $storage := default (dict) $values.storage -}}
-{{- $_ := set $storage "grpcClient" (omit (default (dict) $storage.grpcClient) "keepalive") -}}
-{{- $_ = set $storage "sharding" (dict) -}}
+{{- $_ := set $storage "sharding" (dict) -}}
+{{- if include "buildbarn.replicationEnabled" $root -}}
+{{- $_ = set $storage "replication" (dict "enabled" true "components" (list)) -}}
+{{- else -}}
+{{- $_ = set $storage "grpcClient" (omit (default (dict) $storage.grpcClient) "keepalive") -}}
+{{- end -}}
 {{- $_ = set $storage "replicas" (int .shards) -}}
 {{- $_ = set $values "storage" $storage -}}
 {{- $view := dict "Values" $values "Files" $root.Files "Release" $root.Release "Chart" $root.Chart "Capabilities" $root.Capabilities "Template" $root.Template -}}

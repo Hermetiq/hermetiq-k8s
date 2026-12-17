@@ -1,0 +1,172 @@
+suite: buildbarn storage replication
+# config_schema_test.sh evaluates the Jsonnet this renders.
+values:
+  - ../ci-values/ci.yaml
+templates:
+  - templates/configmaps.yaml
+  - templates/statefulset-storage.yaml
+  - templates/validate.yaml
+release:
+  name: buildbarn
+  namespace: buildbarn
+set:
+  storage.replication.enabled: true
+  images.storage.repository: registry.example/fork/bb-storage
+  images.scheduler.repository: registry.example/fork/bb-scheduler
+  images.worker.repository: registry.example/fork/bb-worker
+  images.runnerInstaller.repository: registry.example/fork/bb-runner-installer
+tests:
+  - it: leaves storage pods as they were when off
+    template: templates/statefulset-storage.yaml
+    set:
+      storage.replication.enabled: false
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].readinessProbe.httpGet.path", value: /-/healthy}
+      - equal: {path: spec.template.spec.terminationGracePeriodSeconds, value: 120}
+      - notExists: {path: "spec.template.spec.containers[0].env"}
+
+  - it: waits for a storage pod to catch up, and leaves it time to hand over
+    template: templates/statefulset-storage.yaml
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].readinessProbe.httpGet.path", value: /-/ready}
+      - equal: {path: "spec.template.spec.containers[0].livenessProbe.httpGet.path", value: /-/healthy}
+      - equal: {path: spec.template.spec.terminationGracePeriodSeconds, value: 135}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POD_NAME
+            valueFrom: {fieldRef: {fieldPath: metadata.name}}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: FAILURE_DOMAIN
+            valueFrom: {fieldRef: {fieldPath: "metadata.labels['topology.kubernetes.io/zone']"}}
+
+  - it: reads no failure domain with source none
+    template: templates/statefulset-storage.yaml
+    set:
+      storage.failureDomain.source: none
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: FAILURE_DOMAIN}
+          any: true
+
+  - it: refuses a single storage pod
+    template: templates/validate.yaml
+    set:
+      storage.replicas: 1
+    asserts:
+      - failedTemplate: {errorPattern: "needs storage.replicas of at least 2"}
+
+  - it: rejects storage-only peer keepalive faster than the listener permits
+    template: templates/validate.yaml
+    set:
+      deploymentMode: storage-only
+      storage.grpcClient.keepalive: {time: 10s}
+    asserts:
+      - failedTemplate: {errorPattern: "accepts a ping at most every 300s"}
+
+  - it: permits keepalive configured for a separately managed storage ring
+    template: templates/validate.yaml
+    set:
+      storage.enabled: false
+      upgradeChecks.skipExternalStorageCheck: true
+      storage.grpcClient.keepalive: {time: 10s}
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: refuses a component list lost to reuse-values
+    template: templates/validate.yaml
+    set:
+      storage.replication.components: null
+    asserts:
+      - failedTemplate: {errorPattern: "use --reset-then-reuse-values"}
+
+  - it: still reads zones when reuse-values drops storage.failureDomain
+    template: templates/statefulset-storage.yaml
+    set:
+      storage.failureDomain: null
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: FAILURE_DOMAIN
+            valueFrom: {fieldRef: {fieldPath: "metadata.labels['topology.kubernetes.io/zone']"}}
+
+  - it: refuses sharding extras beside it
+    template: templates/validate.yaml
+    set:
+      storage.sharding.extraConfig: {frontend: {replicationFactor: 2}}
+    asserts:
+      - failedTemplate: {errorPattern: "cannot be combined with storage.sharding.extraConfig"}
+
+  - it: refuses an override of a file it writes to
+    template: templates/validate.yaml
+    set:
+      configOverrides:
+        storage.jsonnet: "{}"
+    asserts:
+      - failedTemplate: {errorPattern: "cannot be combined with configOverrides\\[\"storage.jsonnet\"\\]"}
+
+  - it: refuses a frontend override that would bypass chart-managed replication
+    template: templates/validate.yaml
+    set:
+      configOverrides:
+        frontend.jsonnet: "local common = import 'common.libsonnet'; { grpcServers: [{stopGracefully: true}], global: common.global }"
+    asserts:
+      - failedTemplate: {errorPattern: "remove frontend from storage.replication.components"}
+
+  - it: refuses a scheduler override that would bypass chart-managed replication
+    template: templates/validate.yaml
+    set:
+      configOverrides:
+        scheduler.jsonnet: "local common = import 'common.libsonnet'; { global: common.global }"
+    asserts:
+      - failedTemplate: {errorPattern: "remove scheduler from storage.replication.components"}
+
+  - it: preserves overrides for a component managing its own storage settings
+    template: templates/validate.yaml
+    set:
+      configOverrides:
+        scheduler.jsonnet: "local common = import 'common.libsonnet'; { global: common.global }"
+      storage.replication.components: [frontend, worker]
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: refuses a stock image that would not start
+    template: templates/validate.yaml
+    set:
+      images.worker.repository: ghcr.io/buildbarn/bb-worker
+    asserts:
+      - failedTemplate: {errorPattern: "needs a bb-worker image built from Hermetiq's fork"}
+
+  - it: refuses a stock runner, which rejects the actions of the fork's worker
+    template: templates/validate.yaml
+    set:
+      images.runnerInstaller.repository: ghcr.io/buildbarn/bb-runner-installer
+    asserts:
+      - failedTemplate: {errorPattern: "needs a bb-runner-installer image from the same build as images.worker"}
+
+  - it: accepts a stock image for a component it leaves out
+    template: templates/validate.yaml
+    set:
+      images.worker.repository: ghcr.io/buildbarn/bb-worker
+      images.runnerInstaller.repository: ghcr.io/buildbarn/bb-runner-installer
+      storage.replication.components: [frontend, scheduler]
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: refuses a topology key that pods do not carry
+    template: templates/validate.yaml
+    set:
+      storage.failureDomain.topologyKey: example.com/rack
+    asserts:
+      - failedTemplate: {errorPattern: "Kubernetes copies only topology.kubernetes.io/zone"}
+
+  - it: refuses a component that has no build with it
+    template: templates/configmaps.yaml
+    set:
+      storage.replication.components: [browser]
+    asserts:
+      - failedTemplate: {errorPattern: "components"}
