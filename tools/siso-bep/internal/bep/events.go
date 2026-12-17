@@ -1,11 +1,10 @@
-package main
+package bep
 
 import (
 	"fmt"
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -13,28 +12,25 @@ import (
 	bes "github.com/Hermetiq/hermetiq-k8s/tools/siso-bep/pb/build_event_stream"
 )
 
-// configurationID names the single configuration every Siso step uses.
-const configurationID = "siso"
-
 func progressID(n int32) *bes.BuildEventId {
 	return &bes.BuildEventId{Id: &bes.BuildEventId_Progress{Progress: &bes.BuildEventId_ProgressId{OpaqueCount: n}}}
 }
 
-func startedEvent(inv *invocation) *bes.BuildEvent {
+func startedEvent(inv *Invocation) *bes.BuildEvent {
 	return &bes.BuildEvent{
 		Id: &bes.BuildEventId{Id: &bes.BuildEventId_Started{Started: &bes.BuildEventId_BuildStartedId{}}},
 		Children: []*bes.BuildEventId{
-			{Id: &bes.BuildEventId_Pattern{Pattern: &bes.BuildEventId_PatternExpandedId{Pattern: inv.targets()}}},
+			{Id: &bes.BuildEventId_Pattern{Pattern: &bes.BuildEventId_PatternExpandedId{Pattern: inv.Targets}}},
 			progressID(0),
 		},
 		Payload: &bes.BuildEvent_Started{Started: &bes.BuildStarted{
-			Uuid:               inv.id,
-			StartTime:          timestamppb.New(inv.started),
-			BuildToolVersion:   inv.toolVersion(),
-			OptionsDescription: strings.Join(inv.sisoFlags(), " "),
+			Uuid:               inv.ID,
+			StartTime:          timestamppb.New(inv.Started),
+			BuildToolVersion:   inv.ToolVersion,
+			OptionsDescription: strings.Join(inv.Flags, " "),
 			Command:            "build",
-			WorkingDirectory:   inv.workingDir,
-			WorkspaceDirectory: inv.workspaceDir,
+			WorkingDirectory:   inv.WorkingDir,
+			WorkspaceDirectory: inv.WorkspaceDir,
 		}},
 	}
 }
@@ -42,13 +38,13 @@ func startedEvent(inv *invocation) *bes.BuildEvent {
 // commandLineEvent sends the canonical command line. Hermetiq reads the
 // remote_executor and remote_cache options from it to mark the build as using
 // remote execution.
-func commandLineEvent(inv *invocation) *bes.BuildEvent {
-	options := make([]*bazel.Option, 0, len(inv.sisoFlags())+2)
-	for _, f := range inv.sisoFlags() {
+func commandLineEvent(inv *Invocation) *bes.BuildEvent {
+	options := make([]*bazel.Option, 0, len(inv.Flags)+2)
+	for _, f := range inv.Flags {
 		name, value, _ := strings.Cut(strings.TrimLeft(f, "-"), "=")
 		options = append(options, &bazel.Option{CombinedForm: f, OptionName: name, OptionValue: value})
 	}
-	if addr := inv.reapiAddress(); addr != "" {
+	if addr := inv.RemoteExecutor; addr != "" {
 		options = append(options,
 			&bazel.Option{CombinedForm: "--remote_executor=" + addr, OptionName: "remote_executor", OptionValue: addr},
 			&bazel.Option{CombinedForm: "--remote_cache=" + addr, OptionName: "remote_cache", OptionValue: addr},
@@ -64,55 +60,55 @@ func commandLineEvent(inv *invocation) *bes.BuildEvent {
 		Payload: &bes.BuildEvent_StructuredCommandLine{StructuredCommandLine: &bazel.CommandLine{
 			CommandLineLabel: "canonical",
 			Sections: []*bazel.CommandLineSection{
-				{SectionLabel: "executable", SectionType: chunks("siso")},
-				{SectionLabel: "command", SectionType: chunks("ninja")},
+				{SectionLabel: "executable", SectionType: chunks(inv.Tool)},
+				{SectionLabel: "command", SectionType: chunks(inv.Subcommand)},
 				{SectionLabel: "command options", SectionType: &bazel.CommandLineSection_OptionList{
 					OptionList: &bazel.OptionList{Option: options},
 				}},
-				{SectionLabel: "residual", SectionType: chunks(inv.targets()...)},
+				{SectionLabel: "residual", SectionType: chunks(inv.Targets...)},
 			},
 		}},
 	}
 }
 
-func unstructuredCommandLineEvent(inv *invocation) *bes.BuildEvent {
+func unstructuredCommandLineEvent(inv *Invocation) *bes.BuildEvent {
 	return &bes.BuildEvent{
 		Id: &bes.BuildEventId{Id: &bes.BuildEventId_UnstructuredCommandLine{
 			UnstructuredCommandLine: &bes.BuildEventId_UnstructuredCommandLineId{},
 		}},
 		Payload: &bes.BuildEvent_UnstructuredCommandLine{UnstructuredCommandLine: &bes.UnstructuredCommandLine{
-			Args: inv.command,
+			Args: inv.Command,
 		}},
 	}
 }
 
-func optionsParsedEvent(inv *invocation) *bes.BuildEvent {
+func optionsParsedEvent(inv *Invocation) *bes.BuildEvent {
 	return &bes.BuildEvent{
 		Id: &bes.BuildEventId{Id: &bes.BuildEventId_OptionsParsed{OptionsParsed: &bes.BuildEventId_OptionsParsedId{}}},
 		Payload: &bes.BuildEvent_OptionsParsed{OptionsParsed: &bes.OptionsParsed{
-			CmdLine:         inv.sisoFlags(),
-			ExplicitCmdLine: inv.sisoFlags(),
-			ToolTag:         "siso-bep",
+			CmdLine:         inv.Flags,
+			ExplicitCmdLine: inv.Flags,
+			ToolTag:         inv.Tool + "-bep",
 		}},
 	}
 }
 
-func buildMetadataEvent(inv *invocation) *bes.BuildEvent {
+func buildMetadataEvent(inv *Invocation) *bes.BuildEvent {
 	return &bes.BuildEvent{
 		Id:      &bes.BuildEventId{Id: &bes.BuildEventId_BuildMetadata{BuildMetadata: &bes.BuildEventId_BuildMetadataId{}}},
-		Payload: &bes.BuildEvent_BuildMetadata{BuildMetadata: &bes.BuildMetadata{Metadata: inv.metadata}},
+		Payload: &bes.BuildEvent_BuildMetadata{BuildMetadata: &bes.BuildMetadata{Metadata: inv.Metadata}},
 	}
 }
 
-func workspaceStatusEvent(inv *invocation) *bes.BuildEvent {
+func workspaceStatusEvent(inv *Invocation) *bes.BuildEvent {
 	items := []*bes.WorkspaceStatus_Item{
-		{Key: "BUILD_TIMESTAMP", Value: fmt.Sprint(inv.started.Unix())},
+		{Key: "BUILD_TIMESTAMP", Value: fmt.Sprint(inv.Started.Unix())},
 	}
-	if inv.user != "" {
-		items = append(items, &bes.WorkspaceStatus_Item{Key: "BUILD_USER", Value: inv.user})
+	if inv.User != "" {
+		items = append(items, &bes.WorkspaceStatus_Item{Key: "BUILD_USER", Value: inv.User})
 	}
-	if inv.host != "" {
-		items = append(items, &bes.WorkspaceStatus_Item{Key: "BUILD_HOST", Value: inv.host})
+	if inv.Host != "" {
+		items = append(items, &bes.WorkspaceStatus_Item{Key: "BUILD_HOST", Value: inv.Host})
 	}
 	return &bes.BuildEvent{
 		Id:      &bes.BuildEventId{Id: &bes.BuildEventId_WorkspaceStatus{WorkspaceStatus: &bes.BuildEventId_WorkspaceStatusId{}}},
@@ -120,13 +116,13 @@ func workspaceStatusEvent(inv *invocation) *bes.BuildEvent {
 	}
 }
 
-func configurationEvent(inv *invocation) *bes.BuildEvent {
+func configurationEvent(inv *Invocation) *bes.BuildEvent {
 	return &bes.BuildEvent{
-		Id: &bes.BuildEventId{Id: &bes.BuildEventId_Configuration{Configuration: &bes.BuildEventId_ConfigurationId{Id: configurationID}}},
+		Id: &bes.BuildEventId{Id: &bes.BuildEventId_Configuration{Configuration: &bes.BuildEventId_ConfigurationId{Id: inv.Tool}}},
 		Payload: &bes.BuildEvent_Configuration{Configuration: &bes.Configuration{
-			Mnemonic:     "siso",
-			PlatformName: inv.platformName(),
-			Cpu:          inv.cpu(),
+			Mnemonic:     inv.Tool,
+			PlatformName: inv.Platform,
+			Cpu:          inv.CPU,
 		}},
 	}
 }
@@ -150,25 +146,18 @@ type targetSummary struct {
 	failure string
 }
 
-func (m *stepMetric) endNanos() int64 {
-	_, end := m.activeInterval()
-	return end
-}
-
-func (m *stepMetric) times(buildStart time.Time) (begin, end time.Time) {
-	beginNanos, endNanos := m.activeInterval()
-	return buildStart.Add(time.Duration(beginNanos)), buildStart.Add(time.Duration(endNanos))
+func (s *Step) times(buildStart time.Time) (begin, end time.Time) {
+	return buildStart.Add(s.Begin), buildStart.Add(s.End)
 }
 
 // summarizeTargets groups steps by target. Configured and completed events
 // carry the target's first step start and last step end as their event times,
 // which is how Hermetiq derives per-target duration.
-func summarizeTargets(start time.Time, steps []stepMetric, failures map[string]*stepFailure) []*targetSummary {
+func summarizeTargets(start time.Time, b *Build) []*targetSummary {
 	byLabel := map[string]*targetSummary{}
 	var order []string
-	for i := range steps {
-		s := &steps[i]
-		label := s.label()
+	for _, s := range b.Steps {
+		label := s.Label
 		t := byLabel[label]
 		begin, end := s.times(start)
 		if t == nil {
@@ -180,7 +169,7 @@ func summarizeTargets(start time.Time, steps []stepMetric, failures map[string]*
 		// The step that finishes last names the kind: a link for an
 		// executable, a compile for an object file.
 		if !end.Before(t.last) || t.kind == "" {
-			t.kind = s.mnemonic() + " rule"
+			t.kind = s.Kind
 		}
 		if begin.Before(t.first) {
 			t.first = begin
@@ -188,11 +177,27 @@ func summarizeTargets(start time.Time, steps []stepMetric, failures map[string]*
 		if end.After(t.last) {
 			t.last = end
 		}
-		if s.Err {
+		if s.Failed {
 			t.failed++
-			if f := lookupFailure(failures, s); f != nil && t.failure == "" {
-				t.failure = f.message()
+			if s.Failure != nil && t.failure == "" {
+				t.failure = s.Failure.Message()
 			}
+		}
+	}
+	for _, extra := range b.Targets {
+		t := byLabel[extra.Label]
+		if t == nil {
+			// It did no work, so it has no duration.
+			at := start.Add(b.Wall)
+			t = &targetSummary{label: extra.Label, first: at, last: at}
+			byLabel[extra.Label] = t
+			order = append(order, extra.Label)
+		}
+		if extra.Kind != "" {
+			t.kind = extra.Kind
+		}
+		if extra.Failure != "" && t.failed == 0 {
+			t.failed, t.failure = 1, extra.Failure
 		}
 	}
 	out := make([]*targetSummary, 0, len(order))
@@ -202,24 +207,24 @@ func summarizeTargets(start time.Time, steps []stepMetric, failures map[string]*
 	return out
 }
 
-func targetCompletedID(label string) *bes.BuildEventId {
+func targetCompletedID(label, configuration string) *bes.BuildEventId {
 	return &bes.BuildEventId{Id: &bes.BuildEventId_TargetCompleted{TargetCompleted: &bes.BuildEventId_TargetCompletedId{
 		Label:         label,
-		Configuration: &bes.BuildEventId_ConfigurationId{Id: configurationID},
+		Configuration: &bes.BuildEventId_ConfigurationId{Id: configuration},
 	}}}
 }
 
-func targetConfiguredEvent(t *targetSummary) *bes.BuildEvent {
+func targetConfiguredEvent(t *targetSummary, configuration string) *bes.BuildEvent {
 	return &bes.BuildEvent{
 		Id: &bes.BuildEventId{Id: &bes.BuildEventId_TargetConfigured{
 			TargetConfigured: &bes.BuildEventId_TargetConfiguredId{Label: t.label},
 		}},
-		Children: []*bes.BuildEventId{targetCompletedID(t.label)},
+		Children: []*bes.BuildEventId{targetCompletedID(t.label, configuration)},
 		Payload:  &bes.BuildEvent_Configured{Configured: &bes.TargetConfigured{TargetKind: t.kind}},
 	}
 }
 
-func targetCompletedEvent(t *targetSummary) *bes.BuildEvent {
+func targetCompletedEvent(t *targetSummary, configuration string) *bes.BuildEvent {
 	completed := &bes.TargetComplete{Success: t.failed == 0}
 	if t.failed > 0 {
 		msg := t.failure
@@ -229,7 +234,7 @@ func targetCompletedEvent(t *targetSummary) *bes.BuildEvent {
 		completed.FailureDetail = &bazel.FailureDetail{Message: msg}
 	}
 	return &bes.BuildEvent{
-		Id:      targetCompletedID(t.label),
+		Id:      targetCompletedID(t.label, configuration),
 		Payload: &bes.BuildEvent_Completed{Completed: completed},
 	}
 }
@@ -238,115 +243,94 @@ func targetCompletedEvent(t *targetSummary) *bes.BuildEvent {
 // project stores them, so by default only failed steps are sent. Hermetiq
 // keeps stdout and stderr only as bytestream:// files, so a failed step's
 // output goes into the failure message instead.
-func actionEvent(start time.Time, s *stepMetric, f *stepFailure) *bes.BuildEvent {
+func actionEvent(start time.Time, s *Step, configuration string) *bes.BuildEvent {
 	begin, end := s.times(start)
 	action := &bes.ActionExecuted{
-		Success:   !s.Err,
-		Type:      s.mnemonic(),
+		Success:   !s.Failed,
+		Type:      s.Mnemonic,
 		StartTime: timestamppb.New(begin),
 		EndTime:   timestamppb.New(end),
 	}
-	if out := firstOutput(s); out != "" {
-		action.PrimaryOutput = &bes.File{Name: out}
+	if s.Output != "" {
+		action.PrimaryOutput = &bes.File{Name: s.Output}
 	}
-	if s.Err {
+	if s.Failed {
 		action.ExitCode = 1
 		msg := "step failed"
-		if f != nil {
-			action.ExitCode = int32(f.status) //nolint:gosec // G115: exit statuses fit in int32
-			action.CommandLine = strings.Fields(f.command)
-			msg = f.message()
+		if f := s.Failure; f != nil {
+			action.ExitCode = int32(f.Status) //nolint:gosec // G115: exit statuses fit in int32
+			action.CommandLine = strings.Fields(f.Command)
+			msg = f.Message()
 		}
 		action.FailureDetail = &bazel.FailureDetail{Message: msg}
 	}
-	primary := firstOutput(s)
+	primary := s.Output
 	if primary == "" {
-		primary = s.StepID
+		primary = s.ID
 	}
 	return &bes.BuildEvent{
 		Id: &bes.BuildEventId{Id: &bes.BuildEventId_ActionCompleted{ActionCompleted: &bes.BuildEventId_ActionCompletedId{
 			PrimaryOutput: primary,
-			Label:         s.label(),
-			Configuration: &bes.BuildEventId_ConfigurationId{Id: configurationID},
+			Label:         s.Label,
+			Configuration: &bes.BuildEventId_ConfigurationId{Id: configuration},
 		}}},
 		Payload: &bes.BuildEvent_Action{Action: action},
 	}
 }
 
-func firstOutput(s *stepMetric) string {
-	if len(s.Outputs) > 0 {
-		return s.Outputs[0]
-	}
-	return ""
-}
-
-func lookupFailure(failures map[string]*stepFailure, s *stepMetric) *stepFailure {
-	for _, out := range s.Outputs {
-		if f := failures[out]; f != nil {
-			return f
-		}
-		if f := failures[strings.TrimPrefix(out, "./")]; f != nil {
-			return f
-		}
-	}
-	return nil
-}
-
-// runnerCounts maps Siso step kinds onto the runner names Bazel reports, which
-// is what Hermetiq's cache and remote-execution summaries count.
+// runnerCounts counts steps by how they got their result.
 type runnerCounts struct {
 	total, cacheHits, remote, local, internal, cacheMisses int32
 }
 
-func countRunners(steps []stepMetric) runnerCounts {
+func countRunners(steps []*Step) runnerCounts {
 	var c runnerCounts
-	for i := range steps {
-		s := &steps[i]
+	for _, s := range steps {
 		c.total++
-		switch s.strategy() {
-		case "remote cache hit":
+		switch s.Runner {
+		case RunnerCacheHit:
 			c.cacheHits++
-		case "remote":
+		case RunnerRemote:
 			c.remote++
-		case "internal":
+		case RunnerInternal:
 			c.internal++
 		default:
 			c.local++
 		}
 		// A step with a cache lookup that wasn't a hit is a miss.
-		if !s.Cached && s.CacheNanos > 0 {
+		if s.Runner != RunnerCacheHit && s.CacheCheck > 0 {
 			c.cacheMisses++
 		}
 	}
 	return c
 }
 
-func buildMetricsEvent(start time.Time, m *sisoMetrics) *bes.BuildEvent {
+func buildMetricsEvent(start time.Time, b *Build) *bes.BuildEvent {
 	type mnemonicData struct {
 		count       int64
-		first, last int64
+		first, last time.Duration
 	}
 	byMnemonic := map[string]*mnemonicData{}
 	var cpu time.Duration
-	firstReady := int64(-1)
-	for i := range m.Steps {
-		s := &m.Steps[i]
-		begin, end := s.activeInterval()
-		d := byMnemonic[s.mnemonic()]
+	targets := map[string]bool{}
+	packages := map[string]bool{}
+	for _, s := range b.Steps {
+		d := byMnemonic[s.Mnemonic]
 		if d == nil {
-			d = &mnemonicData{first: begin, last: end}
-			byMnemonic[s.mnemonic()] = d
+			d = &mnemonicData{first: s.Begin, last: s.End}
+			byMnemonic[s.Mnemonic] = d
 		}
 		d.count++
-		d.first = min(d.first, begin)
-		d.last = max(d.last, end)
-		cpu += time.Duration(s.UtimeNanos + s.StimeNanos)
-		if s.ranRemotely() {
-			cpu += time.Duration(s.ExecNanos)
+		d.first = min(d.first, s.Begin)
+		d.last = max(d.last, s.End)
+		cpu += s.CPU
+		targets[s.Label] = true
+		if s.Package != "" {
+			packages[s.Package] = true
 		}
-		if s.ReadyNanos > 0 && (firstReady < 0 || s.ReadyNanos < firstReady) {
-			firstReady = s.ReadyNanos
-		}
+	}
+	for _, t := range b.Targets {
+		targets[t.Label] = true
 	}
 	mnemonics := make([]string, 0, len(byMnemonic))
 	for k := range byMnemonic {
@@ -354,7 +338,7 @@ func buildMetricsEvent(start time.Time, m *sisoMetrics) *bes.BuildEvent {
 	}
 	sort.Strings(mnemonics)
 	actionData := make([]*bes.BuildMetrics_ActionSummary_ActionData, 0, len(mnemonics))
-	epochMs := func(rel int64) int64 { return start.Add(time.Duration(rel)).UnixMilli() }
+	epochMs := func(rel time.Duration) int64 { return start.Add(rel).UnixMilli() }
 	for _, k := range mnemonics {
 		d := byMnemonic[k]
 		actionData = append(actionData, &bes.BuildMetrics_ActionSummary_ActionData{
@@ -366,18 +350,7 @@ func buildMetricsEvent(start time.Time, m *sisoMetrics) *bes.BuildEvent {
 		})
 	}
 
-	c := countRunners(m.Steps)
-	wall := m.wallTime()
-	analysis := time.Duration(max(firstReady, 0))
-	targets := map[string]bool{}
-	packages := map[string]bool{}
-	for i := range m.Steps {
-		targets[m.Steps[i].label()] = true
-		if pkg, _, ok := strings.Cut(strings.TrimPrefix(m.Steps[i].GNTarget, "//"), ":"); ok && pkg != "" {
-			packages[pkg] = true
-		}
-	}
-
+	c := countRunners(b.Steps)
 	return &bes.BuildEvent{
 		Id: &bes.BuildEventId{Id: &bes.BuildEventId_BuildMetrics{BuildMetrics: &bes.BuildEventId_BuildMetricsId{}}},
 		Payload: &bes.BuildEvent_BuildMetrics{BuildMetrics: &bes.BuildMetrics{
@@ -404,32 +377,21 @@ func buildMetricsEvent(start time.Time, m *sisoMetrics) *bes.BuildEvent {
 			},
 			PackageMetrics: &bes.BuildMetrics_PackageMetrics{PackagesLoaded: int64(len(packages))},
 			TimingMetrics: &bes.BuildMetrics_TimingMetrics{
-				WallTimeInMs:           wall.Milliseconds(),
+				WallTimeInMs:           b.Wall.Milliseconds(),
 				CpuTimeInMs:            cpu.Milliseconds(),
-				AnalysisPhaseTimeInMs:  analysis.Milliseconds(),
-				ExecutionPhaseTimeInMs: max(wall-analysis, 0).Milliseconds(),
+				AnalysisPhaseTimeInMs:  b.Analysis.Milliseconds(),
+				ExecutionPhaseTimeInMs: max(b.Wall-b.Analysis, 0).Milliseconds(),
 			},
 			CumulativeMetrics: &bes.BuildMetrics_CumulativeMetrics{NumAnalyses: 1, NumBuilds: 1},
 		}},
 	}
 }
 
-func (m *sisoMetrics) wallTime() time.Duration {
-	if m.BuildDuration > 0 {
-		return m.BuildDuration
-	}
-	var last int64
-	for i := range m.Steps {
-		last = max(last, m.Steps[i].endNanos())
-	}
-	return time.Duration(last)
-}
-
 // buildToolLogsEvent sends the logs Hermetiq parses: elapsed time, the
 // critical path in Bazel's text format, a process summary and, when uploaded,
 // the trace profile.
-func buildToolLogsEvent(m *sisoMetrics, profileURI string) *bes.BuildEvent {
-	c := countRunners(m.Steps)
+func buildToolLogsEvent(b *Build, profileURI string) *bes.BuildEvent {
+	c := countRunners(b.Steps)
 	var parts []string
 	for _, p := range []struct {
 		n    int32
@@ -440,10 +402,10 @@ func buildToolLogsEvent(m *sisoMetrics, profileURI string) *bes.BuildEvent {
 		}
 	}
 	logs := []*bes.File{
-		{Name: "elapsed time", File: &bes.File_Contents{Contents: fmt.Appendf(nil, "%.3f", m.wallTime().Seconds())}},
+		{Name: "elapsed time", File: &bes.File_Contents{Contents: fmt.Appendf(nil, "%.3f", b.Wall.Seconds())}},
 		{Name: "process stats", File: &bes.File_Contents{Contents: fmt.Appendf(nil, "%d processes: %s.", c.total, strings.Join(parts, ", "))}},
 	}
-	if cp := criticalPathLog(m.Steps); cp != "" {
+	if cp := criticalPathLog(b.CriticalPath); cp != "" {
 		logs = append(logs, &bes.File{Name: "critical path", File: &bes.File_Contents{Contents: []byte(cp)}})
 	}
 	if profileURI != "" {
@@ -455,66 +417,35 @@ func buildToolLogsEvent(m *sisoMetrics, profileURI string) *bes.BuildEvent {
 	}
 }
 
-// criticalPath follows Siso's prev links (the input each step waited on
-// last) back from the step that finished last, and returns the chain in build
-// order.
-func criticalPath(steps []stepMetric) []*stepMetric {
-	if len(steps) == 0 {
-		return nil
-	}
-	byID := make(map[string]*stepMetric, len(steps))
-	last := &steps[0]
-	for i := range steps {
-		byID[steps[i].StepID] = &steps[i]
-		if steps[i].endNanos() > last.endNanos() {
-			last = &steps[i]
-		}
-	}
-	var chain []*stepMetric
-	seen := map[string]bool{}
-	for s := last; s != nil && !seen[s.StepID]; s = byID[s.Prev] {
-		seen[s.StepID] = true
-		chain = append(chain, s)
-	}
-	for i, j := 0, len(chain)-1; i < j; i, j = i+1, j-1 {
-		chain[i], chain[j] = chain[j], chain[i]
-	}
-	return chain
-}
-
 // criticalPathLog writes the critical path in Bazel's text format, which
 // bep-nats parses into critical path entries.
-func criticalPathLog(steps []stepMetric) string {
-	chain := criticalPath(steps)
+func criticalPathLog(chain []*Step) string {
 	if len(chain) == 0 {
 		return ""
 	}
 	var total, remote time.Duration
 	for _, s := range chain {
-		d := s.activeDuration()
+		d := s.duration()
 		total += d
-		if s.ranRemotely() || s.Cached {
+		if s.Runner == RunnerRemote || s.Runner == RunnerCacheHit {
 			remote += d
 		}
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Critical Path: %.2fs, Remote (%.2f%% of the time)\n", total.Seconds(), percent(remote, total))
 	for _, s := range chain {
-		fmt.Fprintf(&b, "  %.2fs", s.activeDuration().Seconds())
-		if s.ranRemotely() {
+		fmt.Fprintf(&b, "  %.2fs", s.duration().Seconds())
+		if s.Runner == RunnerRemote {
 			fmt.Fprintf(&b, ", Remote (100.00%% of the time): [%s]", stepPhases(s))
 		}
-		fmt.Fprintf(&b, " action '%s %s'\n", s.mnemonic(), s.label())
+		fmt.Fprintf(&b, " action '%s %s'\n", s.Mnemonic, s.Label)
 	}
 	return b.String()
 }
 
-func stepPhases(s *stepMetric) string {
-	queue := time.Duration(s.QueueNanos)
-	fetch := time.Duration(s.InputFetchNanos)
-	upload := time.Duration(s.OutputUploadNano)
-	process := time.Duration(s.ExecNanos)
-	d := max(s.activeDuration(), queue+fetch+upload+process)
+func stepPhases(s *Step) string {
+	queue, fetch, process, upload := s.Queue, s.Fetch, s.Exec, s.Upload
+	d := max(s.duration(), queue+fetch+upload+process)
 	other := max(d-queue-fetch-upload-process, 0)
 	return fmt.Sprintf("queue: %.2f%%, fetch: %.2f%%, process: %.2f%%, upload: %.2f%%, other: %.2f%%",
 		percent(queue, d), percent(fetch, d), percent(process, d), percent(upload, d), percent(other, d))
@@ -527,21 +458,21 @@ func percent(part, whole time.Duration) float64 {
 	return 100 * float64(part) / float64(whole)
 }
 
-func finishedEvent(at time.Time, result buildResult, failures []*stepFailure) *bes.BuildEvent {
-	name, code, _ := result.bepExitCode()
+func finishedEvent(at time.Time, tool string, result Result, failures []*Failure) *bes.BuildEvent {
+	name, code, _ := result.bazelExitCode()
 	finished := &bes.BuildFinished{
 		ExitCode:   &bes.BuildFinished_ExitCode{Name: name, Code: code},
 		FinishTime: timestamppb.New(at),
 	}
 	if code != 0 {
-		msg := fmt.Sprintf("siso exited with code %d", result.exitCode)
+		msg := fmt.Sprintf("%s exited with code %d", tool, result.ExitCode)
 		switch {
-		case result.startErr != nil:
-			msg = result.startErr.Error()
+		case result.StartErr != nil:
+			msg = result.StartErr.Error()
 		case len(failures) > 0:
 			lines := make([]string, 0, len(failures))
 			for _, f := range failures {
-				lines = append(lines, f.message())
+				lines = append(lines, f.Message())
 			}
 			msg = strings.Join(lines, "\n\n")
 		}
@@ -555,14 +486,3 @@ func finishedEvent(at time.Time, result buildResult, failures []*stepFailure) *b
 }
 
 const maxFailureMessage = 16 << 10
-
-// truncate cuts s to at most n bytes, on a character boundary.
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n] + "\n… (truncated)"
-}

@@ -1,4 +1,4 @@
-package main
+package bep
 
 import (
 	"context"
@@ -106,8 +106,8 @@ func invocationStarted() *buildpb.BuildEvent {
 // invocationFinished carries the same Bazel exit code as the Finished event;
 // bep-nats applies it after Finished, so a raw process code (130 for Ctrl-C)
 // would overwrite INTERRUPTED.
-func invocationFinished(result buildResult) *buildpb.BuildEvent {
-	_, code, status := result.bepExitCode()
+func invocationFinished(result Result) *buildpb.BuildEvent {
+	_, code, status := result.bazelExitCode()
 	return &buildpb.BuildEvent{Event: &buildpb.BuildEvent_InvocationAttemptFinished_{
 		InvocationAttemptFinished: &buildpb.BuildEvent_InvocationAttemptFinished{
 			InvocationStatus: &buildpb.BuildStatus{Result: status, BuildToolExitCode: wrapperspb.Int32(code)},
@@ -222,7 +222,7 @@ func (p *publisher) runStreams(ctx context.Context) error {
 			return ctx.Err()
 		}
 		if attempt > 0 {
-			log.Printf("siso-bep: reconnecting to BES (attempt %d): %v", attempt, lastErr)
+			log.Printf("reconnecting to BES (attempt %d): %v", attempt, lastErr)
 			select {
 			case <-ctx.Done():
 				return ctx.Err()

@@ -16,78 +16,43 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"log"
 	"os"
-	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/google/uuid"
-	buildpb "google.golang.org/genproto/googleapis/devtools/build/v1"
+
+	"github.com/Hermetiq/hermetiq-k8s/tools/siso-bep/internal/bep"
 )
 
-type stringList []string
-
-func (s *stringList) String() string     { return strings.Join(*s, ",") }
-func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
-
 type options struct {
-	besBackend       string
-	headers          stringList
-	metadata         stringList
-	projectID        string
-	user             string
-	credentialHelper string
-	resultsURL       string
-	noFrontend       bool
-	allActions       bool
-	noProfile        bool
-	flushTimeout     time.Duration
-	command          []string
+	bep.Options
+	noFrontend bool
 }
 
 func parseOptions(args []string) (*options, error) {
 	fs := flag.NewFlagSet("siso-bep", flag.ContinueOnError)
-	o := &options{}
-	fs.StringVar(&o.besBackend, "bes_backend", "", "Build Event Service address: grpc://host:port (plaintext) or grpcs://host:port (TLS). Empty runs the build without reporting.")
-	fs.Var(&o.headers, "bes_header", "Extra BES request header as NAME=VALUE. Repeatable.")
-	fs.Var(&o.metadata, "metadata", "Build metadata as KEY=VALUE, like Bazel's --build_metadata. Repeatable.")
-	fs.StringVar(&o.projectID, "project", "", "Hermetiq project ID. BB CAL also needs Siso's -reapi_instance to equal it.")
-	fs.StringVar(&o.user, "user", "", "Sent as x-forwarded-user, for BES endpoints that trust a forwarded identity (local labs).")
-	fs.StringVar(&o.credentialHelper, "credential_helper", os.Getenv("SISO_CREDENTIAL_HELPER"), "Bazel-style credential helper for BES request headers. Defaults to $SISO_CREDENTIAL_HELPER.")
-	fs.StringVar(&o.resultsURL, "results_url", "", "If set, printed with the invocation ID appended.")
+	o := &options{Options: bep.Options{CredentialHelper: os.Getenv("SISO_CREDENTIAL_HELPER")}}
+	o.Register(fs)
 	fs.BoolVar(&o.noFrontend, "no_frontend", false, "Don't pass -frontend_file to Siso. Failed steps' output then comes only from siso_output.")
-	fs.BoolVar(&o.allActions, "all_actions", false, "Report every step as an action, not just failed ones. Hermetiq stores successful actions only for projects that enable it.")
-	fs.BoolVar(&o.noProfile, "no_profile", false, "Don't upload a Bazel-format trace profile to Siso's CAS. Hermetiq's timeline and insights need it.")
-	fs.DurationVar(&o.flushTimeout, "flush_timeout", 60*time.Second, "How long to wait for BES after the build finishes.")
-	fs.Usage = func() {
-		_, _ = fmt.Fprintf(fs.Output(), "usage: siso-bep [flags] -- <siso ninja | autoninja> [build args]\n\n")
-		fs.PrintDefaults()
-	}
-	if err := fs.Parse(args); err != nil {
+	if err := o.Parse(fs, args, "<siso ninja | autoninja> [build args]"); err != nil {
 		return nil, err
-	}
-	o.command = fs.Args()
-	if len(o.command) == 0 {
-		fs.Usage()
-		return nil, errors.New("no build command given")
 	}
 	return o, nil
 }
 
 func main() {
 	log.SetFlags(0)
+	log.SetPrefix("")
 	opts, err := parseOptions(os.Args[1:])
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			os.Exit(0)
 		}
-		log.Printf("siso-bep: %v", err)
+		log.Print(err)
 		os.Exit(2)
 	}
 	os.Exit(run(opts))
@@ -95,175 +60,11 @@ func main() {
 
 func run(opts *options) int {
 	ctx := context.Background()
-	args, ids := prepareSisoArgs(opts.command)
-	outDir := sisoOutDir(args)
-
-	inv := &invocation{
-		id:      ids.invocationID,
-		buildID: ids.jobID,
-		outDir:  outDir,
-		command: opts.command,
-		started: time.Now(),
-	}
-	inv.collectEnvironment(ctx, opts.metadata)
-
-	var rep *reporter
-	if opts.besBackend != "" {
-		r, err := newReporter(ctx, opts, inv)
-		if err != nil {
-			log.Printf("siso-bep: BES disabled: %v", err)
-		} else {
-			rep = r
-			defer rep.close()
-			if opts.resultsURL != "" {
-				_, _ = fmt.Fprintf(os.Stderr, "siso-bep: results at %s%s\n", opts.resultsURL, inv.id)
-			}
-		}
-	}
-	return runBuild(ctx, opts, args, inv, rep)
-}
-
-// runBuild runs the command and, when rep is non-nil, reports it.
-func runBuild(ctx context.Context, opts *options, args []string, inv *invocation, rep *reporter) int {
-	var fifo string
-	if rep != nil && !opts.noFrontend {
-		dir, err := os.MkdirTemp("", "siso-bep-")
-		if err == nil {
-			defer func() { _ = os.RemoveAll(dir) }()
-			fifo = filepath.Join(dir, "frontend")
-			if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-				log.Printf("siso-bep: no frontend stream: %v", err)
-				fifo = ""
-			} else {
-				args = insertSisoFlags(args, "--frontend_file="+fifo)
-			}
-		}
-	}
-
-	cmd := exec.CommandContext(ctx, args[0], args[1:]...) //nolint:gosec // G204: running the user's build command is the point
-	// The build runs in its own process group so the wrapper can forward
-	// SIGINT and SIGTERM to it and everything it spawns, then stay alive to
-	// report the interrupted build. Outside the terminal's foreground group
-	// the build can't read the terminal, so it gets no stdin; Siso doesn't
-	// read it.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	// The console is buffered for Progress events only when reporting;
-	// otherwise output goes straight to the terminal.
-	console := newConsole(os.Stdout, os.Stderr, rep != nil)
-	cmd.Stdout = console.stdout
-	cmd.Stderr = console.stderr
-
-	signals := make(chan os.Signal, 1)
-	notifySignals(signals)
-	defer signal.Stop(signals)
-
-	if err := cmd.Start(); err != nil {
-		log.Printf("siso-bep: %v", err)
-		if rep != nil {
-			rep.finishBuild(ctx, inv, nil, buildResult{exitCode: 2, startErr: err})
-		}
-		return 2
-	}
-
-	var edges *edgeTracker
-	frontendDone := make(chan struct{})
-	if fifo != "" {
-		edges = newEdgeTracker(console.stdout, console.stderr)
-		go func() {
-			defer close(frontendDone)
-			edges.read(fifo)
-		}()
-	} else {
-		close(frontendDone)
-	}
-	if rep != nil {
-		rep.startStreaming(inv, console)
-	}
-
-	var received atomic.Value
-	waited := make(chan struct{})
-	forwardDone := make(chan struct{})
-	go func() {
-		defer close(forwardDone)
-		for {
-			select {
-			case sig := <-signals:
-				received.Store(sig)
-				if s, ok := sig.(syscall.Signal); ok {
-					_ = syscall.Kill(-cmd.Process.Pid, s)
-				}
-			case <-waited:
-				return
-			}
-		}
-	}()
-
-	waitErr := cmd.Wait()
-	close(waited)
-	<-forwardDone
-	signal.Stop(signals)
-	result := buildResult{exitCode: exitCode(waitErr), interrupted: signaled(waitErr)}
-	if sig, ok := received.Load().(syscall.Signal); ok {
-		result.interrupted = true
-		if result.exitCode == 0 {
-			result.exitCode = 128 + int(sig)
-		}
-	}
-	if fifo != "" {
-		waitFrontend(fifo, frontendDone)
-	}
-	if rep != nil {
-		rep.finishBuild(ctx, inv, edges, result)
-	}
-	return result.exitCode
-}
-
-// notifySignals registers the signals forwarded to the build. Tests replace
-// it to deliver signals without signaling the test process.
-var notifySignals = func(c chan<- os.Signal) { signal.Notify(c, os.Interrupt, syscall.SIGTERM) }
-
-type buildResult struct {
-	exitCode    int
-	interrupted bool
-	startErr    error
-}
-
-// bepExitCode is the result in Bazel's terms, used for both the Finished
-// event and InvocationAttemptFinished so Hermetiq stores one exit code.
-func (r buildResult) bepExitCode() (name string, code int32, status buildpb.BuildStatus_Result) {
-	switch {
-	case r.interrupted:
-		return "INTERRUPTED", 8, buildpb.BuildStatus_CANCELLED //nolint:misspell // the proto enum's name
-	case r.exitCode != 0:
-		return "BUILD_FAILURE", 1, buildpb.BuildStatus_COMMAND_FAILED
-	default:
-		return "SUCCESS", 0, buildpb.BuildStatus_COMMAND_SUCCEEDED
-	}
-}
-
-// exitCode is the build's exit status, with 128+signal for a build killed by
-// a signal, as a shell reports it.
-func exitCode(err error) int {
-	if err == nil {
-		return 0
-	}
-	exitErr, ok := errors.AsType[*exec.ExitError](err)
-	if !ok {
-		return 1
-	}
-	if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-		return 128 + int(status.Signal())
-	}
-	return exitErr.ExitCode()
-}
-
-func signaled(err error) bool {
-	exitErr, ok := errors.AsType[*exec.ExitError](err)
-	if !ok {
-		return false
-	}
-	status, ok := exitErr.Sys().(syscall.WaitStatus)
-	return ok && status.Signaled()
+	args, ids := prepareSisoArgs(opts.Command)
+	b := &sisoBuild{id: ids.invocationID, outDir: sisoOutDir(args), command: opts.Command, started: time.Now(), noFrontend: opts.noFrontend}
+	inv := &bep.Invocation{ID: ids.invocationID, BuildID: ids.jobID, Started: b.started, Tool: "siso", Subcommand: "ninja", Command: opts.Command}
+	inv.CollectEnvironment(ctx, b.workspaceDir(), opts.Metadata)
+	return bep.Run(ctx, &opts.Options, b, inv, args, nil)
 }
 
 // unblockFIFO opens and closes the write end, so a reader still waiting to
@@ -289,7 +90,7 @@ func waitFrontend(path string, done <-chan struct{}) {
 		case <-tick.C:
 			unblockFIFO(path)
 		case <-deadline:
-			log.Printf("siso-bep: frontend stream did not close")
+			log.Printf("frontend stream did not close")
 			return
 		}
 	}

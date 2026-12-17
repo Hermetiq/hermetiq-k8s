@@ -1,7 +1,12 @@
-package main
+package bep
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -70,3 +75,29 @@ func (c *helperCredentials) GetRequestMetadata(ctx context.Context, _ ...string)
 }
 
 func (c *helperCredentials) RequireTransportSecurity() bool { return true }
+
+// runCredentialHelper runs a Bazel credential helper
+// (https://github.com/EngFlow/credential-helper-spec), the same protocol
+// Siso and Bazel use, for uri. expires is zero when the helper
+// doesn't say.
+func runCredentialHelper(ctx context.Context, helper, uri string) (headers map[string][]string, expires time.Time, err error) {
+	req, err := json.Marshal(map[string]string{"uri": uri})
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	cmd := exec.CommandContext(ctx, helper, "get") //nolint:gosec // G204: user-configured helper
+	cmd.Stdin = bytes.NewReader(req)
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("credential helper: %w", err)
+	}
+	var resp struct {
+		Headers map[string][]string `json:"headers"`
+		Expires time.Time           `json:"expires"`
+	}
+	if err := json.Unmarshal(out, &resp); err != nil {
+		return nil, time.Time{}, fmt.Errorf("parse credential helper output: %w", err)
+	}
+	return resp.Headers, resp.Expires, nil
+}
