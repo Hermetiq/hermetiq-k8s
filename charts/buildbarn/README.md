@@ -1500,8 +1500,40 @@ keepalive only makes them fail in seconds rather than at the deadline. With
 answering metrics scrapes for 2 minutes, and `BuildbarnStorageShardMissing`
 when a storage pod is gone or Pending (fewer storage scrape targets than at
 any point in the last day; it also fires for a day after you reduce
-`storage.replicas`). A StatefulSet does not replace a pod on a lost node until
-the Node object is deleted or the pod is force-deleted.
+`storage.replicas`).
+
+### Recovering a storage PVC after node failure
+
+When a storage node loses power, its kubelet cannot finish deleting the old
+pod. The StatefulSet waits to reuse that pod's name, and its disks can stay
+attached to the old node. Once the infrastructure confirms the node is powered
+off, a cluster administrator can mark it out of service to trigger pod removal
+and volume detach immediately. The CSI driver and storage provider determine
+how long detach and reattach take. See the [failed-node recovery runbook](../../docs/buildbarn-storage-operations.md#recover-a-storage-pvc-after-node-failure).
+
+To request eviction sooner during node outages, set the existing
+`storage.tolerations` in your release values. For example, this gives the node
+60 seconds to recover after Kubernetes adds either taint. The Kubernetes
+default is 300 seconds. A shorter window also evicts storage pods during
+shorter network interruptions. It cannot confirm shutdown or release a stuck
+attachment. [Kubernetes taint-based evictions](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/#taint-based-evictions)
+
+```yaml
+storage:
+  tolerations:
+    - key: node.kubernetes.io/unreachable
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 60
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 60
+```
+
+Include any tolerations your storage node pool requires in this list. It
+replaces the inherited `k8sNodeScheduling.tolerations`. Applying the change
+rolls the storage pods.
 
 ### Two copies of every item
 

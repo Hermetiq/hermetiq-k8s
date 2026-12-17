@@ -1,0 +1,96 @@
+suite: background analytics index provisioning
+templates:
+  - templates/job-index-provisioning.yaml
+values:
+  - ../ci-values/ci.yaml
+tests:
+  - it: creates an ordinary revision-named Job with bounded retries and bootstrap credentials
+    release:
+      revision: 7
+      isUpgrade: true
+    asserts:
+      - equal:
+          path: metadata.name
+          value: database-index-provisioning-7
+      - notExists:
+          path: metadata.annotations["helm.sh/hook"]
+      - equal:
+          path: spec.backoffLimit
+          value: 3
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 360000
+      - equal:
+          path: spec.ttlSecondsAfterFinished
+          value: 86400
+      - equal:
+          path: spec.template.spec.containers[0].command
+          value: [/app/dbadmin]
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [provision-indexes]
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DB_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: postgres-db
+                key: password
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+  - it: runs alongside schema bootstrap when hooks are disabled
+    release:
+      revision: 1
+    set:
+      bootstrap.hook.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: database-index-provisioning-1
+  - it: uses the bootstrap digest and workload settings
+    set:
+      images.bepNats.bootstrapDigest: sha256:abcd
+      indexProvisioning.activeDeadlineSeconds: 7200
+      indexProvisioning.backoffLimit: 0
+      indexProvisioning.ttlSecondsAfterFinished: 60
+      indexProvisioning.nodeSelector:
+        dedicated: dbadmin
+      indexProvisioning.env:
+        CUSTOM_SETTING: hello
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: '@sha256:abcd$'
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 7200
+      - equal:
+          path: spec.backoffLimit
+          value: 0
+      - equal:
+          path: spec.ttlSecondsAfterFinished
+          value: 60
+      - equal:
+          path: spec.template.spec.nodeSelector.dedicated
+          value: dbadmin
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CUSTOM_SETTING
+            value: hello
+  - it: omits the Job when disabled
+    set:
+      indexProvisioning.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

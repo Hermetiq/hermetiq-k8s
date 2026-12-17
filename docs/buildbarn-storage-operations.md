@@ -394,6 +394,63 @@ retries them. Take storage nodes out one at a time:
 Replace `hermetiq` with the namespace of your Buildbarn release, and `storage`
 in `app=storage` and in the claim names with `storage.name` if you changed it.
 
+### Recover a Storage PVC After Node Failure
+
+Use this procedure for network-attached PVCs on Kubernetes 1.28 or later.
+Keep the shard's existing claims, including companion metadata claims for raw
+block stores. Node-local disks require the separate recovery steps under
+[Drain or Replace a Storage Node](#drain-or-replace-a-storage-node).
+
+1. Identify the failed pod, its node and its PVCs. Substitute the release
+   namespace and affected pod name in these examples.
+
+   ```bash
+   kubectl -n <namespace> get pod <pod> -o wide
+   kubectl -n <namespace> describe pod <pod>
+   kubectl -n <namespace> get pvc -o wide
+   ```
+
+   Record the PV name for each claim. Check that a healthy node can mount
+   all of them. A zonal disk needs capacity in its zone, and the chart's
+   default anti-affinity requires a node with no other storage shard.
+2. **Confirm the old machine is powered off** through the cloud provider,
+   hypervisor or hardware management console, and keep it off during failover.
+   A missed heartbeat can also mean a network partition while the old process
+   is still writing. Detaching in that state risks corrupting the disk.
+3. Once power-off is confirmed, mark the failed node out of service. This acts
+   on every pod on the node that lacks a matching toleration. Kubernetes can
+   remove those pods and request volume detach without waiting for the dead
+   kubelet. A wildcard `NoExecute` toleration can prevent this recovery.
+
+   ```bash
+   kubectl taint node <failed-node> node.kubernetes.io/out-of-service=nodeshutdown:NoExecute
+   ```
+
+4. Watch the replacement pod and inspect the CSI attachments for the PVs
+   recorded above. Verify that the same pod name becomes Ready on a different
+   node with the original claims, and that each attachment has moved from the
+   failed node to the new one. If the pod stays Pending, its events distinguish
+   scheduling failures from a disk that is still attached.
+
+   ```bash
+   kubectl -n <namespace> get pods -l app=storage -o wide --watch
+   kubectl get volumeattachments -o custom-columns='PV:.spec.source.persistentVolumeName,NODE:.spec.nodeName,ATTACHED:.status.attached'
+   kubectl -n <namespace> describe pod <pod>
+   ```
+
+   Substitute `storage.name` for `storage` in the selector if customized.
+5. If the original node returns to service, remove the taint after verifying
+   that its workloads have moved and the node has recovered.
+
+   ```bash
+   kubectl taint node <failed-node> node.kubernetes.io/out-of-service:NoExecute-
+   ```
+
+For automated recovery, have the infrastructure confirm power-off before it
+applies the taint. Once shutdown is confirmed, this procedure can start even
+while the pod still tolerates the unreachable-node taint.
+[Kubernetes non-graceful node shutdown](https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/#non-graceful-node-shutdown-handling)
+
 ### Recreate the Storage StatefulSet
 
 An upgrade from a chart older than 1.0.0 does not use this runbook: it
