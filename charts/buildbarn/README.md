@@ -1554,17 +1554,26 @@ images: # built from Hermetiq's forks
   storage: {repository: <registry>/bb-storage, tag: <tag>}
   scheduler: {repository: <registry>/bb-scheduler, tag: <tag>}
   worker: {repository: <registry>/bb-worker, tag: <tag>}
+  runnerInstaller: {repository: <registry>/bb-runner-installer, tag: <tag>} # same build as worker
 storage:
   replicas: 6
   replication:
     enabled: true
+  # Notice a storage node that is gone; see "Failed nodes" below.
+  grpcServers:
+    keepaliveEnforcementPolicy: {minTime: 5s, permitWithoutStream: true}
+  grpcClient:
+    keepalive: {time: 10s, timeout: 5s, permitWithoutStream: true}
 ```
 
 - **Images:** stock Buildbarn images refuse these settings and do not start.
   The chart refuses them for storage and for each component in
-  `storage.replication.components`. RbeWorkers that set `spec.images.worker`
-  need a matching image too; the chart does not check those. bb-browser,
-  Remote Asset and bb-portal stay on one copy, the first, so they can show an
+  `storage.replication.components`. The worker also needs the runner installer
+  from its own build: the stock one starts, but rejects every action with
+  `Insufficient number of command arguments`. RbeWorkers that set
+  `spec.images.worker` or `spec.images.runnerInstaller` need matching images
+  too; the chart does not check those. bb-browser, Remote Asset and bb-portal
+  stay on one copy, the first, so they can show an
   item written while its first pod was down as missing until it is handed
   over.
 - **Disk:** each pod holds twice its share, so the same disks keep items for
@@ -1581,6 +1590,15 @@ storage:
 - **Crashes:** a pod that crashes loses its writes since its last sync to
   disk. The interval drops from 300s to 60s, and frontends copy the items back
   from their other pod as builds look them up.
+- **Failed nodes:** set the keepalive values above. A node that loses power
+  does not close its connections, and without keepalive clients can take more
+  than 15 minutes to notice. Until then, every call to its storage pod waits
+  `storage.replication.backendTimeout` before it uses the other copy, which
+  made builds about 20 times slower in a test. On a release that is already
+  running, set `keepaliveEnforcementPolicy` in the upgrade that turns
+  replication on, which restarts the storage pods anyway, and `keepalive` in a
+  second upgrade; see
+  [Detecting a failed storage node](#detecting-a-failed-storage-node).
 - **Two pods down at once:** items with both copies on those pods are
   unavailable until one returns.
 

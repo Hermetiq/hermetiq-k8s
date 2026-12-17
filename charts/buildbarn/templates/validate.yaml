@@ -851,6 +851,9 @@
 {{- if $full -}}
 {{- range $component := list "scheduler" "worker" -}}{{- if has $component $components -}}{{- $stock = append $stock $component -}}{{- end -}}{{- end -}}
 {{- end -}}
+{{- if and $full (has "worker" $components) (hasSuffix "buildbarn/bb-runner-installer" (toString $.Values.images.runnerInstaller.repository)) (not (hasSuffix "buildbarn/bb-worker" (toString $.Values.images.worker.repository))) -}}
+{{- fail "storage.replication needs a bb-runner-installer image from the same build as images.worker: the stock runner rejects every action that the fork's worker sends it. Set images.runnerInstaller" -}}
+{{- end -}}
 {{- range $image := $stock -}}
 {{- if hasSuffix (printf "buildbarn/bb-%s" $image) (toString (index $.Values.images $image).repository) -}}
 {{- fail (printf "storage.replication needs a bb-%s image built from Hermetiq's fork: the stock image refuses the replication settings and does not start. Set images.%s" $image $image) -}}

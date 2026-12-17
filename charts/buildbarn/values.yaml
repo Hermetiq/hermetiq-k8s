@@ -481,9 +481,11 @@ storage:
   sharding:
     extraConfig: {}
   # Two copies of every item, on two storage pods, so that builds keep running
-  # while one storage pod is down. Needs storage, scheduler and worker images
-  # built from Hermetiq's forks; stock images refuse the settings. Each pod
-  # then holds twice its share: double the disk to keep today's retention.
+  # while one storage pod is down. Needs storage, scheduler, worker and
+  # runnerInstaller images built from Hermetiq's forks; stock images refuse the
+  # settings, or the worker's actions. Each pod then holds twice its share:
+  # double the disk to keep today's retention. Set grpcClient.keepalive too, so
+  # that clients notice a storage node that is gone.
   #
   # Enabling it restarts the storage pods once: they sync every 60s instead of
   # every 300s, hand each other the items they missed while down, and report

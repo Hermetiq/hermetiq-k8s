@@ -732,7 +732,7 @@ print("PASS storage-checksum: server policy restarts storage, client settings do
 # fork's own binaries check the fields themselves; this fixture cannot.
 fork_images = {"images": {
     name: {"repository": f"registry.example/fork/{image}", "tag": "20261215T142201Z-68a2ce6"}
-    for name, image in (("storage", "bb-storage"), ("scheduler", "bb-scheduler"), ("worker", "bb-worker"))
+    for name, image in (("storage", "bb-storage"), ("scheduler", "bb-scheduler"), ("worker", "bb-worker"), ("runnerInstaller", "bb-runner-installer"))
 }}
 replicated = {**fork_images, "storage": {
     "replicas": 4,

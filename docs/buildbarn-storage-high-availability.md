@@ -100,15 +100,14 @@ events both arrive that way:
 | Rolling restart of the storage pods: a configuration change, a chart upgrade, a new image | Nearly every remote action fails while each pod restarts, once per pod | Builds keep running. Each restarted pod is handed what it missed before the next pod stops |
 | Node drain or node pool upgrade | The same outage for each storage pod that moves | Builds keep running. One storage pod is evicted at a time, and the next waits until it has caught up |
 | A storage pod crashes | Builds fail until it is serving again | Builds keep running. What the pod wrote since its last sync to disk is still on the other home, and is copied back as builds use it |
-| A node fails or loses power | Builds fail until the pod is running on another node with its volumes. In trials on GKE that took two minutes at best, and more than 20 when the failed VM stayed off and nobody stepped in | Builds keep running on the other copies for as long as that takes |
+| A node fails or loses power | Builds fail until the pod is running on another node with its volumes. In trials on GKE that took two minutes at best, and more than 20 when the failed VM stayed off and nobody stepped in | Builds keep running on the other copies for as long as that takes. Set `storage.grpcClient.keepalive`: without it, clients can take more than 15 minutes to notice that the node is gone, and each call to it waits `backendTimeout` first |
 | A storage volume is lost or replaced | Every item on it is gone from the cache and is built again | Every item that had two copies is still on its other home. The empty pod is refilled as builds use those items |
 | A storage pod hangs, for example on a disk that stops responding | Calls to it wait until their deadline | Each call waits `backendTimeout`, 5 seconds in this chart, then uses the other home. Builds slow down but do not fail |
 
 To a client, a restart, a drain and a failed node are one event: a storage pod
-stops answering. That event has been tried on a cluster. The other three
-differ: a crash also loses the pod's unsynced writes, a lost volume brings the
-pod back empty, and a hung pod keeps its connections open. The fork's tests
-cover them, and they have not been tried on a cluster yet. See
+stops answering. The other three differ: a crash also loses the pod's unsynced
+writes, a lost volume brings the pod back empty, and a hung pod keeps its
+connections open. All of them have been tried on a cluster. See
 [What has been tested](#what-has-been-tested).
 
 Not covered yet:
@@ -494,10 +493,27 @@ This version is built and tested for one storage pod down at a time.
   the node, the pod had not been replaced after 20 minutes. HA is what keeps
   builds running for that time. The operations guide has the
   [recovery steps](buildbarn-storage-operations.md#recover-a-storage-pvc-after-node-failure).
-- **Not tried yet:** a storage process that crashes on its own, the loss of a
-  node during a build, and a rolling restart during a large build. Write
-  latency with two copies, and the gain from pipelined uploads, have not been
-  measured.
+- **Failures during builds:** on a kind cluster with three zones, no build
+  failed through a rolling restart of all storage pods (10 builds), two
+  `SIGKILL`s of a storage process (7) and the deletion of one pod's volumes
+  (4). Reading older builds back after all of that rebuilt some actions, as
+  expected when a volume is lost right after a crash. On the GKE cluster, ten
+  Envoy builds in a row succeeded. The first ran through a rolling restart of
+  all storage pods, and the fourth through the eviction of one.
+- **Losing a node during builds:** on the kind cluster, all packets to one
+  storage node were dropped, as when a machine loses power. No build failed,
+  but the time of a build with 60 remote actions depended on keepalive:
+
+  | | Healthy | First build | Second | Third |
+  |---|---:|---:|---:|---:|
+  | Without keepalive | 15.6s | 304s | 384s | 298s |
+  | With keepalive | 15.8s | 45s | 36s | 15.5s |
+
+- **A pod that hangs:** on the GKE cluster, a storage process was stopped with
+  `SIGSTOP` for 56 seconds while a client wrote and read. No call failed and no
+  item was lost, but calls to that pod stalled for about 30 seconds.
+- **Not tried yet:** more than three storage pods, and gRPC mTLS with HA. The
+  gain from pipelined uploads has not been measured.
 
 ## Where the code is
 

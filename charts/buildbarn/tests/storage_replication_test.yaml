@@ -14,6 +14,7 @@ set:
   images.storage.repository: registry.example/fork/bb-storage
   images.scheduler.repository: registry.example/fork/bb-scheduler
   images.worker.repository: registry.example/fork/bb-worker
+  images.runnerInstaller.repository: registry.example/fork/bb-runner-installer
 tests:
   - it: leaves storage pods as they were when off
     template: templates/statefulset-storage.yaml
@@ -98,10 +99,18 @@ tests:
     asserts:
       - failedTemplate: {errorPattern: "needs a bb-worker image built from Hermetiq's fork"}
 
+  - it: refuses a stock runner, which rejects the actions of the fork's worker
+    template: templates/validate.yaml
+    set:
+      images.runnerInstaller.repository: ghcr.io/buildbarn/bb-runner-installer
+    asserts:
+      - failedTemplate: {errorPattern: "needs a bb-runner-installer image from the same build as images.worker"}
+
   - it: accepts a stock image for a component it leaves out
     template: templates/validate.yaml
     set:
       images.worker.repository: ghcr.io/buildbarn/bb-worker
+      images.runnerInstaller.repository: ghcr.io/buildbarn/bb-runner-installer
       storage.replication.components: [frontend, scheduler]
     asserts:
       - notFailedTemplate: {}
