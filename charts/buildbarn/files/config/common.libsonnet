@@ -47,13 +47,13 @@ local addShardingExtra(v, extra) =
 {{- if $replication }}
 
 // storage.replication: the components it lists keep every item on two shards.
-// They read this file's withReplication('<component>') instead of the file
-// itself, so a component on a stock image never sees fields it does not know.
-local addReplication(v, component) =
+// Each client passes its own settings, so a component on a stock image
+// never sees fields it does not know.
+local addReplication(v, config) =
   if std.isObject(v) then
     if std.objectHas(v, 'sharding') then v {
       sharding+: {
-        replication: {{ include "buildbarn.replicationConfig" . }}[component],
+        replication: config,
         shards: {
           [key]: v.sharding.shards[key]{{ if ne (include "buildbarn.failureDomainSource" .) "none" }} {
             // Ask the shard for its failure domain on the connection that
@@ -64,8 +64,8 @@ local addReplication(v, component) =
         },
       },
     }
-    else { [k]: addReplication(v[k], component) for k in std.objectFields(v) }
-  else if std.isArray(v) then [addReplication(x, component) for x in v]
+    else { [k]: addReplication(v[k], config) for k in std.objectFields(v) }
+  else if std.isArray(v) then [addReplication(x, config) for x in v]
   else v;
 {{- end }}
 
@@ -222,6 +222,6 @@ local completenessCheckedActionCache = {
   withShardingExtra(component):: addShardingExtra(self, shardingExtra[component]),
 {{- end }}
 {{- if $replication }}
-  withReplication(component):: addReplication(self, component),
+  withReplication(config):: addReplication(self, config),
 {{- end }}
 }

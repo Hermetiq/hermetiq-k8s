@@ -1,19 +1,16 @@
 # High availability for Buildbarn storage
 
-Hermetiq's fork of bb-storage adds a high-availability (HA) mode to
-Buildbarn's sharded storage. With it on, builds keep running while a storage
-pod is down, whether it was taken down on purpose or failed: a rolling
-restart, an upgrade, a node drain, a crashed pod, a failed node or a lost
-disk. Upstream Buildbarn keeps each cached item on one storage shard, so each
-of those events fails builds until the shard is back.
+Hermetiq's fork of bb-storage lets storage clients write each item to two
+shards and use the surviving copy while one shard is unavailable. The chart
+enables this per client. When the ring spans multiple zones and clients know
+each shard's zone, they select homes in different zones.
 
-The mode is opt-in. It keeps every item on two storage pods, in different
-zones where the cluster has them, and every call uses whichever copy answers.
-This page says what the mode covers, why the copies are placed the way they
-are, how it works, and what it does not handle yet.
+A rolling restart preserves access to a cached item when at least one of its
+current homes can serve it at every step. That depends on which clients
+wrote it, whether the stores retain their data on restart, and whether missed
+writes reached the returning shard. A cold shard can report Ready.
 
-It is written for people who run or maintain Buildbarn. To turn the mode on
-with this repository's chart, see
+For chart values and upgrade instructions, see
 [High availability for storage](../charts/buildbarn/README.md#high-availability-for-storage)
 in the Buildbarn chart README.
 
@@ -33,38 +30,22 @@ in the Buildbarn chart README.
 
 ## In short
 
-- **The problem:** with one copy of each item, one storage pod down fails
-  nearly every remote action until the pod is back. Every rolling restart,
-  upgrade and node drain causes that outage once per storage pod.
-- **What HA gives you:** no single storage pod is a point of failure for
-  builds. Builds keep running through any event that takes one storage pod
-  down at a time. That covers routine maintenance, because Kubernetes
-  restarts and drains storage pods one at a time, and it covers the single
-  failures: a crashed pod, a failed node, a lost disk, a pod that hangs.
-- **How:** a `replication` block on Buildbarn's `sharding` backend. Each
-  item's first copy stays on the shard `sharding` picks today, and a second
-  copy goes to the item's best-ranked shard in another zone. Reads, writes
-  and lookups use whichever copy answers.
-- **Rolling restarts:** a write that reached only one pod leaves a note with
-  that pod to copy the item to the other. A restarted pod reports ready only
-  once it has been handed everything it missed, so Kubernetes never stops the
-  pod that holds an item's only copy.
-- **Why this layout:** mirrored pairs of storage pods were the other option.
-  With pairs, a down pod's partner serves twice its usual reads. With spread
-  copies, the reads spread over many pods: 12 pods carry about 10 pods' worth
-  of reads through a failure, where pairs carry 6.
-- **What it costs:** twice the disk for the same retention, and writes and
-  lookups that go to two pods.
-- **Where it stops:** two storage pods down at once that hold both copies of
-  the same items. Calls for those items fail until one of the pods is back:
-  about 2.8% of items, for two pods in different zones of a 12-pod, two-zone
-  cluster. A zone outage leaves one copy of every item up, but this version
-  is not built or tested for one.
-- **Evidence:** the fork's tests run every call against storage that fails,
-  hangs or has lost an item, and replay a rolling restart. On a three-zone
-  test cluster, each storage pod was held down in turn: new builds succeeded
-  and every earlier result was read back. A crash or node loss in the middle
-  of a build has not been tried yet.
+- **One shard down.** Clients using plain sharding send each item to one
+  home. A lookup spanning several shards fails if any participating shard is
+  unreachable. With replication, a client can read an existing copy and accept
+  a write on one home while the other is unavailable.
+- **Rolling restarts.** For chunks, chunk mappings and action results, a client
+  asks the surviving home to record a hint when a write reaches only that home.
+  The returning shard waits at least 40 seconds and polls its peers for
+  pending hints. Ready means no responding peer reported an outstanding hint.
+  It gives no inventory of the copies on disk.
+- **Layout and cost.** Two complete copies use about twice the disk. The
+  second copy can land on many different shards, so a failed shard's chunk
+  reads can spread over many survivors. The 12-shard comparison below
+  models balanced traffic. Hot digests and competing work affect actual load.
+- **Evidence.** Builds ran through serial restarts, storage process crashes
+  and a simulated loss of node connectivity. Hard VM power-offs were tested
+  on an idle ring. The measurements and their conditions are listed below.
 - **Status:** merged in
   [Hermetiq/bb-storage](https://github.com/Hermetiq/bb-storage)
   ([pull request 20][pr20]) and supported by this chart as
@@ -76,49 +57,40 @@ Terms used on this page:
 
 | Term | Meaning |
 |---|---|
-| High availability (HA) | Builds keep running while a storage pod is unavailable. |
+| High availability (HA) | Replicated clients can read surviving copies and accept writes while one shard is down. |
 | Shard, storage pod | One storage server. In this chart each shard is one pod of the storage StatefulSet, `storage-0`, `storage-1` and so on. |
 | Client | A process that reads and writes the shards: the frontend that Bazel talks to, the scheduler and the workers. |
-| Home | One of the two shards that hold an item. |
+| Home | One of the two shards selected for an item. A home can lack its copy. |
 | Failure domain, zone | A group of pods that can fail together. In this chart, the zone of the pod's node. |
 | Hint | A note, held by the home that stored a write, to copy the item to the home that missed it. |
 | Miss, failure | A miss means the cache says it does not have an item, and Bazel uploads it again or reruns the action that made it. A failure means a remote action or build ends with an error. |
 
 ## What it covers
 
-The mode is built for one storage pod down at a time. Planned and unplanned
-events both arrive that way:
+The design covers a single unavailable storage pod. By default, anti-affinity
+places the pods on different nodes, the StatefulSet updates them serially,
+and the disruption budget allows one voluntary eviction at a time.
+The following cases assume replicated clients and an
+available copy of each item the build needs.
 
-- **Planned:** Kubernetes restarts the pods of the storage StatefulSet one at
-  a time, and the chart's PodDisruptionBudget lets a node drain evict one at
-  a time.
-- **Unplanned:** the chart puts each storage pod on its own node, so a failed
-  node or disk takes one storage pod with it.
-
-| Event | With one copy of each item | With HA on |
+| Event | With one copy | With replication |
 |---|---|---|
-| Rolling restart of the storage pods: a configuration change, a chart upgrade, a new image | Nearly every remote action fails while each pod restarts, once per pod | Builds keep running. Each restarted pod is handed what it missed before the next pod stops |
-| Node drain or node pool upgrade | The same outage for each storage pod that moves | Builds keep running. One storage pod is evicted at a time, and the next waits until it has caught up |
-| A storage pod crashes | Builds fail until it is serving again | Builds keep running. What the pod wrote since its last sync to disk is still on the other home, and is copied back as builds use it |
-| A node fails or loses power | Builds fail until the pod is running on another node with its volumes. In trials on GKE that took two minutes at best, and more than 20 when the failed VM stayed off and nobody stepped in | Builds keep running on the other copies for as long as that takes. Set `storage.grpcClient.keepalive`: without it, clients can take more than 15 minutes to notice that the node is gone, and each call to it waits `backendTimeout` first |
-| A storage volume is lost or replaced | Every item on it is gone from the cache and is built again | Every item that had two copies is still on its other home. The empty pod is refilled as builds use those items |
-| A storage pod hangs, for example on a disk that stops responding | Calls to it wait until their deadline | Each call waits `backendTimeout`, 5 seconds in this chart, then uses the other home. Builds slow down but do not fail |
+| Rolling upgrade or node drain | Requests that need a moving shard can fail until it returns | The surviving home can serve the item. With retained blocks and indexes, the returning shard keeps its previous data. Peers deliver recorded hints for writes it missed. |
+| Storage process crash | Requests can fail during restart and recent writes can be lost | The surviving home serves its retained copies. Frontends can repair the returning home when they observe a gap. |
+| Node power loss | The shard can stay unavailable until its volumes reattach | The other home can serve reads and accept writes. Configure storage gRPC keepalive to detect dead connections promptly. Build times with and without keepalive are shown below. |
+| Volume replacement | The shard starts cold and the build may need to regenerate inputs and outputs | Items with another copy remain accessible. Previously stored items on the empty shard refill through demand-driven repair. |
+| Hung storage process | A call can wait until its deadline | The replicated backend can try the other home after `backendTimeout` (5s by default for chunk reads). A build or client RPC can involve multiple backend operations and can still reach its own deadline. |
 
-To a client, a restart, a drain and a failed node are one event: a storage pod
-stops answering. The other three differ: a crash also loses the pod's unsynced
-writes, a lost volume brings the pod back empty, and a hung pod keeps its
-connections open. All of them have been tried on a cluster. See
-[What has been tested](#what-has-been-tested).
+The design assumes blocks, indexes and checkpoint state survive a serial roll.
+For example, replace one of two pods backed by `emptyDir` and it starts empty.
+An item written to both pods before the restart has no handoff hint. If the
+other pod restarts before repair copies that item, both copies disappear even
+though Kubernetes replaced only one pod at a time. An in-memory index can
+produce the same outcome on a process restart. See
+[What survives a restart](buildbarn-storage-operations.md#what-survives-a-restart).
 
-Not covered yet:
-
-- **Two storage pods down at once that hold the same items.** Calls for the
-  items with both copies on those pods fail until one of them is back. Two
-  pods in the same zone share no items.
-- **A zone outage.** An item's two copies are in different zones, so one copy
-  of every item stays up, but this version is not built or tested for it.
-
-[What it does not handle](#what-it-does-not-handle) has the full list.
+Two unavailable homes can fail reads and writes. Zone-wide outages have not
+been tested. See [What it does not handle](#what-it-does-not-handle).
 
 ## The problem
 
@@ -132,9 +104,9 @@ routes around a shard that is down.
 Digests are effectively random, so almost every build depends on every shard.
 With 12 shards, an action with 50 inputs has at least one input on a given
 shard 99% of the time, and a large file stored as 30 chunks has a chunk there
-93% of the time. While one storage pod is down, nearly every remote action
-fails. A crash, a node drain and each step of a rolling upgrade are all that
-same outage.
+93% of the time. Requests for those inputs can fail during a crash, a drain
+or each step of a rolling upgrade. Whether an action ultimately fails also
+depends on cached inputs and the client's retry budget.
 
 Upstream's storage design record describes the same effect
 ([ADR 0002, "Adding fault tolerance"][adr2-ft]).
@@ -157,13 +129,17 @@ one pod have their second copies on many other pods, not on one partner.
 Both were designed in detail. The figure shows the difference that decided
 between them: where a down pod's reads go.
 
-![Twelve storage pods in two zones with storage-2 down. With mirrored pairs, its partner storage-3 serves twice its usual reads. With spread copies, the six pods in zone B each serve about 17% more.](../buildbarn-storage-ha-one-pod-down.png)
+![Model of uniformly distributed chunk reads on 12 equal pods in two zones. With storage-2 down, its mirror serves twice its usual reads. Spread copies distribute the extra reads among six pods.](../buildbarn-storage-ha-one-pod-down.png)
 
 SVG source:
 [`docs/diagrams/buildbarn-storage-ha-one-pod-down.svg`](diagrams/buildbarn-storage-ha-one-pod-down.svg).
 
-The comparison below uses 12 storage pods in two zones, six in each. The
-[appendix](#appendix-the-arithmetic) has the formulas.
+The read-capacity comparison assumes 12 equally capable pods, six per zone,
+with complete copies and evenly distributed demand for single-home chunk
+reads. Action Cache reads and existence lookups query both homes. A popular
+digest can concentrate traffic on its two homes. Writes, handoff and repair
+also consume capacity. The figures are model estimates. The
+[appendix](#appendix-the-arithmetic) shows the calculation.
 
 | | Mirrored pairs | Spread copies |
 |---|---|---|
@@ -181,27 +157,20 @@ The comparison below uses 12 storage pods in two zones, six in each. The
 
 Hermetiq built spread copies. The reasons, in order of weight:
 
-1. **A failure does not double any pod's load.** With pairs, a cluster rides
-   through one failure only while every pod runs below half of its read
-   capacity, because any pod may have to serve its partner's reads as well as
-   its own. With spread copies each pod needs about 17% spare in two zones,
-   13% in three and 9% in one. A partner that cannot keep up slows nearly
-   every action, since nearly every action reads from every shard. If it gets
-   slow enough to time out, it looks like a second failure, and then the whole
-   shard is gone.
+1. **Reads spread over the surviving homes.** For balanced chunk reads in
+   the 12-pod model, a mirrored partner receives 100% more reads than usual.
+   With spread copies the affected pods receive about 17% more in two equal
+   zones, 13% in three equal zones and 9% in one.
 2. **Catching up does not pile onto one pod.** When a pod returns, what it
    missed is read from many pods, not from one partner that is already
    serving double.
-3. **One pod down is the routine case.** Every rolling restart and node
-   upgrade takes each storage pod down in turn. Kubernetes keeps planned work
-   to one storage pod at a time, through the StatefulSet's rolling update and
-   the chart's storage PodDisruptionBudget. Two pods down together is the
-   exception, and there the two layouts trade evenly; see below.
-4. **Any pod count, and growth by one pod.** Nothing is paired, so a cluster
-   can be sized to its load, in one zone, two or three, with the same
-   configuration. Adding a pod moves about its share of items onto it, and
-   each of those keeps the copy on its other home, so items that had two
-   copies do not miss.
+3. **Serial maintenance is common.** The storage StatefulSet updates one
+   pod at a time. The default disruption budget limits voluntary evictions
+   to one unavailable storage pod.
+4. **Any pod count from two.** A ring can grow by one pod. If both old copies
+   existed, one stays on a current home when adding a single shard with
+   otherwise stable topology. The new home can stay empty until a frontend
+   observes and repairs the gap.
 5. **It builds on what `sharding` does today.** The first copy is on the shard
    rendezvous hashing already picks. Turning copies on therefore moves no
    data, and components that still use plain `sharding` find every item that
@@ -251,9 +220,9 @@ today. The item's two homes are:
    second-best shard.
 
 Placement depends only on the shard list, the weights and the shards'
-failure domains ([`replica_selector.go`][f-selector]). Which pods are up never
-changes it: a call skips a home that is down, and nothing is re-placed. Three
-things follow:
+failure domains ([`replica_selector.go`][f-selector]). For a fixed map, an
+unavailable home keeps its assignment and the client tries its surviving
+home. Three properties follow:
 
 - Turning copies on, or learning a pod's zone, never moves an item's first
   home.
@@ -267,9 +236,10 @@ The client configuration cannot name each pod's zone, because in one
 StatefulSet the scheduler decides that when it first places the pod. So the
 pods report it:
 
-- **Each storage pod knows its own zone.** bb_storage gains a `failureDomain`
-  setting. This chart fills it from the pod's `topology.kubernetes.io/zone`
-  label, which Kubernetes copies from the node.
+- **Each storage pod reports its failure domain.** bb_storage reads the
+  `failureDomain` setting. This chart fills it from the pod's
+  `topology.kubernetes.io/zone` label by default. Kubernetes copies that node
+  label onto pods by default from 1.35.
 - **Storage pods learn each other's.** Each asks its peers once a minute and
   remembers the last answer, through a small FailureDomain gRPC service that
   returns the pod's own zone and the zones it has heard
@@ -285,7 +255,10 @@ different second homes for some of that pod's items, and would not find them:
 about 3.8% of items in the 12-pod example.
 
 A pod whose zone nobody knows counts as a zone of its own. A cluster with no
-zone labels gets the top two scores for every item.
+zone labels gets the top two scores for every item. Setting
+`storage.failureDomain.source: none` also uses the top two scores. Both
+copies can then land in the same physical zone. A change in reported domains can redirect
+second-home reads to an empty shard while the previous copy remains on disk.
 
 ### Reads, writes and lookups
 
@@ -294,18 +267,18 @@ item's homes afresh ([`replicated_sharding_blob_access.go`][f-replicated]).
 
 | Call | Both homes up | One home fails or is slow |
 |---|---|---|
-| Write | Written to both homes in parallel. Returns when both have stored it | Returns once one home has stored it and the other has failed, or is still writing `backendTimeout` later. The client then leaves a hint with the home that stored it. Fails only if neither home stored it |
-| Read of a file chunk or chunk mapping | One home is asked. Which one comes from bits of the digest that placement does not use, so reads split evenly and neither home is a primary | On not-found, an error, or no answer within `backendTimeout`, the other home is asked too. A hit after a not-found queues a repair |
-| Read of an action result | Both homes are asked, because the Action Cache gets no lookups that would otherwise find a gap | The home that has a result answers, and a home with none gets a repair. A home that holds a different result is left alone |
+| Write | Written to both homes in parallel. Returns when both have stored it | Once one write succeeds, the client gives the other home up to `backendTimeout` to finish. If that home fails or times out, the client asks the successful home to hold a hint for supported stores. The write can succeed even if the hint request fails |
+| Read of a file chunk or chunk mapping | One home is asked. Which one comes from bits of the digest that placement does not use, so reads split evenly and neither home is a primary | On not-found, an infrastructure error, or no answer within `backendTimeout`, the other home is asked too. A hit after a not-found queues a repair |
+| Read of an action result | Both homes are asked, because the Action Cache gets no lookups that would otherwise find a gap | If both respond with results, the preferred home wins. A hit paired with an explicit miss can trigger repair. An existing, different result is left alone, so a write that updated only one home can later return an older result |
 | Lookup (`FindMissing`) | Each digest is sent to both homes, one call per pod. A digest is present if either home has it | A digest is missing if one home says so and the other's call failed. The lookup fails only when both homes of some digest failed. Present on one home and missing on the other queues a repair |
 
-Two rules keep this from making things worse than one copy:
-
-- **A timeout never turns a slow answer into a failure.** `backendTimeout`
-  only acts when the item's other home can answer. When both homes are slow,
-  the call waits for them, up to the caller's deadline, as it does today.
-- **No pod is marked down.** A timeout affects that call only. A busy but
-  healthy pod keeps getting calls.
+The timeouts in the table apply to individual backend operations. A chunk
+read starts a second attempt if the preferred home is slow. A write can give
+up on a slow home once its peer succeeds. For a lookup, the timer applies to
+the last outstanding shard when the other responses can resolve all digests.
+An operation that still needs a slow home can wait until the caller's
+deadline. The next operation tries both homes according to its own routing
+rules.
 
 The Initial Size Class Cache and the File System Access Cache are written to
 both homes and read from one, without hints or repair: their records are
@@ -313,12 +286,12 @@ rewritten as actions run. The Indirect CAS refuses `replication`.
 
 ### Catching up after a restart
 
-A write made while a pod is down lands on one home. In a rolling restart that
-home is certain to be restarted later in the same roll. If the pod that missed
-the item has not received it by then, the item is unavailable while its only
-copy restarts. Hinted handoff closes that gap.
+A write that reaches just one home can become unavailable when that home
+restarts later in the roll. Hinted handoff copies the item to its other home
+while the holder is still available. The diagram follows one successful
+delivery.
 
-![While storage-2 restarts, the frontend writes item X to storage-1 only and leaves a hint there. When storage-2 is back, storage-1 copies item X to it. storage-2 reports ready only once no other storage pod holds a hint for it, and Kubernetes restarts storage-1 after that.](../buildbarn-storage-ha-rolling-restart.png)
+![The frontend writes item X while storage-2 is down. Storage-1 records and delivers its hint. Once no responding peer reports outstanding hints, storage-2 can report Ready and serve X through the next restart.](../buildbarn-storage-ha-rolling-restart.png)
 
 SVG source:
 [`docs/diagrams/buildbarn-storage-ha-rolling-restart.svg`](diagrams/buildbarn-storage-ha-rolling-restart.svg).
@@ -333,28 +306,29 @@ The pieces, in [`pkg/handoff`][f-handoff]:
   three failed copies, so one that cannot succeed does not hold up a roll.
 - **Readiness:** a storage pod with peers serves a `/-/ready` endpoint that
   reports ready once the pod has served calls for 40 seconds and no peer that
-  answers holds a hint for it. The StatefulSet's rolling update and the
-  PodDisruptionBudget both wait on it.
-- **Why 40 seconds:** every client has to reconnect to the returned pod
-  before the next one stops. gRPC's default reconnect backoff grows to 120
-  seconds; the fork caps it at 10, which bounds a client's reconnect at 32
-  seconds.
+  answers holds a hint for it. A timed-out peer does not block readiness.
+  A rejected hint, one dropped from a full queue or one lost with its holder
+  is invisible to this check. The StatefulSet and voluntary eviction budget
+  use the pod's Ready condition.
+- **Why 40 seconds:** this allows time for fork clients to reconnect. The
+  fork uses a 20-second connection attempt and caps reconnect backoff at
+  10 seconds plus jitter. The readiness check does not observe individual
+  client connections.
 - **Shutdown:** a stopping pod delivers the hints it still holds for at most
   15 seconds, then runs its final sync to disk.
 
 ### Repair
 
-Hints cover planned restarts. Repair is the backstop for everything else: a
-hint holder that crashed, a pod whose disk was wiped, items stored before
-copies were turned on, and writes from components that still run stock
-images. When a lookup or read finds an item on one home and not the other, the
-client queues a copy and returns at once ([`repair_queue.go`][f-repair]). The
-queue is bounded and drops when full, since the next lookup finds the gap
-again. A copy first checks that the target still lacks the item, and at most a
-set number run from, or into, any one pod. A client repairs only if its
-configuration has a `repair` block. This chart gives one to frontends only:
-every Bazel lookup reaches a frontend, and hundreds of workers copying the
-same items would multiply the traffic.
+A client with a `repair` block can copy an item found on one home and missing
+from the other. It enqueues the repair and returns to the caller. The queue
+drops work when full. Each copy first checks that the target still lacks the
+item, and per-shard limits bound simultaneous copies.
+([`repair_queue.go`][f-repair])
+
+By default, only frontends repair. They can fill gaps left by a lost hint, an
+empty volume or a client using plain sharding. A lookup served from the
+frontend's existence cache bypasses the shards. Cold items can stay on one
+home indefinitely.
 
 ### Configuration
 
@@ -408,12 +382,14 @@ reads that fell through to the other home, repairs, each pod's known zone and
 each pod's expected share of items. In storage pods:
 `buildbarn_handoff_hints` and `buildbarn_handoff_hints_total` for hints held
 and what became of them, and `buildbarn_handoff_catching_up` while a pod waits
-to report ready. The chart does not ship alerts on them yet.
+to report ready. Monitor single-home writes, failed hint requests and dropped
+hints during maintenance. An empty hint backlog alone cannot establish full coverage.
 
 ## What it costs
 
-- **Disk:** every item is stored twice. The same retention needs twice the
-  disk, as more pods or larger volumes. On the same disks, retention halves.
+- **Disk:** two complete copies require about twice the usable disk space for
+  the same workload and retention. On unchanged disks, plan for roughly half
+  the retention and watch the busiest shards.
 - **Traffic:** writes, lookups and Action Cache reads go to two pods. Reads
   of file contents go to one, as today.
 - **Latency:** a write or lookup takes as long as the slower of the two
@@ -423,11 +399,14 @@ to report ready. The chart does not ship alerts on them yet.
   pipelines it ([pull request 23][pr23]): up to eight chunks are looked up in
   one call and written concurrently, within a 32 MiB pool per process. This
   helps a single-copy cluster just as much.
-- **Storage pods:** up to about 20 MB of hints, a connection to every peer,
-  and with this chart a sync to disk every 60 seconds instead of every 300,
-  to bound what a crash loses.
-- **Rolling restarts take longer:** each restarted pod waits at least 40
-  seconds, plus its catch-up, before the next one stops.
+- **Storage pods:** up to about 20 MB of hints and a connection to every peer.
+  The chart lowers the minimum interval between routine checkpoints from
+  300s to 60s for persistent stores. Slow or failing syncs can take longer.
+- **Rolling restarts:** each pod waits at least 40 seconds before becoming
+  Ready. The readiness delay alone is eight minutes for 12 pods updated in
+  sequence. Budget additional time for termination, scheduling, volume
+  attachment, startup and handoff when setting `helm upgrade --wait --timeout`.
+  Helm's default five minutes is already too short for eight shards.
 - **Fork images:** the frontend and storage pods run Hermetiq's bb-storage,
   and the scheduler and workers run
   [Hermetiq's bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution)
@@ -441,33 +420,42 @@ This version is built and tested for one storage pod down at a time.
   those pods fail until one is back; they are not turned into misses. In the
   12-pod, two-zone example that is about 2.8% of items for two pods in
   different zones, which is enough to fail about three lookups in four of 50
-  digests. Two pods in the same zone share no items.
-- **A zone outage.** Placement puts an item's two homes in different zones, so
-  losing a zone leaves one home of every item up. This version is not built
-  or tested for it. Every write made during the outage leaves a hint, a pod
-  holds at most 200,000, and the writes beyond that wait for repair.
-- **A pod that hangs.** A storage process whose disk stops responding keeps
-  its connections open. Every call to its items waits `backendTimeout` before
-  using the other home, until the pod is restarted. Builds slow down but do
-  not fail.
-- **A pod that crashes.** It loses what it wrote since its last sync to disk,
-  up to about a minute with this chart. Those items keep their other copy and
-  are repaired as builds use them. If the pod holding that copy restarts
-  first, they miss once.
-- **Hints are in memory.** A holder that crashes before delivering loses
-  them, and repair is the backstop.
-- **Items with one copy.** Items stored before copies were turned on, and
-  items whose hint was lost, get a second copy only when a build looks them
-  up or reads them. The cache counts repairs and dropped work; it does not
-  report what share of items has two copies.
-- **A newly added pod.** Running storage pods read their peer list at
-  startup, so they refuse hints for a pod added since, and repair fills it
-  until they restart.
-- **Unequal zones.** Each zone holds one copy of every item, so a zone with
-  fewer pods gives each of them more data and shorter retention.
-- **Components on stock images.** bb-browser, Remote Asset and bb-portal use
-  plain `sharding` and read and write the first home only. They can show an
-  item as not found while it exists only on its second home.
+  digests. With two or more correctly reported zones, two pods in the same
+  zone share no fully replicated item.
+- **A zone outage.** Where both homes have copies and clients agree on their
+  distinct zones, one home survives a zone loss. Zone-wide availability has
+  not been tested. Extended outages can exhaust the 200,000 hints per holder.
+- **A pod that hangs.** The backend timeout controls individual attempts.
+  A paused storage process caused roughly 30-second client stalls in the
+  trial below. Request deadlines and the time to detect a dead connection
+  affect the outcome for a build.
+- **A pod that crashes.** A checkpoint may complete more than 60 seconds
+  after the previous one. On power loss the kernel can also lose index
+  entries even after a block checkpoint. Only items still present on the
+  other home remain readable. See
+  [What survives a restart](buildbarn-storage-operations.md#what-survives-a-restart).
+- **Items with one copy.** Items stored before enabling replication, cold
+  data on a replaced volume and items whose hints were lost or dropped can
+  remain on a single home until a frontend observes and repairs them. There
+  is no background inventory or metric for the fraction with two copies.
+- **Scale-out and zone changes.** Clients start using a newly selected home
+  before it holds the items assigned to it. Adding the first pod in
+  zone B to a ring in zone A makes that empty pod a home for every item.
+  If a zone-A home goes down before repair, an old copy on another zone-A
+  pod can be outside the new routing map. Running storage pods also refuse
+  hints for a newly added pod until they restart with its name in their peer
+  lists. Allow for this reduced redundancy when scheduling maintenance.
+- **Unequal zones.** With exactly two known zones, each holds one copy of
+  every fully replicated item. Fewer pods in one zone mean more data per
+  pod and shorter retention there. With three or more zones, each item uses
+  two of them.
+- **Clients using plain sharding.** Remote Asset reads and writes CAS and
+  Action Cache on first homes. Builds that depend on remote downloads can
+  fail during a shard outage. bb-portal also reads first homes directly.
+  bb-browser gets CAS through the frontend and inherits its replication, but
+  reads Action Cache through plain sharding. The chart also uses plain
+  sharding for omitted components unless their custom configuration supplies
+  replicated routing.
 - **Two copies only.** The number of copies is not configurable.
 
 ## What has been tested
@@ -489,9 +477,11 @@ This version is built and tested for one storage pod down at a time.
 - **Node failure, recovery time:** on an idle GKE cluster with HA on, a
   storage node was powered off. The replacement pod was ready about two
   minutes later when the node was marked out of service, and when the
-  instance group recreated the VM. With the VM kept off and nobody marking
-  the node, the pod had not been replaced after 20 minutes. HA is what keeps
-  builds running for that time. The operations guide has the
+  instance group recreated the VM. In separate unattended trials where the
+  instance group kept the VM stopped, disks were still attached at the
+  20-minute and 30-minute cutoffs. In a heartbeat-loss trial GKE repaired
+  the node and the replacement storage pod became Ready at 15m 18s. These idle trials
+  measured recovery of the original volumes. The operations guide has the
   [recovery steps](buildbarn-storage-operations.md#recover-a-storage-pvc-after-node-failure).
 - **Failures during builds:** on a kind cluster with three zones, no build
   failed through a rolling restart of all storage pods (10 builds), two
@@ -500,9 +490,9 @@ This version is built and tested for one storage pod down at a time.
   expected when a volume is lost right after a crash. On the GKE cluster, ten
   Envoy builds in a row succeeded. The first ran through a rolling restart of
   all storage pods, and the fourth through the eviction of one.
-- **Losing a node during builds:** on the kind cluster, all packets to one
-  storage node were dropped, as when a machine loses power. No build failed,
-  but the time of a build with 60 remote actions depended on keepalive:
+- **Network isolation during builds:** on the kind cluster, all packets to
+  one storage node were dropped while its machine remained running. All builds
+  completed. Build time for 60 remote actions depended on keepalive:
 
   | | Healthy | First build | Second | Third |
   |---|---:|---:|---:|---:|
@@ -512,8 +502,9 @@ This version is built and tested for one storage pod down at a time.
 - **A pod that hangs:** on the GKE cluster, a storage process was stopped with
   `SIGSTOP` for 56 seconds while a client wrote and read. No call failed and no
   item was lost, but calls to that pod stalled for about 30 seconds.
-- **Not tried yet:** more than three storage pods, and gRPC mTLS with HA. The
-  gain from pipelined uploads has not been measured.
+- **Cluster tests still needed:** physical node power loss during an active
+  build, more than three storage pods, and gRPC mTLS with HA. The gain from
+  pipelined uploads has not been measured.
 
 ## Where the code is
 
@@ -544,8 +535,8 @@ How the change is shaped, for anyone weighing it for upstream:
   `sharding_blob_access.go` and does not edit it. Each store type says how it
   is replicated through a small optional interface, so store types defined
   outside bb-storage keep compiling and simply refuse `replication`.
-- **Field numbers.** The fork's fields use numbers from 1000 up, so a future
-  upstream field cannot collide. Configuration is Jsonnet parsed by field
+- **Field numbers.** The fork's fields use numbers from 1000 up to reduce the chance of
+  a collision with upstream additions. Configuration is Jsonnet parsed by field
   name, so an upstream version can renumber them freely.
 - **Not tied to Kubernetes.** The FailureDomain and Handoff services, the
   peer list and `/-/ready` work anywhere. A shard's failure domain can also be
@@ -601,9 +592,11 @@ simulating the placement rule.
   - Several zones: the K − n pods in the other zones, each 1/(K − n) more:
     17% for 6 + 6, 12.5% for 4 + 4 + 4.
   - Pairs: one partner, 100% more.
-- **Read traffic carried through one failure,** in units of what one pod can
-  serve: K / (1 + 1/(K − n)). That is 11 for one zone of 12, 10.3 for 6 + 6
-  and 10.7 for 4 + 4 + 4. Pairs: K/2 = 6.
+- **Chunk reads carried through one failure**, in units of one pod's read
+  capacity: let M be the number of survivors sharing the failed pod's reads.
+  Capacity is K / (1 + 1/M). For a single zone, M = K − 1 and the capacity is
+  11 with K = 12. For multiple equal zones, M = K − n, giving 10.3 for 6 + 6
+  and 10.7 for 4 + 4 + 4. For pairs, M = 1 and capacity is K/2 = 6.
 - **Two pods down, share of items with both homes on them.**
   - One zone: 2 / (K(K − 1)) = 1.5% at K = 12.
   - Several zones, pods in different zones: 2 / (K(K − n)): 2.8% for 6 + 6,

@@ -200,19 +200,15 @@ Call with (dict "root" $ "workload" .Values.<workload>).
 {{- if include "buildbarn.replicationFor" (dict "root" $root "component" $component) -}}true{{- end -}}
 {{- end -}}
 {{- end -}}
-{{/* Each component's sharding `replication` block as JSON. Only frontends
-     repair: they see every lookup, and few of them run. */}}
+{{/* Render the selected component's settings in its own config. Changing
+     frontend repair limits must not restart the scheduler or worker pools. */}}
 {{- define "buildbarn.replicationConfig" -}}
-{{- $replication := .Values.storage.replication -}}
-{{- $blocks := dict -}}
-{{- range $component := $replication.components -}}
+{{- $replication := .root.Values.storage.replication -}}
 {{- $block := dict "backendTimeout" $replication.backendTimeout -}}
-{{- if and (eq $component "frontend") $replication.repair -}}
+{{- if and (eq .component "frontend") $replication.repair -}}
 {{- $_ := set $block "repair" (dict "maximumQueueSize" (int64 $replication.repair.maximumQueueSize) "concurrency" (int64 $replication.repair.concurrency) "maximumConcurrencyPerShard" (int64 $replication.repair.maximumConcurrencyPerShard)) -}}
 {{- end -}}
-{{- $_ := set $blocks $component $block -}}
-{{- end -}}
-{{- toJson $blocks -}}
+{{- toJson $block -}}
 {{- end -}}
 {{- define "buildbarn.failureDomainSource" -}}
 {{- default "podLabel" (default (dict) .Values.storage.failureDomain).source -}}
@@ -232,7 +228,7 @@ Call with (dict "root" $ "workload" .Values.<workload>).
      storage.sharding.extraConfig. */}}
 {{- define "buildbarn.commonImport" -}}
 {{- if include "buildbarn.replicationFor" . -}}
-(import 'common.libsonnet').withReplication('{{ .component }}')
+(import 'common.libsonnet').withReplication({{ include "buildbarn.replicationConfig" . }})
 {{- else if include "buildbarn.shardingExtraFor" . -}}
 (import 'common.libsonnet').withShardingExtra('{{ .component }}')
 {{- else -}}
@@ -281,7 +277,7 @@ import 'common.libsonnet'
 ).withShardingExtra('worker')
 {{- end -}}
 {{- if $workerReplication }}
-).withReplication('worker')
+).withReplication({{ include "buildbarn.replicationConfig" (dict "root" . "component" "worker") }})
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -305,24 +301,21 @@ import 'common.libsonnet'
 {{/* The storage pods' config checksum, given the root context and `shards`,
      the shard count from buildbarn.storageChecksumShards. storage.jsonnet
      reads only maximumMessageSizeBytes and global from common.libsonnet, so
-     the settings that change only the clients' side of it are rendered out
-     before hashing: storage.grpcClient.keepalive, storage.sharding.extraConfig
-     and storage.replication's client settings are removed, and the shard list
-     is rendered with `shards` entries instead of storage.replicas. That count
-     also covers storage.jsonnet's peer list; running shards learn of an added
-     one when they next restart. Turning on a client
-     setting or adding a shard must not restart every storage shard. Rendering
-     the file this way, rather than hashing only what storage reads, keeps the
-     checksum of a release that sets neither client setting unchanged, so
-     upgrading the chart does not restart storage either. */}}
+     client-only settings are removed before hashing. Replicated storage also
+     dials peers using storage.grpcClient.keepalive, so a change to keepalive
+     must roll those pods. The pinned count covers the client shard list and
+     storage.jsonnet's peer list. Existing pods learn of an added shard on
+     their next restart. Keeping the original render for single-copy storage
+     preserves existing releases' checksums. */}}
 {{- define "buildbarn.storageConfigChecksum" -}}
 {{- $root := .root -}}
 {{- $values := deepCopy $root.Values -}}
 {{- $storage := default (dict) $values.storage -}}
-{{- $_ := set $storage "grpcClient" (omit (default (dict) $storage.grpcClient) "keepalive") -}}
-{{- $_ = set $storage "sharding" (dict) -}}
+{{- $_ := set $storage "sharding" (dict) -}}
 {{- if include "buildbarn.replicationEnabled" $root -}}
 {{- $_ = set $storage "replication" (dict "enabled" true "components" (list)) -}}
+{{- else -}}
+{{- $_ = set $storage "grpcClient" (omit (default (dict) $storage.grpcClient) "keepalive") -}}
 {{- end -}}
 {{- $_ = set $storage "replicas" (int .shards) -}}
 {{- $_ = set $values "storage" $storage -}}

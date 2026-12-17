@@ -90,15 +90,16 @@ Check explicit index overrides when this advisory appears. Rebuilding a store af
 restart can be intentional; changing its key-location map layout flushes it
 once before subsequent restarts preserve its contents.
 
-Persistent stores use a 300-second **minimum** interval between routine data syncs.
+Persistent stores use a **minimum** interval between routine data syncs of
+300 seconds by default or 60 seconds with `storage.replication.enabled`.
 A sync flushes the blocks and then writes the state file. It does not flush the
 key-location map: bb-storage discards the map's syncer
 (`pkg/blobstore/configuration/new_blob_access.go:309`, bb-storage commit
 `12a331c`), so the index file is never fsynced. Its pages survive the process
 being killed, because the kernel keeps them, but a kernel crash or power loss
 can drop recent index entries, however recently the last sync ran.
-A crash can lose recent unsynchronized writes; five minutes is not a maximum
-loss window because slow or failing syncs can delay persistence further. A crash
+A slow or failed sync can leave writes older than the configured interval
+unrecoverable after a crash. A crash
 can also hide a few older entries: a write since the last sync can take a
 key-location map slot that lookups for an older entry pass through, and after
 the crash that slot reads as empty. All of these show up as cache misses, not
@@ -106,9 +107,10 @@ errors.
 A clean shutdown performs two full block-device syncs of the blocks (not of the
 index) plus a state write. If that cannot
 finish inside the pod grace period, recovery uses the last persisted state.
-The chart sets `storage.terminationGracePeriodSeconds: 120`; setting it to
-`null` restores Kubernetes' 30-second default. Increase it further when the
-underlying disks need more time to flush.
+The chart gives storage 120 seconds for shutdown by default, or 30 seconds
+when `storage.terminationGracePeriodSeconds` is `null`. Replication adds 15
+seconds for handing off queued items, for a default total of 135 seconds.
+Increase the configured grace period when the disks need more time to flush.
 
 | Configuration | Pod restart on same node | Rescheduled to another node | Backing disk/PV lost |
 |---|---|---|---|
@@ -343,6 +345,13 @@ Change `storage.replicas` and run `helm upgrade`. The chart regenerates the rend
 
 The running shards are not restarted: their configuration checksum is rendered with the shard count recorded on the StatefulSet, not with `storage.replicas`. This needs `helm upgrade` or `helm install` against the cluster. An offline render (`helm template`, or a GitOps tool that renders with it) cannot read that count, and there a shard-count change restarts every shard.
 
+With replication enabled, add one pod at a time. An existing item may have
+only one copy on the two pods clients now select, even if the old placement
+held two copies. Existing storage processes also need a restart to learn the
+new peer for handoff. Let representative builds exercise the new placement
+with frontend repair enabled before taking another shard down. Repair runs
+on access, so a quiet queue cannot confirm that cold items have two copies.
+
 > **Be careful with `configOverrides`.** If you override `common.libsonnet`, the shard map inside that override is used verbatim. It is no longer derived from `storage.replicas`. Update the override in lockstep, or new pods may receive no traffic and removed pods may still be referenced. The chart prints an install-time warning when this override is present.
 
 ### Switch Storage Backend or Mode
@@ -353,9 +362,11 @@ There is no built-in data migration between filesystem and raw block stores.
 
 ### Drain or Replace a Storage Node
 
-Each storage shard runs on its own node, and each blob lives on one shard.
-While a shard is away, uploads and lookups that reach it fail, and Bazel
-retries them. Take storage nodes out one at a time:
+The default anti-affinity places each shard on a separate node. With
+single-copy storage, uploads and lookups that need the absent shard can fail.
+Replicated clients can serve reads from a surviving copy and write to the
+remaining home. Remote Asset and other direct single-copy clients can still
+fail. Drain one storage node at a time.
 
 1. Check that every storage Pod is Ready, then cordon and drain one node:
 
@@ -372,15 +383,24 @@ retries them. Take storage nodes out one at a time:
    [What Survives a Restart](#what-survives-a-restart):
    - Network-attached PVCs reattach on the new node, in the same zone.
    - PVCs on node-local disks stay bound to the old node, so the Pod stays
-     `Pending`. Delete that shard's claims, all of its stores' blocks and
+     `Pending`. If you have confirmed that the local data will be discarded,
+     delete that shard's claims, all of its stores' blocks and
      metadata together, and then its Pod. The StatefulSet creates new claims,
      and the shard starts empty. Claims are named
      `<store>-<statefulset>-<ordinal>`, for example `cas-storage-2`.
    - `hostPath` and `emptyDir` stores start empty on a new node.
 
-   A shard that starts empty causes cache misses and can fail active builds
-   whose required inputs or outputs were stored there. Before discarding local
-   storage, let active builds finish or configure
+   With replication enabled, Ready means the shard has served for at least
+   40 seconds and no responding peer reports an outstanding hint for it.
+   Peers can be unreachable, and hints can be lost or dropped. An empty
+   shard has no hints for older items that were originally written to both
+   homes. Draining the other home next can remove the last copy of those items.
+   If a shard lost data, pause further drains. Check its blocks, index and state
+   against the persistence table above. Rewarm the working set with representative
+   builds and check `buildbarn_handoff_hints_total` and
+   `buildbarn_blobstore_sharding_repairs_total` for failed or dropped work.
+   For a cold rebuild, or when the required data cannot be verified, let
+   active builds finish before discarding the other copies or configure
    [cache-eviction retries](bazel-client-settings.md#cache-evictions) on clients
    and allow for whole-invocation restarts. Bazel 7 defaults these retries off;
    even with retries enabled, recovery can fail if the retry budget runs out.
@@ -439,6 +459,11 @@ block stores. Node-local disks require the separate recovery steps under
    ```
 
    Substitute `storage.name` for `storage` in the selector if customized.
+   Inspect the replacement's startup logs for store recovery errors. Reading
+   a known cached result through the frontend checks client access, but the
+   surviving peer can supply that result. If the replacement lost its data
+   or index, follow the [empty-shard drain guidance](#drain-or-replace-a-storage-node)
+   before taking another storage node out of service.
 5. If the original node returns to service, remove the taint after verifying
    that its workloads have moved and the node has recovered.
 
@@ -620,9 +645,10 @@ kubectl delete pod storage-0 --namespace hermetiq
 kubectl get pods --namespace hermetiq --selector app=storage --watch
 ```
 
-Each replacement is created from the new template with its new claims. Its
-shard is unavailable while it restarts, and one unavailable shard fails
-`FindMissingBlobs` for the whole cluster, so drain builds for this as well.
+Each replacement is created from the new template with its new claims.
+Drain active builds if the claims start empty or clients use single-copy
+storage. For replicated clients reusing intact claims, follow the
+[one-shard maintenance procedure](#drain-or-replace-a-storage-node).
 
 **Rollback.** `helm rollback` to a revision whose claim templates differ needs
 the same recreation, and the chart cannot warn about it: a rollback applies the

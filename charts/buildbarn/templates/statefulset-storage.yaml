@@ -107,9 +107,8 @@ spec:
           readinessProbe:
             httpGet:
               {{- if include "buildbarn.replicationEnabled" . }}
-              # Ready only once clients have reconnected and the peers have
-              # handed over what this pod missed, so a rolling restart never
-              # stops the next pod before this one has caught up.
+              # Allow clients to reconnect, then check responding peers for
+              # outstanding hints before the StatefulSet advances the roll.
               path: /-/ready
               {{- else }}
               path: /-/healthy

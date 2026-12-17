@@ -809,7 +809,7 @@
        whenever this release renders both sides; a release pointed at another
        release's storage ring cannot see that ring's policy. */ -}}
 {{- $storageKeepalive := (default (dict) .Values.storage.grpcClient).keepalive -}}
-{{- if and $full $manageStorage $storageKeepalive -}}
+{{- if and $manageStorage $storageKeepalive (or $full (include "buildbarn.replicationEnabled" .)) -}}
 {{- $keepalivePolicy := default (dict) (default (dict) .Values.storage.grpcServers).keepaliveEnforcementPolicy -}}
 {{- $minTime := toString (default "300s" (index $keepalivePolicy "minTime")) -}}
 {{- $pingTime := toString (index $storageKeepalive "time") -}}
@@ -844,6 +844,12 @@
 {{- range $name := list "common.libsonnet" "storage.jsonnet" -}}
 {{- if index (default (dict) $.Values.configOverrides) $name -}}
 {{- fail (printf "storage.replication cannot be combined with configOverrides[%q]: the chart writes the replication settings into that file, which the override replaces" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- range $component := list "frontend" "scheduler" -}}
+{{- $name := printf "%s.jsonnet" $component -}}
+{{- if and (include "buildbarn.replicationFor" (dict "root" $ "component" $component)) (index (default (dict) $.Values.configOverrides) $name) -}}
+{{- fail (printf "storage.replication.components includes %s, but configOverrides[%q] replaces its replication configuration. Remove the override to use chart-managed replication, or remove %s from storage.replication.components and configure replication in the override" $component $name $component) -}}
 {{- end -}}
 {{- end -}}
 {{- $stock := list -}}

@@ -59,6 +59,23 @@ tests:
     asserts:
       - failedTemplate: {errorPattern: "needs storage.replicas of at least 2"}
 
+  - it: rejects storage-only peer keepalive faster than the listener permits
+    template: templates/validate.yaml
+    set:
+      deploymentMode: storage-only
+      storage.grpcClient.keepalive: {time: 10s}
+    asserts:
+      - failedTemplate: {errorPattern: "accepts a ping at most every 300s"}
+
+  - it: permits keepalive configured for a separately managed storage ring
+    template: templates/validate.yaml
+    set:
+      storage.enabled: false
+      upgradeChecks.skipExternalStorageCheck: true
+      storage.grpcClient.keepalive: {time: 10s}
+    asserts:
+      - notFailedTemplate: {}
+
   - it: refuses a component list lost to reuse-values
     template: templates/validate.yaml
     set:
@@ -91,6 +108,31 @@ tests:
         storage.jsonnet: "{}"
     asserts:
       - failedTemplate: {errorPattern: "cannot be combined with configOverrides\\[\"storage.jsonnet\"\\]"}
+
+  - it: refuses a frontend override that would bypass chart-managed replication
+    template: templates/validate.yaml
+    set:
+      configOverrides:
+        frontend.jsonnet: "local common = import 'common.libsonnet'; { grpcServers: [{stopGracefully: true}], global: common.global }"
+    asserts:
+      - failedTemplate: {errorPattern: "remove frontend from storage.replication.components"}
+
+  - it: refuses a scheduler override that would bypass chart-managed replication
+    template: templates/validate.yaml
+    set:
+      configOverrides:
+        scheduler.jsonnet: "local common = import 'common.libsonnet'; { global: common.global }"
+    asserts:
+      - failedTemplate: {errorPattern: "remove scheduler from storage.replication.components"}
+
+  - it: preserves overrides for a component managing its own storage settings
+    template: templates/validate.yaml
+    set:
+      configOverrides:
+        scheduler.jsonnet: "local common = import 'common.libsonnet'; { global: common.global }"
+      storage.replication.components: [frontend, worker]
+    asserts:
+      - notFailedTemplate: {}
 
   - it: refuses a stock image that would not start
     template: templates/validate.yaml

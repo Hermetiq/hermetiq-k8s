@@ -829,10 +829,39 @@ for block in sharding_blocks(undomained["frontend.jsonnet"]):
 # their limits, then don't.
 checksum = storage_checksum(replicated)
 assert checksum != storage_checksum({**fork_images, "storage": {k: v for k, v in replicated["storage"].items() if k != "replication"}})
+without_peer_keepalive = {k: v for k, v in replicated["storage"].items() if k != "grpcClient"}
+for mode in ("full", "storage-only"):
+    ring = {**replicated, "deploymentMode": mode}
+    assert storage_checksum(ring) != storage_checksum({**ring, "storage": without_peer_keepalive}), (
+        f"changing peer keepalive must restart {mode} storage"
+    )
 for change in ({"components": ["frontend"]}, {"backendTimeout": "2s"}, {"repair": None}):
     changed = {**replicated, "storage": {**replicated["storage"], "replication": {"enabled": True, **change}}}
     assert storage_checksum(changed) == checksum, change
 print("PASS storage-replication: two copies in the listed components, peers in storage")
+
+# Repair settings belong to the frontend. All other workloads, including
+# both worker pool ConfigMaps watched by the operator, must stay identical.
+def render_repair_settings(repair):
+    values = {
+        **replicated,
+        "persistentWorkers": {"enabled": True, "images": persistent_images},
+        "storage": {**replicated["storage"], "replication": {"enabled": True, "repair": repair}},
+    }
+    output = subprocess.check_output(
+        ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn", "-f", str(ci_values), "-f", "-"],
+        input=yaml.safe_dump(values), text=True,
+    )
+    return {(obj["kind"], obj["metadata"]["name"]): obj for obj in yaml.safe_load_all(output) if obj}
+
+
+before = render_repair_settings(None)
+after = render_repair_settings({"concurrency": 8, "maximumQueueSize": 1000, "maximumConcurrencyPerShard": 2})
+main_config = ("ConfigMap", "buildbarn-config")
+assert set(before) == set(after)
+assert {key for key in before if before[key] != after[key]} == {main_config, ("Deployment", "frontend")}
+assert {name for name, value in before[main_config]["data"].items() if after[main_config]["data"][name] != value} == {"frontend.jsonnet"}
+print("PASS storage-replication: changing frontend repair rolls only the frontend")
 
 print("All Buildbarn Jsonnet configurations validated against protobuf descriptors.")
 PY

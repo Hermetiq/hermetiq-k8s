@@ -398,8 +398,8 @@ local common = import 'common.libsonnet';
 {{- end }}
 
   // The other storage pods. This pod learns their failure domains, hands them
-  // the items they missed while they were down, and reports itself ready only
-  // once they hold nothing that it missed.
+  // items from queued hints, and checks responding peers for outstanding
+  // hints for itself before reporting ready.
   peers: {
     'self': std.substr(std.extVar('POD_NAME'), std.length('{{ include "buildbarn.storageName" . }}-'), std.length(std.extVar('POD_NAME'))),
     shards: {

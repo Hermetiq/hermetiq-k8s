@@ -899,11 +899,13 @@ Storage is a sharded StatefulSet. The number of shards is `storage.replicas`;
 `common.libsonnet` generates one CAS and Action Cache shard entry per replica.
 
 Changing `storage.replicas` with `helm upgrade` adds or removes shards without
-restarting the running ones. Storage pods do not read the shard list, so their
-configuration checksum is rendered with the shard count recorded on the
-StatefulSet (`hermetiq.com/storage-checksum-shards`) rather than the current
-one. The first upgrade to a chart that records it takes the live StatefulSet's
-replica count, which keeps the checksum the pods already run with. An offline
+restarting the running ones. The chart uses the shard count recorded on the
+StatefulSet (`hermetiq.com/storage-checksum-shards`) for the storage pod
+checksum. With replication enabled, each pod reads the current peer list
+when it starts. See [High availability for storage](#high-availability-for-storage)
+before scaling a replicated ring. The first upgrade to a chart that records
+the count uses the live StatefulSet's replica count, which keeps the checksum
+the pods already run with. An offline
 render (`helm template`, or a GitOps tool that renders with it) cannot read the
 StatefulSet, and there a shard-count change still restarts every shard.
 
@@ -1452,7 +1454,8 @@ seconds with the values below), and requests to it fail instead of hanging.
 
 The client settings go on every storage client the chart configures: frontend,
 scheduler, browser, Remote Asset, bb-portal and the workers' copy in
-`buildbarn-worker-config`. The storage server accepts a ping at most every
+`buildbarn-worker-config`. With replication enabled, storage pods also use
+these settings when they dial their peers. The storage server accepts a ping at most every
 5 minutes by default, and only on connections with a request in flight; a
 client that pings more often has its connections closed with
 `too_many_pings`. Relax the server policy to below the client interval:
@@ -1487,11 +1490,12 @@ on the default policy loses its connection, and gRPC then doubles that
 client's ping interval until it restarts. The chart refuses a release whose
 client `time` is not longer than the server's `minTime` (5 minutes when unset),
 or whose client sets `permitWithoutStream: true` against a server that does
-not. That check needs both sides in one release: with `storage.enabled: false`
-or a `storage-only` release, set the policy in the release that runs storage
-and keep the two in step yourself. The server policy rolls the storage pods.
-The client keepalive rolls only the clients: the storage pods' configuration
-checksum leaves out settings only clients read.
+not. The check also applies to peer connections in a replicated
+`storage-only` release. With `storage.enabled: false`, the client release
+cannot check the separate storage release's policy. Apply the policy to
+storage first and wait for its rollout. Changing the server policy rolls
+storage pods. Changing client keepalive rolls storage pods only when
+replication is enabled.
 
 This alone does not keep builds running while a shard is down; see
 [High availability for storage](#high-availability-for-storage). Without it, each blob
@@ -1540,14 +1544,11 @@ rolls the storage pods.
 
 **Values:** `storage.replication`, `storage.failureDomain`. Off by default.
 
-`storage.replication` is the chart's high-availability mode for storage. With
-it on, builds keep running while any one storage pod is down: through a
-rolling upgrade, a node drain, a pod restart, or the failure of one storage
-pod or node.
-
-With `storage.replication.enabled: true`, every item is kept on two storage
-pods, in different zones where there are any. While one storage pod is down,
-reads use the other copy and writes go to it.
+With `storage.replication.enabled: true`, the frontend, scheduler and workers
+write to two storage pods by default. If one pod is down, these clients can
+read items present on the other pod and continue writing there. Clients place
+the copies in different zones when they know the pods' zones and the ring
+spans more than one.
 
 ```yaml
 images: # built from Hermetiq's forks
@@ -1572,10 +1573,20 @@ storage:
   from its own build: the stock one starts, but rejects every action with
   `Insufficient number of command arguments`. RbeWorkers that set
   `spec.images.worker` or `spec.images.runnerInstaller` need matching images
-  too; the chart does not check those. bb-browser, Remote Asset and bb-portal
-  stay on one copy, the first, so they can show an
-  item written while its first pod was down as missing until it is handed
-  over.
+  too. If you use the persistent-worker pool, update its separate
+  `persistentWorkers.images.worker` and `persistentWorkers.images.runnerInstaller`
+  pair to the compatible release. Changing `images.worker` does not update that pool.
+- **Custom Jsonnet.** The chart needs its own `common.libsonnet` and
+  `storage.jsonnet`. For a frontend or scheduler listed in
+  `storage.replication.components`, remove its `configOverrides` entry and
+  migrate its settings to chart values before enabling HA. To retain a full
+  custom component config, leave that component out of the list and configure
+  replication in its own sharding blocks. A plain import of `common.libsonnet`
+  gives that component single-copy routing.
+- **Client coverage.** Remote Asset writes fetched blobs directly to single-copy
+  storage. A build using remote downloads can fail if it needs the unavailable
+  shard. The Browser reads CAS through the frontend, but its direct Action
+  Cache reads and the portal's direct storage requests still use the first home.
 - **Disk:** each pod holds twice its share, so the same disks keep items for
   about half as long. Double the disk or the pods to keep today's retention.
 - **Zones:** each pod reads its zone from its own
@@ -1584,33 +1595,42 @@ storage:
   its own, and two copies can land in one real zone. Keep zones equal with
   `storage.topologySpreadConstraints`. To see what clients know, query
   `buildbarn_blobstore_sharding_failure_domain`.
-- **Rolling restarts:** a storage pod reports ready once it has served for 40
-  seconds and its peers have handed over what it missed. The next pod is not
-  stopped before that.
-- **Crashes:** a pod that crashes loses its writes since its last sync to
-  disk. The interval drops from 300s to 60s, and frontends copy the items back
-  from their other pod as builds look them up.
+- **Rolling restarts.** Use storage that recovers the blocks, index and state
+  together to preserve the working set through a roll. A returning pod serves
+  for at least 40 seconds, then waits until responding peers report no pending
+  hints for it. An empty replacement can pass that check. A second restart can
+  discard the last copy of untouched items. See the [drain runbook](../../docs/buildbarn-storage-operations.md#drain-or-replace-a-storage-node).
+  Set `helm upgrade --wait --timeout` for the whole ring. Eight pods need at
+  least 5m20s for readiness alone. For example, use `--wait --timeout 20m`
+  if that also covers disk attachment, startup, shutdown and handoff for your ring.
+- **Crashes.** Enabling replication changes the minimum checkpoint interval
+  from 300s to 60s for persistent stores. A slow or failed checkpoint can
+  leave older writes exposed. Frontend repair can restore items that still
+  exist on the other home when builds access them.
 - **Failed nodes:** set the keepalive values above. A node that loses power
   does not close its connections, and without keepalive clients can take more
   than 15 minutes to notice. Until then, every call to its storage pod waits
   `storage.replication.backendTimeout` before it uses the other copy, which
   made builds about 20 times slower in a test. On a release that is already
-  running, set `keepaliveEnforcementPolicy` in the upgrade that turns
-  replication on, which restarts the storage pods anyway, and `keepalive` in a
-  second upgrade; see
-  [Detecting a failed storage node](#detecting-a-failed-storage-node).
+  running, apply `keepaliveEnforcementPolicy` first and wait for all storage
+  pods to finish rolling. Then enable replication and set `keepalive`.
+  Changing `keepalive` later also rolls replicated storage peers.
+  See [Detecting a failed storage node](#detecting-a-failed-storage-node).
 - **Two pods down at once:** items with both copies on those pods are
   unavailable until one returns.
 
-Turning it on restarts the storage pods once. Existing items stay where they
-are, with one copy, until a build looks them up, so some can miss while their
-pod restarts. Where storage is its own release (`deploymentMode:
-storage-only`), turn it on for the clients first, wait a few days for builds to
-fill in second copies, and then turn it on for storage. Both releases need the
-same `storage.replicas`.
+Turning replication on rolls the storage pods. Existing items keep their
+original home. Frontends with repair enabled fill in missing second copies as
+builds use them. With a separate `storage-only` release, apply the server
+keepalive policy first. Then enable replication on the clients to start
+warming second copies before enabling replication on storage. Both releases
+need the same shard count. Second homes can change as the pods begin reporting
+their zones. Cold items can still miss during either transition.
 
-Add storage pods one at a time. Running pods learn of a new one when they next
-restart; until then they cannot hand it items, and frontends fill it instead.
+Add storage pods one at a time. Clients route some items to the new pod
+before it holds them. Existing pods learn of it on their next restart.
+Until the affected items have been written or repaired on their new homes,
+another outage can make them unavailable. See [Scale storage shards](../../docs/buildbarn-storage-operations.md#scale-storage-shards).
 
 For each event this covers, how it works, what has been tested and what is
 not handled yet, see
@@ -3243,11 +3263,11 @@ for Option A, a 950 or 1900 GiB blocks file for Option B. 41 of the default
 | **Recommended pod memory (`requests` / `limits`)** | `22Gi` / `28Gi` (Option A), `20Gi` / `28Gi` (Option B) per storage pod | `30Gi` / `40Gi` (Option A), `28Gi` / `40Gi` (Option B) per storage pod |
 
 > [!IMPORTANT]
-> **Dedicated non-spot node pool.** Without
-> [DIY mirroring](#diy-mirrored-storage-advanced) the sharded CAS is not
-> replicated, and `FindMissingBlobs` fans out to every shard and fails the whole
-> RPC if any one shard is unreachable, so a single unavailable shard stalls
-> uploads cluster-wide. Run `storage` pods on a dedicated non-spot node pool and
+> **Dedicated non-spot node pool.** The table assumes single-copy storage.
+> A single unreachable shard can fail a `FindMissingBlobs` batch and stall
+> uploads. For the disk cost and failure behavior with two copies, see
+> [High availability for storage](#high-availability-for-storage).
+> Run `storage` pods on a dedicated non-spot node pool and
 > keep the default `storage.podAntiAffinity.enabled: true` (one shard per
 > node). The storage PodDisruptionBudget decides how node drains interact with
 > this; see
@@ -3283,7 +3303,8 @@ below that headroom, so Option A uses 8192 and 16384 MiB (`2.21x`).
   index on every pod restart**. With a file-backed KLM (`backend: blockDevice`
   plus `blockDevice.keyLocationMap: file` on a companion `<store>-meta` PVC, or
   `backend: filesystem`), `bb-storage` `mmap`s `cdc-v1/keys.db` and writes epoch
-  state to `cdc-v1/persistent_state` with a 300s minimum sync interval. Together
+  state to `cdc-v1/persistent_state` with a minimum sync interval of 300s
+  (60s with storage replication). Together
   with persistent CMS, cached blobs survive ordinary restarts.
 - **Size pod RAM so the mmap'd KLM stays resident in the page cache.** Every
   `Get` and `FindMissingBlobs` lookup probes up to 16 random 66-byte slots in
@@ -3479,11 +3500,12 @@ For `5 shards × 2 TiB` on `backend: filesystem`, set `storage.replicas: 5`,
 ### 4. Scaling Frontend, Scheduler, and Gateway alongside a 10 TiB cache
 
 - **Graceful storage shutdown (`storage.terminationGracePeriodSeconds: 120`–`180`)**:
-  the chart defaults to 120 seconds. A clean `bb-storage` shutdown syncs the
+  the chart defaults to 120 seconds and adds 15 seconds for handoff with
+  replication. A clean `bb-storage` shutdown syncs the
   blocks device twice and writes `persistent_state`. Tune the interval for
   measured flush times; if shutdown exhausts it, the shard falls back to crash
   recovery and may lose recent unsynchronized writes as ordinary cache misses.
-  The 300s minimum sync interval is not a maximum loss window.
+  The time exposed to a crash can exceed the minimum sync interval.
   See [What Survives a Restart](../../docs/buildbarn-storage-operations.md#what-survives-a-restart).
 - **Frontend memory & read cache**: when `config.maximumMessageSizeBytes` is
   raised (for example to `838860800` / 800 MiB), size
@@ -4052,7 +4074,7 @@ failures this README describes, by symptom.
 | A worker pool shows zero ready replicas | Normal for `minReplicas: 0` until KEDA observes queued work | [Worker autoscaling](#worker-autoscaling) |
 | Uploads, Action Cache writes, or Execute are refused while reads work | The request carries no valid JWT, so it lacks `canWriteToCache` | [Frontend authentication and writes](#frontend-authentication-and-writes) |
 | Browser pages that show commands, directories, files, and logs time out | A NetworkPolicy on the frontend pods does not admit the Browser pods | [Locking down the rest](#locking-down-the-rest) |
-| Uploads stall across the cluster while one storage shard is unavailable | `FindMissingBlobs` fans out to every shard and fails when any one is unreachable | [Large-scale deployments](#large-scale-deployments-10-tib-cache--510-shards) |
+| Uploads stall while one storage shard is unavailable | Single-copy clients can fail a whole lookup batch when it touches that shard. For replicated clients, check peer reachability and keepalive. | [High availability for storage](#high-availability-for-storage) |
 | Hermetiq shows builds but no remote-execution action data | `publisher.trustedCalCidrs` in the Hermetiq chart does not cover the worker pods | [Co-installing with the Hermetiq chart](#co-installing-with-the-hermetiq-chart) |
 | Hermetiq's cache views are empty | The grpc-cache-proxy sidecar is off, or its shard count differs from `app.streamPartitionCount` | [Hermetiq grpc-cache-proxy sidecar](#hermetiq-grpc-cache-proxy-sidecar) |
 
