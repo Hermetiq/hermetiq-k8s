@@ -14,6 +14,22 @@ This file provides instructions and guidelines for AI coding assistants (includi
   - Run `helm lint charts/buildbarn`
   - Run `helm lint charts/bb-worker-operator`
 
+
+## Install skills
+
+Agent skills for installing these charts live in `.claude/skills/`, next to
+the docs they follow. Claude Code loads them automatically in this
+repository; other agents should read the `SKILL.md` and its
+`references/known-gotchas.md` before guiding an install:
+
+| Skill | Use for |
+|---|---|
+| `.claude/skills/on-prem-gke-install/` | Installing or testing the charts on GKE, including unreleased PR branches |
+| `.claude/skills/on-prem-eks-install/` | Installing the charts on Amazon EKS |
+
+A change to the install docs, starter values or chart defaults updates the
+skills in the same pull request.
+
 ---
 
 ## Architecture diagrams

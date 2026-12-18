@@ -22,6 +22,13 @@ PostgreSQL, storage, workload identity, Gateway/Ingress, DNS, and TLS
 configuration. For Amazon EKS, follow [Install on Amazon EKS](docs/eks.md)
 alongside this guide.
 
+**Installing with an AI assistant.** This repository includes install skills
+for [GKE](.claude/skills/on-prem-gke-install/SKILL.md) and
+[Amazon EKS](.claude/skills/on-prem-eks-install/SKILL.md). Claude Code loads
+them automatically when you run it in your clone; with another assistant, point
+it at the skill file. Check out the release tag you are installing so the
+skill matches the charts.
+
 ## Contents
 
 - [Migration guides](#migration-guides)

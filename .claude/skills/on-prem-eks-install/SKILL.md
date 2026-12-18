@@ -1,0 +1,199 @@
+---
+name: on-prem-eks-install
+description: >
+  Guide for installing the Hermetiq, Buildbarn and BB Worker Operator Helm
+  charts on Amazon EKS. Use when a user wants to install or test Hermetiq on
+  EKS, check that an EKS cluster is ready for it, put the Gateway behind an AWS
+  Network Load Balancer, set up storage high availability, or debug an EKS
+  install. Tool-agnostic: the cluster can be built with eksctl, Terraform,
+  CloudFormation, Pulumi or the console. See references/known-gotchas.md for
+  failures found in a real from-scratch EKS install.
+argument-hint: "[cluster or namespace name], [domain], or an install step to debug"
+---
+
+# Hermetiq on Amazon EKS
+
+You are guiding a user through installing the Hermetiq, Buildbarn and BB
+Worker Operator charts on an EKS cluster. The source of truth is the
+[hermetiq-k8s](https://github.com/Hermetiq/hermetiq-k8s) repository: its
+README, `docs/eks.md`, `docs/kgateway.md`, `docs/entra-id.md`, the chart
+READMEs and `custom-values/`. Follow those documents; this skill tells you
+what to check on EKS and where installs go wrong. The skill ships in the same
+repository (`.claude/skills/`), so a checkout of a release tag has the skill
+that matches its charts and docs.
+
+Be concrete. Ask for the values you need (cluster name, region, namespace,
+domain, identity provider) instead of assuming them, give exact commands, and
+read each command's output before moving on. Don't tell the user how to build
+their cluster or which infrastructure tool to use: say what must exist and how
+to check it. Read `references/known-gotchas.md` before debugging anything.
+
+Never run a destructive command (`helm uninstall`, deleting PVCs, Secrets or
+namespaces) without the user's explicit go-ahead, and always name the
+resource; never use wildcards.
+
+## 1. Pick the versions and get the docs
+
+Use the released OCI charts at `oci://ghcr.io/hermetiq/` and the chart bundle
+in the README's "Supported chart bundle" table; the three charts are only
+supported together. Clone hermetiq-k8s at the matching release tag (for
+example `hermetiq-v1.2.0`) so the docs and `custom-values/` match the charts.
+
+Copy the starter values into a directory of the user's own, as the README
+describes (`cp -R custom-values my-custom-values`), and edit only that copy.
+
+## 2. Check the cluster
+
+Walk through `docs/eks.md`, "What the cluster needs", with the user. Run the
+checks rather than asking:
+
+```bash
+kubectl version                     # server 1.33 to 1.37 for kgateway 2.5
+kubectl get nodes -L node.kubernetes.io/instance-type,topology.kubernetes.io/zone,eks.amazonaws.com/capacityType
+kubectl get storageclass            # a gp3 class from the EBS CSI driver; EKS has no default
+kubectl top nodes                   # fails without metrics-server
+kubectl -n kube-system get deploy aws-load-balancer-controller
+kubectl -n kube-system get ds eks-pod-identity-agent
+kubectl get clusterissuer           # or a TLS Secret the user will provide
+kubectl auth can-i '*' '*' --all-namespaces
+```
+
+Things to establish before installing:
+
+- **Node pools.** At least three on-demand nodes for the stateful services
+  (three Buildbarn storage shards need three nodes; NATS, DragonflyDB and
+  VictoriaMetrics also run there). Workers go on separate, tainted nodes,
+  ideally Spot with local NVMe. If the user only has Spot capacity or a tight
+  vCPU quota, stop and discuss it: storage on Spot can lose several shards at
+  once.
+- **Zones.** EBS volumes stay in their zone. Note which zones the nodes are in;
+  it matters for the load balancer (step 4) and for storage placement.
+- **PostgreSQL 16+ with `pg_partman`.** On RDS, the login used for the first
+  install needs `rds_superuser` to create the extension.
+- **Identity provider.** Microsoft Entra ID (`docs/entra-id.md`), Auth0
+  (`docs/mcp-auth0-runbook.md`) or another OIDC provider.
+- **DNS.** Who can create records for the chosen domain, and whether they want
+  fixed IPs (Elastic IPs) or an alias to the load balancer's hostname.
+
+## 3. Values for EKS
+
+Apply the list in `docs/eks.md`, "Values for EKS", to the copied values:
+
+- `gp3` (or the user's class) everywhere the starters say `premium-rwo`: NATS,
+  each Buildbarn store, and the commented vmstorage and vmselect lines in
+  `victoriametrics-values.yaml`.
+- Remove `gcpWorkloadIdentity` from `hermetiq-values.yaml`.
+- `publisher.trustedCalCidrs`: the CIDR covering the worker nodes' subnets
+  (the VPC CNI gives Pods addresses there). Get it from the subnets, not a
+  guess:
+
+  ```bash
+  kubectl get pods -A -o wide | awk '{print $7}' | sort -u | head
+  ```
+
+- `license.contactEmail`, `postgres.host`, `hosts.domainBase` in both charts,
+  and the identity settings for the chosen provider (for Entra, fill the
+  `*-entra.yaml` overlays).
+- For S3 progress logs: a Pod Identity association for the `bep-nats`
+  ServiceAccount and `artifactStorage.s3.region`.
+- Add `buildbarn-values-ha.yaml` for storage replication and scheduler
+  handover unless the user explicitly doesn't want them.
+
+Then look for leftover placeholders across every values file you will pass:
+
+```bash
+grep -nE '<[A-Za-z-]+>|example\.com' *-values*.yaml
+```
+
+## 4. Gateway and load balancer
+
+Follow `docs/kgateway.md` to install the Gateway API CRDs and kgateway at the
+versions it names. Before creating the Gateway, add the `GatewayParameters`
+from `docs/eks.md`, "The Gateway on a Network Load Balancer". Check with the
+user:
+
+- `aws-load-balancer-attributes: load_balancing.cross_zone.enabled=true` if
+  the nodes are in fewer zones than the load balancer's subnets.
+- The listener idle timeout, so long build streams aren't cut.
+- Subnet and Elastic IP allocation IDs in matching order, if they want fixed
+  addresses.
+
+Verify every load balancer address before anyone touches DNS:
+
+```bash
+kubectl -n <namespace> wait --for=condition=Programmed gateway/hermetiq-gateway --timeout=6m
+aws elbv2 describe-load-balancers --query "LoadBalancers[?contains(DNSName,'<hostname-prefix>')].[State.Code,AvailabilityZones[].LoadBalancerAddresses[].IpAddress]"
+curl -sS -o /dev/null -w '%{http_code}\n' --resolve dashboard.<domain>:443:<address> https://dashboard.<domain>/
+```
+
+Expect a redirect to the identity provider from every address. One that
+hangs is the cross-zone problem.
+
+## 5. Shared services
+
+Follow the README's "Provision shared services" and the Hermetiq chart's
+"Install prerequisites" in order, with the pinned versions they give: the
+VictoriaMetrics stack (includes Grafana), the OpenTelemetry Collector, KEDA,
+NATS and DragonflyDB. Create the Secrets the starters reference first
+(`oauth2-proxy-client`, `grafana-admin`, `dragonfly-auth`, `postgres-db`, and
+for Entra `buildbarn-browser-entra`).
+
+Create Secrets with `kubectl create secret` or a pipe from the user's secret
+store, never with client-side `kubectl apply` of a manifest that holds the
+values: that writes them in plain text into the
+`last-applied-configuration` annotation. Never print secret values.
+
+After each release, check that its Pods are Running and its PVCs Bound before
+moving on.
+
+## 6. Hermetiq, the worker operator, Buildbarn and workers
+
+Run the Hermetiq chart's pre-flight checks, then install, in this order:
+
+1. Hermetiq, with the identity overlay and `gateway-kgateway.yaml` last.
+2. The worker operator: label the namespace for privileged Pods, apply the
+   CRD from the operator's release tag, then the chart.
+3. Buildbarn, with the identity overlay, `buildbarn-values-ha.yaml` and
+   `gateway-kgateway.yaml` last.
+4. The worker pools, from `custom-values/rbeworkers/`, patched with a
+   Kustomize overlay onto the worker nodes (node selector and the workers'
+   taint toleration) so the starter manifests stay unchanged.
+
+Use `--timeout 15m`: Buildbarn's storage can take several minutes on a first
+install, and a Helm timeout alone isn't proof of failure. Check the Pods.
+
+Keep the storage shards off Spot nodes. If the user adds tolerations to get
+going, scope them so the storage StatefulSet doesn't get them
+(`storage.tolerations` overrides the release-wide `k8sNodeScheduling`), and
+record that they are temporary.
+
+## 7. Verify
+
+```bash
+kubectl -n <namespace> get pods          # all Running and Ready
+kubectl -n <namespace> get httproutes,grpcroutes -o wide
+kubectl -n <namespace> logs deploy/grpc-api -c api | grep 'license:' | tail -2
+kubectl -n <namespace> get rbeworkers
+kubectl get hpa -A                       # targets show numbers, not <unknown>
+```
+
+Then sign in to the dashboard, download the credential helper from its
+getting-started page, and run a small remote build. Check that the build appears in the
+dashboard, that its log streams, and that the action ran on a worker Pod.
+
+## 8. When something fails
+
+```bash
+kubectl -n <namespace> get events --sort-by=.lastTimestamp | tail -20
+kubectl -n <namespace> describe pod <pod>
+kubectl -n <namespace> logs <pod> --all-containers --previous
+kubectl get nodes                        # Spot nodes disappear when reclaimed
+```
+
+Match the symptom against `references/known-gotchas.md` and the
+troubleshooting table in `docs/eks.md` before changing anything.
+
+## Reference files
+
+- `references/known-gotchas.md`: failures from a from-scratch EKS install,
+  with their exact messages and fixes.
