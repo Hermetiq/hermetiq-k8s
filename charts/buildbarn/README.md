@@ -38,6 +38,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Migration guides](#migration-guides)
 - [What the chart installs](#what-the-chart-installs): workloads, service
   topology
+- [Images](#images): Hermetiq's builds by default, or upstream Buildbarn's
 - [Install prerequisites](#install-prerequisites): checklist
 - [Configure your values file](#configure-your-values-file): what to set,
   block by block
@@ -73,10 +74,19 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Hermetiq grpc-cache-proxy sidecar](#hermetiq-grpc-cache-proxy-sidecar)
 - [Testcontainers worker fleets](#testcontainers-worker-fleets)
 - [Action routing and catch-all workers](#action-routing-and-catch-all-workers)
+- [Persistent workers](#persistent-workers) (experimental): keep compilers running
+  between actions.
+  [Guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/docs/persistent-workers.md)
 
 **Production readiness**
 
 - [Large-scale deployments (10 TiB cache / 5–10 shards)](#large-scale-deployments-10-tib-cache--510-shards)
+- [High availability for storage](#high-availability-for-storage)
+  (experimental): two copies of every item, so builds continue while a storage
+  pod is down. [How it works](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/buildbarn-storage-high-availability.md)
+- [Scheduler handover and standby](#optional-configuration-reload-and-scheduler-handover)
+  (experimental): upgrade the scheduler, or drain its node, without losing the
+  queue. [Guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md)
 - [DIY mirrored storage (advanced)](#diy-mirrored-storage-advanced)
 - [In-cluster mutual TLS](#in-cluster-mutual-tls)
 - [Security and availability hardening](#security-and-availability-hardening):
@@ -160,6 +170,43 @@ The chart follows Buildbarn's standard split:
 - `browser` provides the Buildbarn Browser UI. It reads CAS through the frontend on `:8980` and the Action Cache from the storage shards.
 - `remote-asset`, when enabled, serves the Bazel Remote Asset Fetch API and stores fetched blobs in CAS.
 - `bb-portal`, when enabled, serves the bb-portal build-event dashboard and BES endpoint (see [bb-portal](#bb-portal)).
+
+## Images
+
+**Values:** `images`.
+
+The storage, scheduler, worker and runner installer images default to
+Hermetiq's signed releases in `us-docker.pkg.dev/hermetiq-cloud/hermetiq-public`,
+built from its forks of
+[bb-storage](https://github.com/Hermetiq/bb-storage) and
+[bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution). The
+browser, remote asset and portal images are upstream Buildbarn's.
+
+You can run upstream Buildbarn's images from `ghcr.io/buildbarn` instead, from a
+release of 2 November 2026 or later. Everything else in this chart works with
+them, but not these experimental features, which need Hermetiq's builds:
+
+- [Persistent workers](docs/persistent-workers.md) (`persistentWorkers`)
+- [Scheduler handover](#optional-configuration-reload-and-scheduler-handover)
+  and configuration reload (`scheduler.handover`,
+  `scheduler.configurationReloadInterval`)
+- [Storage high availability](#high-availability-for-storage)
+  (`storage.replication`)
+
+The chart refuses these settings with upstream images, because those images
+reject them and don't start. To use upstream's images, set all four together,
+for example:
+
+```yaml
+images:
+  storage: {repository: ghcr.io/buildbarn/bb-storage, tag: 20261118T120531Z-06739f2}
+  scheduler: {repository: ghcr.io/buildbarn/bb-scheduler, tag: 20261113T075319Z-f22e022}
+  worker: {repository: ghcr.io/buildbarn/bb-worker, tag: 20261113T075319Z-f22e022}
+  runnerInstaller: {repository: ghcr.io/buildbarn/bb-runner-installer, tag: 20261113T075319Z-f22e022}
+```
+
+An `RbeWorker` that sets `spec.images.worker` needs a matching
+`spec.images.runnerInstaller` from the same build.
 
 ## Install prerequisites
 
@@ -371,8 +418,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/buildbarn --version 1.1.0
-helm show readme oci://ghcr.io/hermetiq/buildbarn --version 1.1.0
+helm show values oci://ghcr.io/hermetiq/buildbarn --version 1.2.0
+helm show readme oci://ghcr.io/hermetiq/buildbarn --version 1.2.0
 ```
 
 ## Install
@@ -403,7 +450,7 @@ values where they differ from the starter.
 
    ```bash
    helm template buildbarn oci://ghcr.io/hermetiq/buildbarn \
-     --version 1.1.0 \
+     --version 1.2.0 \
      --namespace hermetiq \
      --values buildbarn-values.yaml > /tmp/buildbarn.yaml
    ```
@@ -415,7 +462,7 @@ values where they differ from the starter.
    ```bash
    helm upgrade --install --namespace hermetiq buildbarn \
      oci://ghcr.io/hermetiq/buildbarn \
-     --version 1.1.0 \
+     --version 1.2.0 \
      --values buildbarn-values.yaml \
      --dry-run=server > /dev/null
    ```
@@ -427,7 +474,7 @@ After the Hermetiq chart and worker operator are installed, install Buildbarn:
 ```bash
 helm upgrade --install --namespace hermetiq buildbarn \
   oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.1.0 \
+  --version 1.2.0 \
   --values buildbarn-values.yaml
 ```
 
@@ -595,7 +642,7 @@ values model:
 ```bash
 helm upgrade --install --namespace hermetiq buildbarn \
   oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.1.0 \
+  --version 1.2.0 \
   --values buildbarn-values.yaml \
   --set-file 'configOverrides.frontend\.jsonnet'=./my-frontend.jsonnet
 ```
@@ -898,11 +945,13 @@ Storage is a sharded StatefulSet. The number of shards is `storage.replicas`;
 `common.libsonnet` generates one CAS and Action Cache shard entry per replica.
 
 Changing `storage.replicas` with `helm upgrade` adds or removes shards without
-restarting the running ones. Storage pods do not read the shard list, so their
-configuration checksum is rendered with the shard count recorded on the
-StatefulSet (`hermetiq.com/storage-checksum-shards`) rather than the current
-one. The first upgrade to a chart that records it takes the live StatefulSet's
-replica count, which keeps the checksum the pods already run with. An offline
+restarting the running ones. The chart uses the shard count recorded on the
+StatefulSet (`hermetiq.com/storage-checksum-shards`) for the storage pod
+checksum. With replication enabled, each pod reads the current peer list
+when it starts. See [High availability for storage](#high-availability-for-storage)
+before scaling a replicated ring. The first upgrade to a chart that records
+the count uses the live StatefulSet's replica count, which keeps the checksum
+the pods already run with. An offline
 render (`helm template`, or a GitOps tool that renders with it) cannot read the
 StatefulSet, and there a shard-count change still restarts every shard.
 
@@ -1451,7 +1500,8 @@ seconds with the values below), and requests to it fail instead of hanging.
 
 The client settings go on every storage client the chart configures: frontend,
 scheduler, browser, Remote Asset, bb-portal and the workers' copy in
-`buildbarn-worker-config`. The storage server accepts a ping at most every
+`buildbarn-worker-config`. With replication enabled, storage pods also use
+these settings when they dial their peers. The storage server accepts a ping at most every
 5 minutes by default, and only on connections with a request in flight; a
 client that pings more often has its connections closed with
 `too_many_pings`. Relax the server policy to below the client interval:
@@ -1486,21 +1536,149 @@ on the default policy loses its connection, and gRPC then doubles that
 client's ping interval until it restarts. The chart refuses a release whose
 client `time` is not longer than the server's `minTime` (5 minutes when unset),
 or whose client sets `permitWithoutStream: true` against a server that does
-not. That check needs both sides in one release: with `storage.enabled: false`
-or a `storage-only` release, set the policy in the release that runs storage
-and keep the two in step yourself. The server policy rolls the storage pods.
-The client keepalive rolls only the clients: the storage pods' configuration
-checksum leaves out settings only clients read.
+not. The check also applies to peer connections in a replicated
+`storage-only` release. With `storage.enabled: false`, the client release
+cannot check the separate storage release's policy. Apply the policy to
+storage first and wait for its rollout. Changing the server policy rolls
+storage pods. Changing client keepalive rolls storage pods only when
+replication is enabled.
 
-This does not keep builds running while a shard is down. Each blob lives on one
-shard, so uploads, and lookups that touch that shard, fail until it is back;
+This alone does not keep builds running while a shard is down; see
+[High availability for storage](#high-availability-for-storage). Without it, each blob
+lives on one shard, so uploads, and lookups that touch that shard, fail until it is back;
 keepalive only makes them fail in seconds rather than at the deadline. With
 `vmRules.enabled`, `BuildbarnStorageShardDown` fires when a storage pod stops
 answering metrics scrapes for 2 minutes, and `BuildbarnStorageShardMissing`
 when a storage pod is gone or Pending (fewer storage scrape targets than at
 any point in the last day; it also fires for a day after you reduce
-`storage.replicas`). A StatefulSet does not replace a pod on a lost node until
-the Node object is deleted or the pod is force-deleted.
+`storage.replicas`).
+
+### Recovering a storage PVC after node failure
+
+When a storage node loses power, its kubelet cannot finish deleting the old
+pod. The StatefulSet waits to reuse that pod's name, and its disks can stay
+attached to the old node. Once the infrastructure confirms the node is powered
+off, a cluster administrator can mark it out of service to trigger pod removal
+and volume detach immediately. The CSI driver and storage provider determine
+how long detach and reattach take. See the [failed-node recovery runbook](../../docs/buildbarn-storage-operations.md#recover-a-storage-pvc-after-node-failure).
+
+To request eviction sooner during node outages, set the existing
+`storage.tolerations` in your release values. For example, this gives the node
+60 seconds to recover after Kubernetes adds either taint. The Kubernetes
+default is 300 seconds. A shorter window also evicts storage pods during
+shorter network interruptions. It cannot confirm shutdown or release a stuck
+attachment. [Kubernetes taint-based evictions](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/#taint-based-evictions)
+
+```yaml
+storage:
+  tolerations:
+    - key: node.kubernetes.io/unreachable
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 60
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 60
+```
+
+Include any tolerations your storage node pool requires in this list. It
+replaces the inherited `k8sNodeScheduling.tolerations`. Applying the change
+rolls the storage pods.
+
+### High availability for storage
+
+**Values:** `storage.replication`, `storage.failureDomain`. Off by default.
+
+> **Experimental.** The values, images and behavior may change in a future
+> release.
+
+With `storage.replication.enabled: true`, the frontend, scheduler and workers
+write to two storage pods by default. If one pod is down, these clients can
+read items present on the other pod and continue writing there. Clients place
+the copies in different zones when they know the pods' zones and the ring
+spans more than one.
+
+```yaml
+storage:
+  replicas: 6
+  replication:
+    enabled: true
+  # Notice a storage node that is gone; see "Failed nodes" below.
+  grpcServers:
+    keepaliveEnforcementPolicy: {minTime: 5s, permitWithoutStream: true}
+  grpcClient:
+    keepalive: {time: 10s, timeout: 5s, permitWithoutStream: true}
+```
+
+- **Images:** the chart's default storage, scheduler, worker and runner
+  installer images are Hermetiq's builds, which support it. Stock Buildbarn
+  images refuse these settings and do not start.
+  The chart refuses them for storage and for each component in
+  `storage.replication.components`. The worker also needs the runner installer
+  from its own build: the stock one starts, but rejects every action with
+  `Insufficient number of command arguments`. RbeWorkers that set
+  `spec.images.worker` or `spec.images.runnerInstaller` need matching images
+  too, including persistent worker pools that do so.
+- **Custom Jsonnet.** The chart needs its own `common.libsonnet` and
+  `storage.jsonnet`. For a frontend or scheduler listed in
+  `storage.replication.components`, remove its `configOverrides` entry and
+  migrate its settings to chart values before enabling HA. To retain a full
+  custom component config, leave that component out of the list and configure
+  replication in its own sharding blocks. A plain import of `common.libsonnet`
+  gives that component single-copy routing.
+- **Client coverage.** Remote Asset writes fetched blobs directly to single-copy
+  storage. A build using remote downloads can fail if it needs the unavailable
+  shard. The Browser reads CAS through the frontend, but its direct Action
+  Cache reads and the portal's direct storage requests still use the first home.
+- **Disk:** each pod holds twice its share, so the same disks keep items for
+  about half as long. Double the disk or the pods to keep today's retention.
+- **Zones:** each pod reads its zone from its own
+  `topology.kubernetes.io/zone` label, which Kubernetes copies from the node
+  (on by default from 1.35). Without the label, each pod counts as a zone of
+  its own, and two copies can land in one real zone. Keep zones equal with
+  `storage.topologySpreadConstraints`. To see what clients know, query
+  `buildbarn_blobstore_sharding_failure_domain`.
+- **Rolling restarts.** Use storage that recovers the blocks, index and state
+  together to preserve the working set through a roll. A returning pod serves
+  for at least 40 seconds, then waits until responding peers report no pending
+  hints for it. An empty replacement can pass that check. A second restart can
+  discard the last copy of untouched items. See the [drain runbook](../../docs/buildbarn-storage-operations.md#drain-or-replace-a-storage-node).
+  Set `helm upgrade --wait --timeout` for the whole ring. Eight pods need at
+  least 5m20s for readiness alone. For example, use `--wait --timeout 20m`
+  if that also covers disk attachment, startup, shutdown and handoff for your ring.
+- **Crashes.** Enabling replication changes the minimum checkpoint interval
+  from 300s to 60s for persistent stores. A slow or failed checkpoint can
+  leave older writes exposed. Frontend repair can restore items that still
+  exist on the other home when builds access them.
+- **Failed nodes:** set the keepalive values above. A node that loses power
+  does not close its connections, and without keepalive clients can take more
+  than 15 minutes to notice. Until then, every call to its storage pod waits
+  `storage.replication.backendTimeout` before it uses the other copy, which
+  made builds about 20 times slower in a test. On a release that is already
+  running, apply `keepaliveEnforcementPolicy` first and wait for all storage
+  pods to finish rolling. Then enable replication and set `keepalive`.
+  Changing `keepalive` later also rolls replicated storage peers.
+  See [Detecting a failed storage node](#detecting-a-failed-storage-node).
+- **Two pods down at once:** items with both copies on those pods are
+  unavailable until one returns.
+
+Turning replication on rolls the storage pods. Existing items keep their
+original home. Frontends with repair enabled fill in missing second copies as
+builds use them. With a separate `storage-only` release, apply the server
+keepalive policy first. Then enable replication on the clients to start
+warming second copies before enabling replication on storage. Both releases
+need the same shard count. Second homes can change as the pods begin reporting
+their zones. Cold items can still miss during either transition.
+
+Add storage pods one at a time. Clients route some items to the new pod
+before it holds them. Existing pods learn of it on their next restart.
+Until the affected items have been written or repaired on their new homes,
+another outage can make them unavailable. See [Scale storage shards](../../docs/buildbarn-storage-operations.md#scale-storage-shards).
+
+For each event this covers, how it works, what has been tested and what is
+not handled yet, see
+[High availability for Buildbarn storage](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/buildbarn-storage-high-availability.md).
 
 ### Sharding settings for custom storage images
 
@@ -1921,10 +2099,17 @@ scheduler:
 ```
 
 [Pod annotations](#pod-annotations) lists what the annotation does not block.
-To roll out a new scheduler configuration without losing the queue, see
-[scheduler handover](#optional-configuration-reload-and-scheduler-handover).
+To restart the scheduler without losing the queue, see
+[Upgrade the Buildbarn scheduler while builds run](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md).
 
 ### Optional configuration reload and scheduler handover
+
+[Upgrade the Buildbarn scheduler while builds run](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md)
+covers turning these features on, checking them, and troubleshooting. This
+section lists what the chart requires.
+
+> **Experimental.** Scheduler handover, including running a standby, may change in
+> a future release, as may its values and images.
 
 Both features are disabled by default. They retain inline routing, the normal
 pod permissions and restart strategy unless you explicitly opt in:
@@ -1936,11 +2121,11 @@ scheduler:
     enabled: false
 ```
 
-The default upstream scheduler image does not support these options. To enable
-them, supply a scheduler image built from the handover/reload implementation in
-Hermetiq's `bb-remote-execution` fork. Handover also needs a matching
-`bb-scheduler-coordinator` image and Kubernetes native sidecar support
-(Kubernetes 1.29+ with `SidecarContainers` enabled). Keep these settings in a
+The chart's default scheduler image, Hermetiq's build of `bb-remote-execution`,
+supports these options; upstream's does not. Handover also needs a matching
+`bb-scheduler-coordinator` image, which is not in the public registry yet;
+ask support@hermetiq.com for access. Handover also needs Kubernetes native
+sidecar support (Kubernetes 1.29+ with `SidecarContainers` enabled). Keep these settings in a
 separate environment override; publishing or upgrading the chart alone does
 not activate them.
 
@@ -1994,6 +2179,31 @@ handover cannot transfer state from a scheduler running without it: apply it
 when builds are idle. Subsequent handover-enabled rollouts can transfer queued
 and running work. This does not preserve queue state through scheduler crashes or
 node loss.
+
+With one replica, draining the scheduler's node makes the leader wait for its
+replacement Pod before it hands over. To have a Pod ready instead, run a
+standby. It forwards every request to the leader, so clients and workers can
+reach either Pod:
+
+```yaml
+scheduler:
+  replicas: 2
+  podAntiAffinity:
+    enabled: true
+  podDisruptionBudget:
+    enabled: true
+  handover:
+    enabled: true
+```
+
+Only raise `scheduler.replicas` together with handover. Without it each Pod
+keeps its own queue, and the Service splits clients and workers between them.
+
+After a handover the old Pod keeps relaying open streams for up to
+`relayDrainPeriod`. Early builds of the fork also keep counting the work they
+handed over in their metrics until they exit, so autoscalers that sum scheduler
+metrics, such as the RbeWorker ones, can ask for more workers than the queue
+needs.
 
 Handover requires a mounted ServiceAccount token for the coordinator's
 Kubernetes API access. Leave `scheduler.automountServiceAccountToken` null
@@ -2287,6 +2497,7 @@ The other large worker series, and what reads them:
 | `buildbarn_blobstore_blob_access_operations_blob_size_bytes_bucket` and `..._duration_seconds_bucket` | Grafana blob access heatmaps. Hermetiq storage health reads these from storage Pods only. | The heatmaps show frontend, scheduler and storage traffic only. |
 | `buildbarn_blobstore_blob_access_operations_find_missing_batch_size_bucket` | One Grafana heatmap | That heatmap loses worker traffic. |
 | `grpc_client_handling_seconds_bucket` | The Grafana gRPC clients dashboard | That dashboard no longer shows calls made by workers. |
+| `grpc_client_handled_total` | The Grafana gRPC clients dashboard, and the [persistent worker checks](docs/persistent-workers.md#check-that-it-works) | Neither shows calls made by workers. |
 
 The three blob access buckets are about 1,800 more series per worker Pod on
 our test pools. To drop them as well, list every rule you want, because
@@ -3040,6 +3251,30 @@ rejects an unsorted platform with `InvalidArgument` rather than sorting it, so
 a misordered list stops the scheduler starting. The chart fails the install
 first, naming the list and the required order.
 
+## Persistent workers
+
+**Values:** `persistentWorkers`.
+
+> **Experimental.** The values, worker pool manifest and behavior may change in
+> a future release.
+
+Off by default. Dedicated worker pools can keep compilers and other build tools
+running between remote actions instead of starting one for each. It works with
+any Bazel rules that support persistent workers. Enabling it makes the scheduler
+send the actions that can use one to `pool=persistent-workers`; every other action
+goes to your other pools. The pools themselves are `RbeWorker`s, shared by all
+tenants or private to one. It needs `bb-scheduler`, `bb-worker` and
+`bb-runner-installer` images built from
+[Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),
+the last two for those pools only. The chart's default images are. The fork builds on Mauricio Galindo's
+[buildbarn/bb-remote-execution#255](https://github.com/buildbarn/bb-remote-execution/pull/255),
+and we intend to contribute our changes upstream.
+
+The [persistent workers guide](docs/persistent-workers.md) covers the values,
+the pool, the Bazel flags, sizing, limits and the fork's commits. The
+[Dagger example](../../examples/dagger-persistent-workers.md) has measured build
+times.
+
 ## Large-scale deployments (10 TiB cache / 5–10 shards)
 
 When scaling `bb-storage` to a **10 TiB CAS** across **5 to 10 shards**
@@ -3066,6 +3301,8 @@ the two options differ in how much of each shard is blocks: 1024 or 2048 GiB
 for Option A, a 950 or 1900 GiB blocks file for Option B. 41 of the default
 `8+30+3+3 = 44` CAS blocks hold data.
 
+**One copy of every item** (the default):
+
 | Dimension | `10 shards × 1 TiB` | `5 shards × 2 TiB` |
 |---|---|---|
 | **Usable CAS** (blocks × 41 / 44) | Option A: ~954 GiB per shard, ~9.32 TiB in total. Option B: ~885 GiB per shard, ~8.64 TiB in total | Option A: ~1908 GiB per shard, ~9.32 TiB in total. Option B: ~1770 GiB per shard, ~8.64 TiB in total |
@@ -3077,15 +3314,48 @@ for Option A, a 950 or 1900 GiB blocks file for Option B. 41 of the default
 | **Recommended pod memory (`requests` / `limits`)** | `22Gi` / `28Gi` (Option A), `20Gi` / `28Gi` (Option B) per storage pod | `30Gi` / `40Gi` (Option A), `28Gi` / `40Gi` (Option B) per storage pod |
 
 > [!IMPORTANT]
-> **Dedicated non-spot node pool.** Without
-> [DIY mirroring](#diy-mirrored-storage-advanced) the sharded CAS is not
-> replicated, and `FindMissingBlobs` fans out to every shard and fails the whole
-> RPC if any one shard is unreachable, so a single unavailable shard stalls
-> uploads cluster-wide. Run `storage` pods on a dedicated non-spot node pool and
+> **Dedicated non-spot node pool.** With one copy, a single unreachable shard
+> can fail a `FindMissingBlobs` batch and stall uploads. Run `storage` pods on a dedicated non-spot node pool and
 > keep the default `storage.podAntiAffinity.enabled: true` (one shard per
 > node). The storage PodDisruptionBudget decides how node drains interact with
 > this; see
 > [Security and availability hardening](#security-and-availability-hardening).
+
+**Two copies of every item**
+([High availability for storage](#high-availability-for-storage), experimental):
+
+Every item takes up space on two shards, so the same disks hold half as many
+different items. To keep the capacity of the table above, double the size of
+the shards or their number:
+
+| Dimension | Same disks: `10 × 1 TiB` | Same disks: `5 × 2 TiB` | Same capacity: `10 × 2 TiB` | Same capacity: `20 × 1 TiB` |
+|---|---|---|---|---|
+| **Disk for CAS, in total** | 10 TiB | 10 TiB | 20 TiB | 20 TiB |
+| **Usable CAS** (different items) | ~4.66 TiB (Option A), ~4.32 TiB (Option B) | ~4.66 TiB (Option A), ~4.32 TiB (Option B) | ~9.32 TiB (Option A), ~8.64 TiB (Option B) | ~9.32 TiB (Option A), ~8.64 TiB (Option B) |
+| **One shard down** | Builds continue; the others get ~11% more reads | Builds continue; the others get 25% more reads | Builds continue; the others get ~11% more reads | Builds continue; the others get ~5% more reads |
+| **Two shards down** (share of items with both copies on them) | ~2.2% | 10% | ~2.2% | ~0.5% |
+| **Rolling restart**, waiting for readiness alone | 6m40s | 3m20s | 6m40s | 13m20s |
+
+`10 × 2 TiB` is a good default for this capacity: it needs the fewest nodes
+that still spread the load of a failed shard well. Avoid five shards. Each of
+them is a large part of the ring, both when one is down and when a second one
+fails.
+
+- **Use the values below for your shard size, and change only
+  `storage.replicas`:** 10 instead of 5 for 2 TiB shards, or 20 instead of 10 for
+  1 TiB shards. The largest blob, the KLM size and the pod memory depend on the
+  size of a shard, not on the number of copies. The AC, ISCC and FSAC keep two
+  copies as well, so their capacity also stays the same.
+- **Use a multiple of the number of zones**, such as 12 shards instead of 10 in
+  three zones. Both copies then go to different zones and every pod holds an
+  equal share. With fewer pods left to take over, one shard down adds 12.5% to
+  the reads of the pods in the other two zones.
+- **Losing a shard's disk evicts nothing that has its second copy.** Its
+  replacement starts empty and fills up as builds use the items. Until then,
+  those items have one copy.
+- **Allow time for upgrades.** The last row only counts the 40 seconds that each
+  pod waits before it is ready. Add shutdown, disk attachment and startup when you
+  set `helm upgrade --timeout`.
 
 ### 2. Key-location map (KLM) strategy & RAM sizing at 1–2 TiB per shard
 
@@ -3117,7 +3387,8 @@ below that headroom, so Option A uses 8192 and 16384 MiB (`2.21x`).
   index on every pod restart**. With a file-backed KLM (`backend: blockDevice`
   plus `blockDevice.keyLocationMap: file` on a companion `<store>-meta` PVC, or
   `backend: filesystem`), `bb-storage` `mmap`s `cdc-v1/keys.db` and writes epoch
-  state to `cdc-v1/persistent_state` with a 300s minimum sync interval. Together
+  state to `cdc-v1/persistent_state` with a minimum sync interval of 300s
+  (60s with storage replication). Together
   with persistent CMS, cached blobs survive ordinary restarts.
 - **Size pod RAM so the mmap'd KLM stays resident in the page cache.** Every
   `Get` and `FindMissingBlobs` lookup probes up to 16 random 66-byte slots in
@@ -3313,11 +3584,12 @@ For `5 shards × 2 TiB` on `backend: filesystem`, set `storage.replicas: 5`,
 ### 4. Scaling Frontend, Scheduler, and Gateway alongside a 10 TiB cache
 
 - **Graceful storage shutdown (`storage.terminationGracePeriodSeconds: 120`–`180`)**:
-  the chart defaults to 120 seconds. A clean `bb-storage` shutdown syncs the
+  the chart defaults to 120 seconds and adds 15 seconds for handoff with
+  replication. A clean `bb-storage` shutdown syncs the
   blocks device twice and writes `persistent_state`. Tune the interval for
   measured flush times; if shutdown exhausts it, the shard falls back to crash
   recovery and may lose recent unsynchronized writes as ordinary cache misses.
-  The 300s minimum sync interval is not a maximum loss window.
+  The time exposed to a crash can exceed the minimum sync interval.
   See [What Survives a Restart](../../docs/buildbarn-storage-operations.md#what-survives-a-restart).
 - **Frontend memory & read cache**: when `config.maximumMessageSizeBytes` is
   raised (for example to `838860800` / 800 MiB), size
@@ -3886,7 +4158,7 @@ failures this README describes, by symptom.
 | A worker pool shows zero ready replicas | Normal for `minReplicas: 0` until KEDA observes queued work | [Worker autoscaling](#worker-autoscaling) |
 | Uploads, Action Cache writes, or Execute are refused while reads work | The request carries no valid JWT, so it lacks `canWriteToCache` | [Frontend authentication and writes](#frontend-authentication-and-writes) |
 | Browser pages that show commands, directories, files, and logs time out | A NetworkPolicy on the frontend pods does not admit the Browser pods | [Locking down the rest](#locking-down-the-rest) |
-| Uploads stall across the cluster while one storage shard is unavailable | `FindMissingBlobs` fans out to every shard and fails when any one is unreachable | [Large-scale deployments](#large-scale-deployments-10-tib-cache--510-shards) |
+| Uploads stall while one storage shard is unavailable | Single-copy clients can fail a whole lookup batch when it touches that shard. For replicated clients, check peer reachability and keepalive. | [High availability for storage](#high-availability-for-storage) |
 | Hermetiq shows builds but no remote-execution action data | `publisher.trustedCalCidrs` in the Hermetiq chart does not cover the worker pods | [Co-installing with the Hermetiq chart](#co-installing-with-the-hermetiq-chart) |
 | Hermetiq's cache views are empty | The grpc-cache-proxy sidecar is off, or its shard count differs from `app.streamPartitionCount` | [Hermetiq grpc-cache-proxy sidecar](#hermetiq-grpc-cache-proxy-sidecar) |
 
@@ -3921,6 +4193,9 @@ templated pass-through values.
 The chart source in this package is licensed under the Apache License 2.0;
 see the packaged `LICENSE` file. The Buildbarn images it deploys from
 `ghcr.io/buildbarn` are Apache-2.0 open source maintained by the Buildbarn
-project. The optional Hermetiq grpc-cache-proxy sidecar image is proprietary
+project. Its default storage, scheduler, worker and runner installer images are
+built from Hermetiq's Apache-2.0 forks,
+[bb-storage](https://github.com/Hermetiq/bb-storage) and
+[bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution). The optional Hermetiq grpc-cache-proxy sidecar image is proprietary
 software distributed under the
 [Hermetiq Software License Agreement](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md).

@@ -6,15 +6,19 @@ home: https://www.hermetiq.com
 icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
-version: 1.0.1
-appVersion: "v1.0.1"
+version: 1.1.0
+appVersion: "v1.1.1"
 annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
-    - kind: changed
-      description: "Update the default operator image to v1.0.1"
     - kind: added
-      description: "Export worker-pool minimum replica metrics through OpenTelemetry to support idle-capacity monitoring"
+      description: "Experimental: spec.config.generated.persistentWorkers lets a pool keep compilers and other build tools running between actions. Such pools can be shared or private, like any other. They need bb-worker and bb-runner-installer images built from Hermetiq's fork of bb-remote-execution; the operator reports SpecInvalid for upstream's. Apply the updated CRD before upgrading"
+    - kind: added
+      description: "spec.runner.actionNetwork.mode loopback-only stops a pool's actions from opening connections outside their pod. It needs the bb-runner-network-installer image of this operator release; set spec.images.runnerInstaller to it"
+    - kind: changed
+      description: "When the scheduler's metrics for a pool's queue are missing, the generated autoscaling trigger reports an error to KEDA instead of an empty queue. The pool keeps its size or uses autoscaling.fallback, and no longer scales down"
+    - kind: changed
+      description: "The default operator image is v1.1.1, built with Go 1.27.5, which fixes six known vulnerabilities in Go 1.27.4"
 keywords:
   - buildbarn
   - bazel

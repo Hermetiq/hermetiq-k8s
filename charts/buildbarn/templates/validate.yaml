@@ -82,8 +82,15 @@
 {{- fail (printf "scheduler.predeclaredPlatformQueues[%d].platform properties are not sorted by name then value (or contain duplicates); the scheduler rejects an unsorted platform and will not start" $i) -}}
 {{- end -}}
 {{- end -}}
-{{- /* configurationReloadInterval and the handover settings only exist in
-     Hermetiq's fork of bb-remote-execution. The upstream image parses its
+{{- if include "buildbarn.persistentWorkersEnabled" $ -}}
+{{- range $file := list "scheduler.jsonnet" "scheduler-routing.libsonnet" -}}
+{{- if and (index (default (dict) $.Values.configOverrides) $file) (or (eq $file "scheduler.jsonnet") $.Values.scheduler.configurationReloadInterval) -}}
+{{- fail (printf "persistentWorkers.enabled needs the chart's %s, but configOverrides replaces it, so no action would reach the pools. Remove the override, or leave persistentWorkers off and add the route to your file" $file) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- /* configurationReloadInterval, the handover settings and the router that
+     persistentWorkers adds only exist in Hermetiq's fork of bb-remote-execution. The upstream image parses its
      configuration strictly, so it would crash-loop on them. */ -}}
 {{- with $.Values.scheduler.configurationReloadInterval -}}
 {{- if gt (int64 (first (splitList "." (trimSuffix "s" .)))) (int64 315576000000) -}}
@@ -96,6 +103,9 @@
 {{- if or (eq $.Values.images.scheduler.repository "ghcr.io/buildbarn/bb-scheduler") (hasSuffix "/buildbarn/bb-scheduler" $schedulerRepo) (eq $schedulerDigest $upstreamSchedulerDigest) -}}
 {{- if $.Values.scheduler.configurationReloadInterval -}}
 {{- fail "scheduler.configurationReloadInterval requires a bb-scheduler image built from Hermetiq's fork of bb-remote-execution; the upstream ghcr.io/buildbarn/bb-scheduler image rejects this option and will not start. Point images.scheduler.repository (and clear images.scheduler.digest if pinned to upstream) at the fork's image, or leave scheduler.configurationReloadInterval empty." -}}
+{{- end -}}
+{{- if include "buildbarn.persistentWorkersEnabled" $ -}}
+{{- fail "persistentWorkers.enabled requires a bb-scheduler image built from Hermetiq's fork of bb-remote-execution; the upstream ghcr.io/buildbarn/bb-scheduler image can't tell which actions use a persistent worker and will not start. Point images.scheduler.repository (and clear images.scheduler.digest if pinned to upstream) at the fork's image, from the same release as the worker images, or disable persistentWorkers." -}}
 {{- end -}}
 {{- if $.Values.scheduler.handover.enabled -}}
 {{- fail "scheduler.handover.enabled requires a bb-scheduler image built from Hermetiq's fork of bb-remote-execution; the upstream ghcr.io/buildbarn/bb-scheduler image rejects the handover options and will not start. Point images.scheduler.repository (and clear images.scheduler.digest if pinned to upstream) at the fork's image, or disable scheduler.handover." -}}
@@ -772,7 +782,7 @@
        whenever this release renders both sides; a release pointed at another
        release's storage ring cannot see that ring's policy. */ -}}
 {{- $storageKeepalive := (default (dict) .Values.storage.grpcClient).keepalive -}}
-{{- if and $full $manageStorage $storageKeepalive -}}
+{{- if and $manageStorage $storageKeepalive (or $full (include "buildbarn.replicationEnabled" .)) -}}
 {{- $keepalivePolicy := default (dict) (default (dict) .Values.storage.grpcServers).keepaliveEnforcementPolicy -}}
 {{- $minTime := toString (default "300s" (index $keepalivePolicy "minTime")) -}}
 {{- $pingTime := toString (index $storageKeepalive "time") -}}
@@ -788,4 +798,47 @@
        which a configOverrides copy replaces. */ -}}
 {{- if and (include "buildbarn.shardingExtraEnabled" .) (index (default (dict) .Values.configOverrides) "common.libsonnet") -}}
 {{- fail "storage.sharding.extraConfig cannot be combined with configOverrides[\"common.libsonnet\"]: the components read the extra fields from the chart's common.libsonnet, which the override replaces. Put the fields in the override's sharding block instead" -}}
+{{- end -}}
+{{- /* storage.replication. The fields exist only in Hermetiq's builds of
+       Buildbarn: a stock image refuses them and does not start. */ -}}
+{{- if include "buildbarn.replicationEnabled" . -}}
+{{- $replication := .Values.storage.replication -}}
+{{- $components := default (list) $replication.components -}}
+{{- $topologyKey := include "buildbarn.failureDomainTopologyKey" . -}}
+{{- if and $full (or (not $components) (not $replication.backendTimeout)) -}}
+{{- fail "storage.replication.enabled=true needs storage.replication.components and backendTimeout, or no client keeps a second copy. helm upgrade --reuse-values does not bring in this chart's defaults for them: use --reset-then-reuse-values, or set them" -}}
+{{- end -}}
+{{- if lt (int .Values.storage.replicas) 2 -}}
+{{- fail "storage.replication.enabled=true needs storage.replicas of at least 2: an item's two copies live on two storage pods" -}}
+{{- end -}}
+{{- if include "buildbarn.shardingExtraEnabled" . -}}
+{{- fail "storage.replication cannot be combined with storage.sharding.extraConfig: both add fields to the clients' sharding configuration. Remove storage.sharding.extraConfig" -}}
+{{- end -}}
+{{- range $name := list "common.libsonnet" "storage.jsonnet" -}}
+{{- if index (default (dict) $.Values.configOverrides) $name -}}
+{{- fail (printf "storage.replication cannot be combined with configOverrides[%q]: the chart writes the replication settings into that file, which the override replaces" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- range $component := list "frontend" "scheduler" -}}
+{{- $name := printf "%s.jsonnet" $component -}}
+{{- if and (include "buildbarn.replicationFor" (dict "root" $ "component" $component)) (index (default (dict) $.Values.configOverrides) $name) -}}
+{{- fail (printf "storage.replication.components includes %s, but configOverrides[%q] replaces its replication configuration. Remove the override to use chart-managed replication, or remove %s from storage.replication.components and configure replication in the override" $component $name $component) -}}
+{{- end -}}
+{{- end -}}
+{{- $stock := list -}}
+{{- if or $manageStorage (has "frontend" $components) -}}{{- $stock = append $stock "storage" -}}{{- end -}}
+{{- if $full -}}
+{{- range $component := list "scheduler" "worker" -}}{{- if has $component $components -}}{{- $stock = append $stock $component -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- if and $full (has "worker" $components) (hasSuffix "buildbarn/bb-runner-installer" (toString $.Values.images.runnerInstaller.repository)) (not (hasSuffix "buildbarn/bb-worker" (toString $.Values.images.worker.repository))) -}}
+{{- fail "storage.replication needs a bb-runner-installer image from the same build as images.worker: the stock runner rejects every action that the fork's worker sends it. Set images.runnerInstaller" -}}
+{{- end -}}
+{{- range $image := $stock -}}
+{{- if hasSuffix (printf "buildbarn/bb-%s" $image) (toString (index $.Values.images $image).repository) -}}
+{{- fail (printf "storage.replication needs a bb-%s image built from Hermetiq's fork: the stock image refuses the replication settings and does not start. Set images.%s" $image $image) -}}
+{{- end -}}
+{{- end -}}
+{{- if and (eq (include "buildbarn.failureDomainSource" .) "podLabel") (not (has $topologyKey (list "topology.kubernetes.io/zone" "topology.kubernetes.io/region"))) -}}
+{{- fail (printf "storage.failureDomain.topologyKey is %q, but Kubernetes copies only topology.kubernetes.io/zone and topology.kubernetes.io/region from a node to its pods" $topologyKey) -}}
+{{- end -}}
 {{- end -}}

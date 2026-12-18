@@ -6,14 +6,22 @@ home: https://www.hermetiq.com
 icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
-version: 1.1.0
-appVersion: "20261118T120531Z"
+version: 1.2.0
+appVersion: "v1.2.0-beta.1"
 annotations:
   artifacthub.io/displayName: Buildbarn Helm Chart
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
+    - kind: changed
+      description: "The storage, scheduler, worker and runner installer images default to Hermetiq's signed v1.2.0-beta.1 release, built from its forks of bb-storage and bb-remote-execution, instead of upstream Buildbarn's. Upstream's images are still supported for features that don't need the forks. The browser, remote asset and portal images are still upstream's"
+    - kind: changed
+      description: "scheduler.handover.cdcCompatibleFork defaults to true, because the default scheduler image supports CDC. Set it to false if you pin an older fork image"
     - kind: fixed
       description: "With grpc-cache-proxy enabled, frontend pods without active calls stop within seconds instead of after 30 minutes. Active calls still get their full grace period"
+    - kind: added
+      description: "Document how to recover storage PVCs after a confirmed node power loss and how to tune storage pod eviction with storage.tolerations."
+    - kind: added
+      description: "Experimental: storage.replication, off by default, lets selected clients read a surviving copy and write during a single-shard outage. Enabling it rolls storage and requires compatible storage, scheduler, worker and runner installer images. The chart checks component overrides and applies frontend repair tuning without rolling other workloads."
     - kind: added
       description: "Advertise HTTP/2 on the scheduler worker Service port for external gRPC workers. The kgateway example restricts the worker method by JWT identity and source network."
     - kind: added
@@ -24,10 +32,12 @@ annotations:
       description: "The install notes no longer join the storage-operations link and the endpoint list on one line"
     - kind: added
       description: "storage, frontend, scheduler, browser, remoteAsset, portal and frontend.jwks.sync accept podAnnotations for their own Pods, merged over commonAnnotations and podAnnotations, so storage.podAnnotations can set karpenter.sh/do-not-disrupt on storage shards only"
+    - kind: added
+      description: "Experimental: persistentWorkers, off by default, makes the scheduler send the actions that can use a persistent worker to dedicated worker pools, which keep compilers and other build tools running between remote actions. The pools are RbeWorkers with spec.config.generated.persistentWorkers (bb-worker-operator chart 1.1.0 or later), shared by all tenants or private to one. It needs bb-scheduler, bb-worker and bb-runner-installer images built from Hermetiq's fork of bb-remote-execution; see docs/persistent-workers.md"
     - kind: fixed
       description: "Setting both commonAnnotations and podAnnotations no longer renders invalid Pod annotations"
     - kind: added
-      description: "storage.grpcClient.keepalive and storage.grpcServers.keepaliveEnforcementPolicy, both off by default, let storage clients notice a storage node that stops answering within seconds; the chart refuses a client ping interval that is not longer than the storage server allows, and the client setting does not restart storage pods"
+      description: "storage.grpcClient.keepalive and storage.grpcServers.keepaliveEnforcementPolicy, both off by default, let clients detect a silent storage node. The chart validates peer keepalive against the server policy in replicated storage-only releases. Changing client keepalive rolls storage only when replication is enabled."
     - kind: added
       description: "BuildbarnStorageShardDown and BuildbarnStorageShardMissing alerts fire when a storage pod stops answering or is missing"
     - kind: added
@@ -36,6 +46,8 @@ annotations:
       description: "frontend.jwks.allowAnonymous and metadataExtractionExpression, configurable CAS and Action Cache read and FindMissingBlobs authorizers, and browser.backendAuth.oauth2 so bb-browser can read CAS when anonymous access is off; see docs/entra-id.md"
     - kind: fixed
       description: "Changing storage.replicas with helm upgrade no longer restarts every storage pod. The storage checksum is rendered with the shard count recorded on the StatefulSet (hermetiq.com/storage-checksum-shards); the first upgrade records the live replica count, so the checksum stays as it is and the upgrade restarts no storage pod. Offline renders (helm template, Argo CD) still restart storage on a shard-count change"
+    - kind: added
+      description: "scheduler.podAntiAffinity.enabled, off by default, prefers a different node for each scheduler Pod. The README describes running a standby scheduler with scheduler.handover, which is experimental"
 
 keywords:
   - buildbarn

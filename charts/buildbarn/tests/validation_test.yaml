@@ -424,6 +424,7 @@ tests:
 
   - it: rejects configurationReloadInterval with the upstream scheduler image
     set:
+      images.scheduler.repository: ghcr.io/buildbarn/bb-scheduler
       scheduler.configurationReloadInterval: 30s
     asserts:
       - failedTemplate:
@@ -439,6 +440,7 @@ tests:
 
   - it: rejects configurationReloadInterval with the CDC blobstore unless the fork supports CDC
     set:
+      scheduler.handover.cdcCompatibleFork: false
       images.scheduler.repository: us-docker.pkg.dev/example/bb-scheduler
       scheduler.configurationReloadInterval: 30s
     asserts:
@@ -447,6 +449,7 @@ tests:
 
   - it: rejects scheduler.handover with the CDC blobstore unless the fork supports CDC
     set:
+      scheduler.handover.cdcCompatibleFork: false
       images.scheduler.repository: us-docker.pkg.dev/example/bb-scheduler
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
@@ -457,6 +460,7 @@ tests:
 
   - it: rejects scheduler.handover with the upstream scheduler image
     set:
+      images.scheduler.repository: ghcr.io/buildbarn/bb-scheduler
       scheduler.handover.enabled: true
     asserts:
       - failedTemplate:

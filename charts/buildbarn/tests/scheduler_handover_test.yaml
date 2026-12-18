@@ -19,12 +19,12 @@ tests:
       - hasDocuments:
           count: 0
 
-  - it: preserves the upstream scheduler pod and permissions by default
+  - it: renders a single scheduler container and no handover permissions by default
     template: templates/deployment-scheduler.yaml
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: ghcr.io/buildbarn/bb-scheduler:20261113T075319Z-f22e022
+          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler:v1.2.0-beta.1
       - lengthEqual:
           path: spec.template.spec.containers
           count: 1
@@ -127,6 +127,58 @@ tests:
           content:
             name: coordinator-sock
             emptyDir: {}
+
+  - it: adds no anti-affinity unless asked, whatever the replica count
+    template: templates/deployment-scheduler.yaml
+    set:
+      images.scheduler.repository: us-docker.pkg.dev/example/bb-scheduler
+      scheduler.replicas: 2
+      scheduler.handover.enabled: true
+      scheduler.handover.cdcCompatibleFork: true
+      scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
+      scheduler.handover.coordinator.image.tag: v0.1.0
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+      - notExists:
+          path: spec.template.spec.affinity
+
+  - it: still renders several replicas without handover, as existing installs may
+    set:
+      scheduler.replicas: 2
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+        template: templates/deployment-scheduler.yaml
+      - notExists:
+          path: spec.template.spec.affinity
+        template: templates/deployment-scheduler.yaml
+
+  - it: renders with values from a release that predates podAntiAffinity
+    template: templates/deployment-scheduler.yaml
+    set:
+      scheduler.podAntiAffinity: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.affinity
+
+  - it: prefers different nodes when podAntiAffinity is enabled
+    template: templates/deployment-scheduler.yaml
+    set:
+      scheduler.podAntiAffinity.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.affinity.podAntiAffinity
+          value:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                podAffinityTerm:
+                  labelSelector:
+                    matchLabels:
+                      app: scheduler
+                  topologyKey: kubernetes.io/hostname
 
   - it: renders ServiceAccount, Role, and RoleBinding for Lease coordination when enabled
     template: templates/rbac-scheduler.yaml

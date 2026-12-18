@@ -17,10 +17,12 @@ supported full-stack deployment order.
   - [Worker images](#worker-images)
   - [Completed-action logger address](#completed-action-logger-address)
   - [FUSE build directories](#fuse-build-directories)
+  - [Action networking: localhost only](#action-networking-localhost-only)
   - [Draining actions on termination](#draining-actions-on-termination)
   - [Docker-capable workers](#docker-capable-workers)
 - [KEDA Autoscaling](#keda-autoscaling)
   - [Private pools](#private-pools)
+  - [Persistent workers](#persistent-workers) (experimental)
   - [Pausing a pool](#pausing-a-pool)
   - [Scaling to zero](#scaling-to-zero)
   - [Tuning generated autoscaling](#tuning-generated-autoscaling)
@@ -69,8 +71,8 @@ Inspect this release's packaged documentation and defaults before editing the
 operator values:
 
 ```bash
-helm show readme oci://ghcr.io/hermetiq/bb-worker-operator --version 1.0.1
-helm show values oci://ghcr.io/hermetiq/bb-worker-operator --version 1.0.1
+helm show readme oci://ghcr.io/hermetiq/bb-worker-operator --version 1.1.0
+helm show values oci://ghcr.io/hermetiq/bb-worker-operator --version 1.1.0
 ```
 
 For a namespace-scoped install, set `rbac.mode=namespace` and
@@ -79,7 +81,7 @@ the CRD from the matching release tag:
 
 ```bash
 kubectl apply --server-side -f \
-  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.0.1/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
+  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.1.0/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
 kubectl wait --for=condition=Established crd/rbeworkers.bb.hermetiq.com --timeout=60s
 ```
 
@@ -88,7 +90,7 @@ Then install the controller in the namespace:
 ```bash
 helm upgrade --install --namespace hermetiq bb-worker-operator \
   oci://ghcr.io/hermetiq/bb-worker-operator \
-  --version 1.0.1 \
+  --version 1.1.0 \
   --skip-crds \
   --values bb-worker-operator-values.yaml
 ```
@@ -143,12 +145,12 @@ charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
 ```
 
 The recommended way to install or upgrade the CRD is to apply the versioned
-file and wait for Kubernetes to establish it. This example uses release 1.0.1;
+file and wait for Kubernetes to establish it. This example uses release 1.1.0;
 use the target chart's release tag when upgrading:
 
 ```bash
 kubectl apply --server-side -f \
-  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.0.1/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
+  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.1.0/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
 kubectl wait --for=condition=Established crd/rbeworkers.bb.hermetiq.com --timeout=60s
 ```
 
@@ -205,13 +207,13 @@ kubectl delete crd rbeworkers.bb.hermetiq.com --wait=true --ignore-not-found
 
 # 3. Apply the CRD from the release you are installing, and wait for it.
 kubectl apply --server-side -f \
-  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.0.1/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
+  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.1.0/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
 kubectl wait --for=condition=Established crd/rbeworkers.bb.hermetiq.com --timeout=60s
 
 # 4. Upgrade or restart the controller on the same release.
 helm upgrade --install --namespace hermetiq bb-worker-operator \
   oci://ghcr.io/hermetiq/bb-worker-operator \
-  --version 1.0.1 \
+  --version 1.1.0 \
   --skip-crds \
   --values bb-worker-operator-values.yaml
 ```
@@ -385,6 +387,154 @@ Setting or changing either field changes the generated worker config and the
 Deployment's `bb.hermetiq.com/config-hash` annotation, so that pool's Pods roll
 to pick it up.
 
+### Action networking: localhost only
+
+Set `spec.runner.actionNetwork.mode` to `loopback-only` to stop a pool's actions
+from opening connections outside the pod. The runner and worker daemons keep
+their network access.
+
+```yaml
+spec:
+  runner:
+    actionNetwork:
+      mode: loopback-only
+  config:
+    generated:
+      commonConfigMapName: buildbarn-worker-config
+      # Keep the pool's other generated settings here.
+  images:
+    runnerInstaller: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-network-installer:v1.1.1-<upstream tag>
+    # Keep the pool's existing runner image.
+```
+
+The default mode, `unrestricted`, leaves the pod exactly as before. Removing the
+field or setting `unrestricted` restores the pool's configured behavior.
+
+The field needs the CRD of chart 1.1.0 or later. An older CRD silently prunes the
+unknown field and leaves the pool unrestricted, so upgrade the CRD first, as
+described under [CRD Lifecycle](#crd-lifecycle), then check that
+`kubectl get rbeworker NAME -o jsonpath='{.spec.runner.actionNetwork.mode}'`
+prints `loopback-only` and that the `ActionNetworkIsolated` condition appears.
+
+#### Installer image
+
+The upstream installer does not include the launcher, so isolation needs the
+variant that each operator release publishes as
+`us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-network-installer:vX.Y.Z-<upstream tag>`.
+Use the one whose upstream tag matches the pool's `bb-worker`, and set it in
+`spec.images.runnerInstaller`. The operator never falls back to the Buildbarn
+chart's `images.runnerInstaller` for these pools. If it is not set, the operator
+reports `ConfigReady=False` with reason `SpecInvalid` and leaves the Deployment
+unchanged. An image without `bb_runner_network` stops the runner from starting, so
+the pool never becomes Ready.
+
+#### Requirements
+
+The API server rejects `loopback-only` unless:
+
+- the pool uses `spec.config.generated`, not `spec.config.files`;
+- `spec.runner.installerEnabled` is not false;
+- `spec.runner.command` and `spec.runner.args` are empty;
+- `spec.docker.mode` is `disabled`;
+- `spec.pod.hostUsers` is not false, since a user namespace would remap the
+  action UID that the rule matches.
+
+The operator repeats those checks, for API servers that still serve an older
+CRD, and adds the ones a CRD cannot express. A spec that fails them gets
+`ConfigReady=False` with reason `SpecInvalid`, and the Deployment keeps its
+current template:
+
+- `spec.config.generated.commonItems` must not replace `worker-common.libsonnet`;
+- the action UID must be between 1 and 4294967294, the action GID between 0 and
+  4294967294, and the worker container must not run as the action UID;
+- `spec.runner.securityContext` must not set `privileged` or
+  `allowPrivilegeEscalation` to true, or add capabilities beyond the runner's
+  bootstrap set;
+- `spec.runner.extraVolumeMounts` must not mount the `bb` volume a second time
+  or shadow `/bb` or `/config`;
+- `spec.pod.annotations` must not set `bb.hermetiq.com/action-network`. The
+  operator sets it on isolated pods so audits can find them.
+
+Pools that wrap the runner command themselves, for example with iptables and
+`setpriv` installed by an extra init container, must drop that wrapper when they
+switch to this field.
+
+#### How it works
+
+Actions run as `spec.config.generated.runner.runCommandsAs`, or as UID 65534 and
+GID 0 when that is unset. The operator writes the credentials into the generated
+runner config either way, because without them `bb_runner` would start actions
+as its own UID 0, which the rule does not match.
+
+The runner container starts `bb_runner_network` as UID and GID 0 with only
+`NET_ADMIN`, `SETPCAP`, `SETUID`, `SETGID` and `KILL`. The operator replaces the
+user, group and capabilities in `spec.runner.securityContext` and keeps its other
+settings, such as `readOnlyRootFilesystem` and `seccompProfile`. The launcher
+then:
+
+1. installs one atomic nftables transaction for IPv4 and IPv6 that rejects every
+   packet from a socket the action UID owns unless it leaves through the
+   loopback interface. Because it matches the socket owner, it covers TCP, UDP
+   and ICMP alike;
+2. drops `NET_ADMIN` and `SETPCAP`, clears ambient capabilities and securebits,
+   and sets `no_new_privs`;
+3. logs `bb_runner_network: rejecting non-loopback egress from UID 65534` and
+   execs `bb_runner`, which keeps only `SETUID`, `SETGID` and `KILL` to start
+   and cancel actions. Actions have no capabilities.
+
+Missing nftables support, missing setup privileges or a failed rule installation
+stop the runner before it accepts work. A container restart replaces only the
+launcher's own nftables table.
+
+Actions still reach localhost services and Unix sockets, but not DNS, public
+services, cluster services or cloud metadata. A refused UDP or ICMP send fails
+at once with `EPERM`, and an IPv4 TCP connect fails at once with
+`EHOSTUNREACH`. An IPv6 TCP connect fails with `EACCES` after about a second, at
+its first SYN retransmit. The runner keeps DNS and OpenTelemetry under its own
+UID. Concurrent actions share the pod's localhost network: this is a pool
+policy, not a per-action reading of the Bazel `network` execution property.
+
+#### Status
+
+Changing the mode changes the pod template, so it rolls the pods even when
+`spec.config.rolloutOnChange` is false. While isolation is on, the operator sets
+the `ActionNetworkIsolated` condition:
+
+- `True`, reason `Isolated`, once the Deployment controller has observed the
+  current template and every pod runs it;
+- `False`, reason `RolloutInProgress`, while pods from an earlier template
+  remain, since they may still run actions without the rule;
+- `False`, reason `RolloutFailed`, when old pods remain and the Deployment
+  reports `ProgressDeadlineExceeded` or a replica failure.
+
+Until `ActionNetworkIsolated` is `True`, `Ready` is `False` with the same reason
+(or `WaitingForReplicas` when the pool has no available replicas). New pods that
+are still starting do not hold isolation back, since they cannot run actions
+before the launcher has installed the rule, so autoscaler scale-ups leave the
+condition `True`. Turning isolation off removes the condition; check that the
+Deployment rollout has finished before relying on unrestricted networking.
+
+#### Limits
+
+- Anything listening on the pod's loopback interface, including sidecars, is
+  reachable, and so is whatever those services forward to outside the pod.
+- The rule filters outgoing packets only. Outside hosts can still tell whether
+  an action has opened a listening port, because the port stops answering with
+  a reset. Pair isolated pools with a NetworkPolicy that denies ingress.
+- Pod Security Admission's `baseline` and `restricted` levels forbid
+  `NET_ADMIN`, so isolated pools need a namespace at the `privileged` level or
+  an exemption.
+- gVisor (GKE Sandbox) does not support nftables. The launcher fails closed
+  there: the runner never starts.
+- `kubectl exec` sessions and exec probes in the runner container get the
+  container's bootstrap capabilities, including `NET_ADMIN`. Restrict
+  `pods/exec` on isolated pools.
+- The rule applies to the whole pod's network namespace, so extra containers
+  that run as the action UID lose egress too.
+- The runner daemon stays root, with only `SETUID`, `SETGID` and `KILL`. Set
+  `readOnlyRootFilesystem: true` in `spec.runner.securityContext` to limit what
+  a compromised daemon could change.
+
 ### Draining actions on termination
 
 When a worker Pod is deleted, by a scale-down, a rollout or a node drain,
@@ -537,6 +687,62 @@ prefix, platform, and size classes, as described under
 [Scaling to zero](#scaling-to-zero). A custom `worker-common.libsonnet` supplied
 through `commonItems` must copy `config.instanceNamePrefix` onto its runners
 itself.
+
+### Persistent workers
+
+> **Experimental.** These fields may change in a future release.
+
+Bazel can keep compilers and other build tools running between actions, which it
+calls [persistent workers](https://bazel.build/remote/persistent). A pool does
+the same for remote actions when it sets `persistentWorkers`:
+
+```yaml
+spec:
+  config:
+    generated:
+      platformProperties:
+        - name: pool
+          value: persistent-workers
+      concurrency: 8
+      persistentWorkers: {}
+```
+
+It is otherwise a pool like any other. `platformProperties` select its actions,
+`instanceNamePrefix` makes it [private](#private-pools), and the generated
+queue-depth query scales it.
+
+| Field | Default | |
+|---|---|---|
+| `maximumCount` | twice the `concurrency` | Persistent workers a pod keeps, busy and idle together. Each tool needs its own. When an action needs one that isn't running, the one that has been idle longest is stopped. |
+| `maximumMemorySizeBytes` | no limit | Stops idle persistent workers when all of them together use more memory. Busy ones are never stopped, so keep it below the runner's memory limit. |
+| `sessionLeaseDuration` | `60s` | How long persistent workers outlive a `bb_worker` that crashed. At least `10s`. |
+
+They run in the runner container, so size its memory for `maximumCount` of them.
+
+Two things have to be in place outside the RbeWorker:
+
+- **Images.** `bb_worker` and `bb_runner` need to be built from
+  [Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution).
+  Upstream's reject the configuration, so the operator reports `SpecInvalid` for
+  `buildbarn/bb-worker` and `buildbarn/bb-runner-installer` instead of starting
+  Pods that would crash. Use a release that includes
+  [bb-remote-execution#49](https://github.com/Hermetiq/bb-remote-execution/pull/49).
+  With older ones, actions that are running in a persistent worker fail when
+  their Pod is replaced or removed. The released `bb-runner-network-installer`
+  contains upstream's `bb_runner`, so a pool can't use it together with persistent
+  workers.
+- **Routing.** Bazel's `--experimental_remote_mark_tool_inputs` adds the platform
+  property `persistentWorkerKey` to actions that can use a persistent worker. Its
+  value differs between tools, so a pool can't advertise it. The Buildbarn
+  chart's `persistentWorkers.enabled` makes the scheduler send these actions to
+  `pool=persistent-workers`. Predeclare that queue, with the pool's
+  `instanceNamePrefix` if it has one.
+
+A custom `worker-common.libsonnet` supplied through `commonItems` must handle
+`config.persistentWorkers` and `runner.persistentWorkers` itself.
+
+The Buildbarn chart's [persistent workers guide](../buildbarn/docs/persistent-workers.md)
+covers the whole setup, including the Bazel flags.
 
 ### Pausing a pool
 
@@ -815,7 +1021,7 @@ see the result without changing anything, render against the cluster first:
 
 ```bash
 helm template bb-worker-operator oci://ghcr.io/hermetiq/bb-worker-operator \
-  --version 1.0.1 --namespace hermetiq --dry-run=server \
+  --version 1.1.0 --namespace hermetiq --dry-run=server \
   --values bb-worker-operator-values.yaml > /dev/null
 ```
 

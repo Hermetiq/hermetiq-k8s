@@ -2,7 +2,7 @@
 
 Use one HTTPS Gateway for both releases. Hermetiq exposes its API, BEP publisher, dashboard and optional services through it. Buildbarn attaches its frontend gRPC and browser routes to the same listener. Each chart owns its routes and policies. The platform operator owns the controller, Gateway, certificate and DNS records.
 
-This walkthrough uses Hermetiq chart **1.1.0**, Buildbarn chart **1.1.0**, kgateway **v2.4.8** and Kubernetes Gateway API **v1.4.1**. Buildbarn chart 1.0.2 accepts the values override but still renders Envoy Gateway policies. Use a Buildbarn package that includes the kgateway templates.
+This walkthrough uses Hermetiq chart **1.1.0**, Buildbarn chart **1.2.0**, kgateway **v2.4.8** and Kubernetes Gateway API **v1.4.1**. Buildbarn chart 1.0.2 accepts the values override but still renders Envoy Gateway policies. Use a Buildbarn package that includes the kgateway templates.
 
 ## Install the controller
 

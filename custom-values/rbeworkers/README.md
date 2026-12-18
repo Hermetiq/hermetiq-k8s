@@ -74,6 +74,12 @@ Optional components under `optional/`:
 - `drake/`: runner pool for building Drake remotely; publish
   [`examples/drake-runner-image`](../../examples/drake-runner-image/README.md)
   first.
+- `persistent-workers/` (experimental): pool that keeps compilers and other build tools
+  running between actions. It only receives actions that can use a persistent
+  worker, so keep a pool for the other actions. All tenants share it unless you
+  set `instanceNamePrefix`, as for any other pool. It needs
+  `persistentWorkers.enabled=true` and its queue in the Buildbarn values; see
+  [Persistent workers](../../charts/buildbarn/docs/persistent-workers.md).
 
 Every manifest references the `buildbarn-worker-config` ConfigMap rendered by
 the Buildbarn chart. Pools that should emit completed-action events must point
@@ -99,6 +105,7 @@ platform identities remain environment-specific; optional pools remain opt-in.
 | Size class large | 12 | 8 | 2 / 20 |
 | Testcontainers (DinD) | 4 | 2 | 1 / 6 |
 | Drake | 11 | 11 | 0 / 20 |
+| Persistent workers | 8 | 8 | 0 / 2 |
 
 The queue target is `spec.autoscaling.prometheus.threshold`. Several pools
 intentionally target fewer tasks than their execution concurrency. Scale-up
@@ -553,6 +560,8 @@ components:
   - ../../path/to/custom-values/rbeworkers/optional/testcontainers-sysbox
   # Adds the Drake worker. Requires publishing examples/drake-runner-image first.
   - ../../path/to/custom-values/rbeworkers/optional/drake
+  # Adds the persistent worker pool. Requires persistentWorkers.enabled=true.
+  - ../../path/to/custom-values/rbeworkers/optional/persistent-workers
 ```
 
 The overlay's namespace and `RbeWorker` patch apply to component resources too,
