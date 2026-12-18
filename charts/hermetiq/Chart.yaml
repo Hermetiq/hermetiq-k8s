@@ -14,6 +14,8 @@ annotations:
     - name: Hermetiq Software License Agreement
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
+    - kind: added
+      description: "Add a Persistent workers row to the BB RBE Grafana dashboard: actions run in persistent workers, workers started and running, action duration and failed calls"
     - kind: changed
       description: "Update Hermetiq application images to v1.2.0"
     - kind: added
