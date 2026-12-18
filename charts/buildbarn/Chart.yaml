@@ -13,6 +13,8 @@ annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
     - kind: changed
+      description: "scheduler.handover.coordinator.image defaults to Hermetiq's public bb-scheduler-coordinator image, so enabling handover no longer needs an image from Hermetiq support"
+    - kind: changed
       description: "The storage, scheduler, worker and runner installer images default to Hermetiq's signed v1.2.0-beta.1 release, built from its forks of bb-storage and bb-remote-execution, instead of upstream Buildbarn's. Upstream's images are still supported for features that don't need the forks. The browser, remote asset and portal images are still upstream's"
     - kind: changed
       description: "scheduler.handover.cdcCompatibleFork defaults to true, because the default scheduler image supports CDC. Set it to false if you pin an older fork image"

@@ -466,10 +466,12 @@ tests:
       - failedTemplate:
           errorPattern: "scheduler.handover.enabled requires a bb-scheduler image built from Hermetiq's fork"
 
-  - it: rejects scheduler.handover without coordinator image repository and tag
+  - it: rejects scheduler.handover with the coordinator image repository and tag cleared
     set:
       images.scheduler.repository: us-docker.pkg.dev/example/bb-scheduler
       scheduler.handover.enabled: true
+      scheduler.handover.coordinator.image.repository: ""
+      scheduler.handover.coordinator.image.tag: ""
     asserts:
       - failedTemplate:
           errorPattern: "scheduler.handover.enabled requires scheduler.handover.coordinator.image.repository and scheduler.handover.coordinator.image.tag to be set"

@@ -368,3 +368,14 @@ tests:
               protocol: TCP
             - port: 8985
               protocol: TCP
+
+  - it: runs the default public coordinator image when only handover is enabled
+    template: templates/deployment-scheduler.yaml
+    set:
+      scheduler.handover.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.initContainers
+          any: true
+          content:
+            image: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator:main-20261217-0e67e7c
