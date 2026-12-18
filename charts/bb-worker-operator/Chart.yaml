@@ -6,7 +6,7 @@ home: https://www.hermetiq.com
 icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
-version: 1.1.1
+version: 1.1.0
 appVersion: "v1.1.1"
 annotations:
   artifacthub.io/license: Apache-2.0
@@ -18,7 +18,7 @@ annotations:
     - kind: changed
       description: "When the scheduler's metrics for a pool's queue are missing, the generated autoscaling trigger reports an error to KEDA instead of an empty queue. The pool keeps its size or uses autoscaling.fallback, and no longer scales down"
     - kind: changed
-      description: "Update the default operator image to v1.1.1"
+      description: "The default operator image is v1.1.1, built with Go 1.27.5, which fixes six known vulnerabilities in Go 1.27.4"
 keywords:
   - buildbarn
   - bazel

@@ -126,7 +126,7 @@ do share the pod's slots, memory and `maximumCount`.
   `images.scheduler`, `images.worker` or `images.runnerInstaller`, remove those
   overrides, or point them at a Hermetiq release. Upstream's images reject these
   settings, so the chart and the operator refuse them.
-- [bb-worker-operator](../../bb-worker-operator/README.md) 1.1.1 or later, with its
+- [bb-worker-operator](../../bb-worker-operator/README.md) chart 1.1.0 or later, with its
   CRD.
 - The same node requirements as the starter FUSE pools; see
   [FUSE kernel tuning](../../../custom-values/rbeworkers/README.md#fuse-kernel-tuning).

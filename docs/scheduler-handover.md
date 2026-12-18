@@ -16,9 +16,9 @@ You can use either on its own. Both are off by default.
 > **Experimental.** Handover, including running a standby, may change in a future
 > release, as may its values and images.
 
-> **Images.** The default scheduler image supports neither feature. You need
-> Hermetiq's `bb-scheduler` image, and for handover its
-> `bb-scheduler-coordinator` image too. They aren't in the public registry yet;
+> **Images.** The chart's default scheduler image, Hermetiq's `bb-scheduler`,
+> supports both; upstream's does not. Handover also needs Hermetiq's
+> `bb-scheduler-coordinator` image, which isn't in the public registry yet;
 > ask [support@hermetiq.com](mailto:support@hermetiq.com) for access.
 
 ## What handover covers

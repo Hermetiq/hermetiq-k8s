@@ -13,7 +13,7 @@ Layer them on top of your usual values files.
 
 The Buildbarn settings in this guide (`frontend.jwks.allowAnonymous`, the
 cache read authorizers and `browser.backendAuth.oauth2`) require Buildbarn
-chart 1.1.0 or later. With Buildbarn chart 1.0.2, configure the
+chart 1.2.0 or later. With Buildbarn chart 1.0.2, configure the
 Hermetiq side and keep Buildbarn's existing access settings until you
 upgrade.
 

@@ -260,8 +260,16 @@ This guide uses the following chart bundle:
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
 | Hermetiq |       `1.1.0` |             `1.1.0` |
-| Buildbarn |       `1.1.0` |     `v1.2.0-beta.1` |
-| BB Worker Operator |       `1.1.1` |            `v1.1.1` |
+| Buildbarn |       `1.2.0` |     `v1.2.0-beta.1` |
+| BB Worker Operator |       `1.1.0` |            `v1.1.1` |
+
+Buildbarn `v1.2.0-beta.1` is built from Hermetiq's forks of
+[bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution) and
+[bb-storage](https://github.com/Hermetiq/bb-storage), which add persistent
+workers, storage high availability and scheduler handover. We're working to
+contribute these changes upstream. The chart also runs upstream Buildbarn's
+images, without those features; see
+[Images](charts/buildbarn/README.md#images).
 
 Run the three charts at these versions together. Hermetiq reads the
 configuration the Buildbarn chart renders, and the BB Worker Operator
@@ -371,7 +379,7 @@ Use your organization's OIDC provider (such as Auth0, Okta, or Microsoft Entra
 ID) when available. For Microsoft Entra ID, follow
 [Microsoft Entra ID](docs/entra-id.md): it covers the dashboard, builds, CI,
 Buildbarn and MCP clients, and replaces the two-application setup below. Its
-Buildbarn settings require chart 1.1.0 or later. For a
+Buildbarn settings require chart 1.2.0 or later. For a
 test or evaluation deployment when a corporate IdP is not ready yet, create a
 free Auth0 developer tenant and follow the
 [Auth0 setup runbook](docs/mcp-auth0-runbook.md).
@@ -639,7 +647,7 @@ partition check, a Helm `--timeout` that covers the schema hook, and the
 checks to run afterwards. With the optional BigQuery analytics store, upgrade
 Hermetiq first, then apply the module from `hermetiq-v1.1.0` as described in
 [Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.1.0](iac/gcp-analytics/README.md#operations).
-The Buildbarn chart moves to 1.1.0 and the BB Worker Operator chart to 1.1.1. Apply the
+The Buildbarn chart moves to 1.2.0 and the BB Worker Operator chart to 1.1.0. Apply the
 operator's updated CRD before you upgrade it.
 
 Example defaults comparison:
