@@ -251,6 +251,7 @@ kubectl get storageclass
 helm repo add nats https://nats-io.github.io/k8s/helm/charts/
 helm repo update
 helm upgrade --install --namespace hermetiq nats nats/nats \
+  --version 2.15.3 \
   --values nats-values.yaml
 ```
 
@@ -291,7 +292,7 @@ Otherwise, install the standalone chart with the
 ```bash
 helm upgrade --install --namespace hermetiq dragonfly \
   oci://ghcr.io/dragonflydb/dragonfly/helm/dragonfly \
-  --version v1.40.0 \
+  --version v2.2.1 \
   --values dragonflydb-values.yaml
 ```
 
@@ -442,11 +443,12 @@ helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.2.0
 Run these before installing. Use the namespace and Service names from your own
 values where they differ from the starter.
 
-1. Look for placeholders left in the values file. Matches inside comments are
-   harmless:
+1. Look for placeholders left in the values files. Matches inside comments are
+   harmless, and so is one that a later `--values` file overrides, such as the
+   issuer and authorization lists that `hermetiq-values-entra.yaml` replaces:
 
    ```bash
-   grep -nE '<[A-Za-z-]+>|example\.com|helm\.hermetiq\.dev' hermetiq-values.yaml
+   grep -nE '<[A-Za-z-]+>|example\.com|helm\.hermetiq\.dev' hermetiq-values*.yaml
    ```
 
 2. Confirm that the Secrets and Service endpoints the starter values reference

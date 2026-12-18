@@ -1593,6 +1593,9 @@ rolls the storage pods.
 > **Experimental.** The values, images and behavior may change in a future
 > release.
 
+[`custom-values/buildbarn-values-ha.yaml`](../../custom-values/buildbarn-values-ha.yaml)
+turns this on together with scheduler handover.
+
 With `storage.replication.enabled: true`, the frontend, scheduler and workers
 write to two storage pods by default. If one pod is down, these clients can
 read items present on the other pod and continue writing there. Clients place

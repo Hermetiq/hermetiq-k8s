@@ -19,7 +19,8 @@ development, review, and pre-release testing.
 The examples are tailored for GKE, but the Helm charts work on any conformant
 Kubernetes 1.32+ cluster. EKS, AKS, and other environments need equivalent
 PostgreSQL, storage, workload identity, Gateway/Ingress, DNS, and TLS
-configuration.
+configuration. For Amazon EKS, follow [Install on Amazon EKS](docs/eks.md)
+alongside this guide.
 
 ## Contents
 
@@ -339,6 +340,8 @@ routing controller or manage public DNS. They attach application routes to the
 platform you choose, so use the Gateway, Contour, or Ingress setup your cluster
 already supports. For kgateway, follow the [kgateway installation guide](docs/kgateway.md)
 to create the HTTPS Gateway, configure both releases, and verify traffic before pointing DNS at it.
+On EKS, put the Gateway behind a Network Load Balancer as described in
+[The Gateway on a Network Load Balancer](docs/eks.md#the-gateway-on-a-network-load-balancer).
 
 Before installing the application charts, make sure the external hostnames
 resolve to your controller and have valid TLS certificates. Set
@@ -426,11 +429,12 @@ helm repo update
 
 helm upgrade --install --namespace hermetiq vmks \
   vm/victoria-metrics-k8s-stack \
+  --version 0.100.2 \
   --values victoriametrics-values.yaml
 
 helm upgrade --install --namespace hermetiq otel \
   open-telemetry/opentelemetry-collector \
-  --version 0.174.0 \
+  --version 0.185.0 \
   --values otel-collector-values.yaml
 ```
 
@@ -448,7 +452,7 @@ workers and, when enabled in Buildbarn values, the frontend:
 ```bash
 helm repo add kedacore https://kedacore.github.io/charts
 helm repo update
-helm upgrade --install --namespace hermetiq keda kedacore/keda
+helm upgrade --install --namespace hermetiq keda kedacore/keda --version 2.21.2
 ```
 
 Check the shared services installed so far. Confirm their Helm releases appear

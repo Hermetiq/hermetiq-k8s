@@ -5,6 +5,8 @@
 #
 # Replace <tenant-id>, <buildbarn-api-client-id>, <browser-client-id> and the
 # Secret name. docs/entra-id.md explains each value and the Entra setup.
+# frontend.jwks.issuer and audience in buildbarn-values.yaml are not used once
+# claimsValidationExpression below is set: it checks issuer and audience itself.
 frontend:
   jwks:
     enabled: true

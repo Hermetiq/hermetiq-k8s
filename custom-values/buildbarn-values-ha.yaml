@@ -1,0 +1,48 @@
+# High availability for Buildbarn: storage that survives losing a pod or node,
+# and scheduler upgrades that don't interrupt builds. Both features are
+# experimental and run Hermetiq's builds of Buildbarn (the chart's default
+# images). Layer this on top of your usual Buildbarn values:
+#
+#   helm upgrade buildbarn ... -f buildbarn-values.yaml -f buildbarn-values-ha.yaml
+#
+# Background: docs/buildbarn-storage-high-availability.md and
+# docs/scheduler-handover.md.
+#
+# Placement matters as much as these values. Run storage on nodes that are not
+# reclaimed together: never on Spot or preemptible nodes, where a whole pool
+# can disappear at once and take both copies of an item with it.
+
+storage:
+  # Every item is kept on two shards. Three is the smallest useful count; the
+  # shards' pod anti-affinity needs that many eligible nodes.
+  replicas: 3
+  replication:
+    enabled: true
+  # The two copies of an item go to pods in different zones when the nodes
+  # span zones. In one zone they still go to two different pods.
+  failureDomain:
+    source: podLabel
+  # Lets clients notice a storage node that is gone instead of waiting on its
+  # TCP connections (charts/buildbarn/README.md, "Failed nodes").
+  grpcServers:
+    keepaliveEnforcementPolicy: {minTime: 5s, permitWithoutStream: true}
+  grpcClient:
+    keepalive: {time: 10s, timeout: 5s, permitWithoutStream: true}
+
+scheduler:
+  # A new scheduler takes over queued and running operations from the old one.
+  replicas: 2
+  podAntiAffinity:
+    enabled: true
+  podDisruptionBudget:
+    enabled: true
+  handover:
+    enabled: true
+    cdcCompatibleFork: true
+    # Required with chart 1.2.0, which has no default coordinator image; later
+    # charts default to this image and the block can be removed.
+    coordinator:
+      image:
+        repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator
+        tag: v1.2.0-beta.1
+        digest: sha256:baadae37b0465af35a2d5c89976494de9f32f825ca54cfaddd14c45b4f2e6617
