@@ -66,6 +66,7 @@ tests:
       scheduler.handover.cdcCompatibleFork: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
     asserts:
       - equal:
           path: spec.strategy
@@ -137,6 +138,7 @@ tests:
       scheduler.handover.cdcCompatibleFork: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
     asserts:
       - equal:
           path: spec.replicas
@@ -188,6 +190,7 @@ tests:
       scheduler.handover.cdcCompatibleFork: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
     asserts:
       - hasDocuments:
           count: 3
@@ -218,6 +221,7 @@ tests:
       scheduler.handover.cdcCompatibleFork: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       security.grpcMtls.enabled: true
       security.grpcMtls.secretName: bb-mtls
       security.grpcMtls.certificateAuthoritiesFile: /etc/buildbarn/mtls/ca.crt
@@ -259,6 +263,7 @@ tests:
       scheduler.handover.cdcCompatibleFork: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.peerServerName: scheduler.bbdev.svc
       security.grpcMtls.enabled: true
       security.grpcMtls.certificateAuthoritiesFile: /etc/buildbarn/mtls/ca.crt
@@ -275,6 +280,7 @@ tests:
       scheduler.handover.cdcCompatibleFork: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.peerServerName: scheduler.bbdev.svc
       security.grpcMtls.enabled: true
       security.grpcMtls.secretName: bb-mtls
@@ -308,6 +314,7 @@ tests:
       scheduler.handover.cdcCompatibleFork: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       security.grpcMtls.enabled: true
       security.grpcMtls.certificateAuthorities: test-ca-pem
     asserts:
@@ -323,6 +330,7 @@ tests:
       scheduler.handover.cdcCompatibleFork: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       security.grpcMtls.enabled: true
       security.grpcMtls.certificateAuthorities: test-ca-pem
     asserts:
@@ -350,6 +358,7 @@ tests:
       scheduler.handover.cdcCompatibleFork: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
     asserts:
       - equal:
           path: spec.ingress[3].from
@@ -368,3 +377,14 @@ tests:
               protocol: TCP
             - port: 8985
               protocol: TCP
+
+  - it: runs the default public coordinator image when only handover is enabled
+    template: templates/deployment-scheduler.yaml
+    set:
+      scheduler.handover.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.initContainers
+          any: true
+          content:
+            image: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator:v1.2.0-beta.1@sha256:baadae37b0465af35a2d5c89976494de9f32f825ca54cfaddd14c45b4f2e6617

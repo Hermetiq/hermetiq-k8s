@@ -454,6 +454,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
     asserts:
       - failedTemplate:
           errorPattern: "scheduler.handover.enabled is not supported with the CDC blobstore unless the fork supports CDC"
@@ -466,10 +467,12 @@ tests:
       - failedTemplate:
           errorPattern: "scheduler.handover.enabled requires a bb-scheduler image built from Hermetiq's fork"
 
-  - it: rejects scheduler.handover without coordinator image repository and tag
+  - it: rejects scheduler.handover with the coordinator image repository and tag cleared
     set:
       images.scheduler.repository: us-docker.pkg.dev/example/bb-scheduler
       scheduler.handover.enabled: true
+      scheduler.handover.coordinator.image.repository: ""
+      scheduler.handover.coordinator.image.tag: ""
     asserts:
       - failedTemplate:
           errorPattern: "scheduler.handover.enabled requires scheduler.handover.coordinator.image.repository and scheduler.handover.coordinator.image.tag to be set"
@@ -487,6 +490,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.handoverGrpcServers.authenticationPolicy.mode: deny
     asserts:
       - failedTemplate:
@@ -498,6 +502,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.automountServiceAccountToken: false
     asserts:
       - failedTemplate:
@@ -516,6 +521,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.port: 8982
     asserts:
       - failedTemplate:
@@ -527,6 +533,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.port: 8983
     asserts:
       - failedTemplate:
@@ -538,6 +545,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.port: 8984
     asserts:
       - failedTemplate:
@@ -549,6 +557,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.port: 7982
     asserts:
       - failedTemplate:
@@ -560,6 +569,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.port: 9980
     asserts:
       - failedTemplate:
@@ -571,6 +581,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.automountServiceAccountToken: true
       scheduler.handover.port: 9999
       scheduler.handover.cdcCompatibleFork: true

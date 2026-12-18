@@ -2122,9 +2122,12 @@ scheduler:
 ```
 
 The chart's default scheduler image, Hermetiq's build of `bb-remote-execution`,
-supports these options; upstream's does not. Handover also needs a matching
-`bb-scheduler-coordinator` image, which is not in the public registry yet;
-ask support@hermetiq.com for access. Handover also needs Kubernetes native
+supports these options; upstream's does not. Handover also runs a
+`bb-scheduler-coordinator` sidecar; the chart defaults to Hermetiq's public
+image, `us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator`,
+pinned by digest. To run a different build, set
+`scheduler.handover.coordinator.image.digest` along with its repository and tag.
+Handover also needs Kubernetes native
 sidecar support (Kubernetes 1.29+ with `SidecarContainers` enabled). Keep these settings in a
 separate environment override; publishing or upgrading the chart alone does
 not activate them.
@@ -2145,22 +2148,13 @@ configuration contract; it does not substitute for testing the particular
 scheduler/coordinator binaries selected in your environment.
 
 ```yaml
-# Environment-specific opt-in; replace the repositories and digests with your
-# tested scheduler and coordinator images before applying.
-images:
-  scheduler:
-    repository: REGISTRY/bb-scheduler
-    digest: sha256:SCHEDULER_DIGEST
+# Environment-specific opt-in, using the chart's default scheduler and
+# coordinator images.
 scheduler:
   configurationReloadInterval: 30s
   handover:
     enabled: true
     cdcCompatibleFork: true
-    coordinator:
-      image:
-        repository: REGISTRY/bb-scheduler-coordinator
-        tag: COORDINATOR_TAG
-        digest: sha256:COORDINATOR_DIGEST
 ```
 
 Reload and handover can be enabled independently. Reload applies changes to
