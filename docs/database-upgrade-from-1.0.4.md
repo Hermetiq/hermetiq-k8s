@@ -92,9 +92,9 @@ If the freshness markers stay absent or stop advancing across scheduled runs, in
 
 ## Follow background index provisioning
 
-The separate Job requires a bootstrap image containing `dbadmin provision-indexes`
-(cloud-native PR #1630). The chart release introducing it must pin that matching
-image; chart 1.1.0 and its v1.1.0 images retain the earlier in-hook behavior.
+The separate Job runs `dbadmin provision-indexes`, which arrived in chart 1.2.0
+and its v1.2.0 images; chart 1.1.0 and its v1.1.0 images build every index in
+the schema hook.
 Keep `indexProvisioning.enabled: true` and omit `--wait-for-jobs` to avoid waiting
 for analytics indexes as part of upgrade completion. Required indexes still run
 inside the schema hook, so schema changes can still need a longer Helm timeout.

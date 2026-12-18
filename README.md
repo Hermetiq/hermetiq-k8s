@@ -75,9 +75,10 @@ configuration.
 > For staging replacement storage with Buildbarn chart 1.0.1, see the
 > [optional blue-green storage procedure](docs/migrate-to-1.0.0-buildbarn.md#optional-blue-green-storage-with-chart-101).
 
-Upgrading Hermetiq from 1.0.x to 1.1.0 runs one-time database migrations; follow
-the [PostgreSQL upgrade guide](docs/database-upgrade-from-1.0.4.md). See
-[Upgrading](#upgrading) for the BigQuery analytics module.
+Upgrading Hermetiq from 1.0.x runs one-time database migrations; follow
+the [PostgreSQL upgrade guide](docs/database-upgrade-from-1.0.4.md). From 1.2.0,
+analytics indexes are built in a background Job after the upgrade. See
+[Upgrading](#upgrading) for both and for the BigQuery analytics module.
 
 ## Key features
 
@@ -259,7 +260,7 @@ This guide uses the following chart bundle:
 
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
-| Hermetiq |       `1.1.0` |             `1.1.0` |
+| Hermetiq |       `1.2.0` |             `1.2.0` |
 | Buildbarn |       `1.2.0` |     `v1.2.0-beta.1` |
 | BB Worker Operator |       `1.1.0` |            `v1.1.1` |
 
@@ -649,6 +650,15 @@ Hermetiq first, then apply the module from `hermetiq-v1.1.0` as described in
 [Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.1.0](iac/gcp-analytics/README.md#operations).
 The Buildbarn chart moves to 1.2.0 and the BB Worker Operator chart to 1.1.0. Apply the
 operator's updated CRD before you upgrade it.
+
+**From Hermetiq 1.1.0 to 1.2.0.** The schema hook builds only the indexes the
+services need to start. The `database-index-provisioning-<revision>` Job then
+builds the analytics indexes in the background; omit `--wait-for-jobs` so the
+upgrade doesn't wait for it. See
+[Background analytics indexes](charts/hermetiq/README.md#background-analytics-indexes).
+If you pin `images.bepNats.bootstrapTag` or `bootstrapDigest`, move it to a
+1.2.0 image. ClickHouse analytics is new and off by default. The BigQuery
+analytics module is unchanged.
 
 Example defaults comparison:
 

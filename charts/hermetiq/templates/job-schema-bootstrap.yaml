@@ -35,6 +35,11 @@ kind: Job
 {{- if and $cdc.publicationPrefix $cdcSlots.enabled }}
 {{- $cdcSlotsCommand = printf "DB_USER=\"$CDC_SLOT_USER\" DB_PASSWORD=\"$CDC_SLOT_PASSWORD\" /app/dbadmin ensure-cdc-slots --cdc-publication-prefix=%s%s" ($cdc.publicationPrefix | quote) (ternary "" " --cache-slot=false" (ne (toString $cdc.cacheStream) "false")) }}
 {{- end }}
+{{- /* olap.clickhouse applies the ClickHouse analytics schema right after
+     migrate (and the CDC slots); validate.yaml checks its settings. */}}
+{{- $clickhouse := (.Values.olap | default dict).clickhouse | default dict }}
+{{- $clickhouseEnabled := $clickhouse.enabled }}
+{{- $clickhouseCA := dig "caCertificate" "existingSecret" "" $clickhouse }}
 {{- $settingsKey := dig "configMap" "key" "project-settings.json" $projectSettings }}
 {{- $settingsSecret := dig "existingSecret" "" $projectSettings }}
 metadata:
@@ -126,12 +131,17 @@ spec:
                 esac
               fi
               echo "running database migrations..."
-              {{- if $settingsConfigMap }}
+              {{- if or $settingsConfigMap $cdcSlotsCommand $clickhouseEnabled }}
               /app/dbadmin migrate{{ $cdcArgs }}
               {{- if $cdcSlotsCommand }}
               echo "ensuring CDC replication slots..."
               {{ $cdcSlotsCommand }}
               {{- end }}
+              {{- if $clickhouseEnabled }}
+              echo "ensuring the ClickHouse analytics schema..."
+              /app/dbadmin clickhouse ensure-schema
+              {{- end }}
+              {{- if $settingsConfigMap }}
               echo "applying declared project settings..."
               exec /app/dbadmin apply-project-settings \
               {{- if and .Values.bootstrap.projectName .Values.bootstrap.projectId }}
@@ -145,10 +155,7 @@ spec:
                 --expect-sha256={{ dig "configMap" "sha256" "" $projectSettings | quote }} \
                 --source={{ printf "configmap/%s#%s" $settingsConfigMap $settingsKey | quote }} \
                 --secrets-dir=/etc/hermetiq/project-settings-secrets
-              {{- else if $cdcSlotsCommand }}
-              /app/dbadmin migrate{{ $cdcArgs }}
-              echo "ensuring CDC replication slots..."
-              {{ $cdcSlotsCommand }}
+              {{- end }}
               {{- else }}
               exec /app/dbadmin migrate{{ $cdcArgs }}
               {{- end }}
@@ -177,6 +184,9 @@ spec:
                   key: {{ .Values.postgres.password.existingSecretKey }}
             - name: PGSSLMODE
               value: {{ .Values.postgres.sslMode | quote }}
+{{- with include "hermetiq-core.olapClickHouseEnv" . | trim }}
+{{- . | nindent 12 }}
+{{- end }}
             {{- if $cdcSlotsCommand }}
             - name: CDC_SLOT_USER
               value: {{ $cdc.role | default "datastream_user" | quote }}
@@ -191,6 +201,11 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if and $clickhouseEnabled $clickhouseCA }}
+            - name: clickhouse-ca
+              mountPath: /etc/hermetiq/clickhouse-ca
+              readOnly: true
+            {{- end }}
             {{- if $settingsConfigMap }}
             - name: project-settings
               mountPath: /etc/hermetiq/project-settings
@@ -205,6 +220,14 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        {{- if and $clickhouseEnabled $clickhouseCA }}
+        - name: clickhouse-ca
+          secret:
+            secretName: {{ $clickhouseCA | quote }}
+            items:
+              - key: {{ dig "caCertificate" "existingSecretKey" "ca.crt" $clickhouse | quote }}
+                path: ca.crt
+        {{- end }}
         {{- if $settingsConfigMap }}
         - name: project-settings
           configMap:
