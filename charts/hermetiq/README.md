@@ -1431,7 +1431,7 @@ You run the server; the chart creates no ClickHouse resources. It needs:
   | `ALTER TABLE ... DELETE`, which removes a batch that failed its check | `ALTER DELETE` |
   | `TRUNCATE TABLE` on a staging table | `TRUNCATE` |
   | Before it attaches a partition again, whether its earlier attach is still running | `SELECT ON system.processes`; the row policy limits it to the user's own statements |
-- Application images 1.1.1 or later.
+- Application images 1.2.0 or later.
 
 ```yaml
 olap:
@@ -4584,6 +4584,10 @@ instead. Two points are specific to this chart:
 - With the BigQuery analytics store, upgrade Hermetiq first, then apply the
   module from the 1.1.0 release; see
   [Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.1.0](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#operations).
+- From 1.2.0, analytics indexes are built after the upgrade by the
+  `database-index-provisioning-<revision>` Job; omit `--wait-for-jobs` so the
+  upgrade doesn't wait for it. See
+  [Background analytics indexes](#background-analytics-indexes).
 
 ## Troubleshooting
 
