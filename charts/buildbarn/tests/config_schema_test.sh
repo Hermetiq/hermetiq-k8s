@@ -176,7 +176,19 @@ expect_invalid(
 print("PASS protobuf negative controls")
 
 
-def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_registry=None, expected_files=None, config_map="buildbarn-config"):
+# The upstream descriptors have no storage replication fields; strip them
+# before validating a config that uses them. Their values are asserted
+# separately (see the replication checks below).
+def without_replication(value, top=True):
+    if isinstance(value, dict):
+        fork_fields = ("replication", "failureDomain") + (("peers",) if top else ())
+        return {k: without_replication(v, False) for k, v in value.items() if k not in fork_fields}
+    if isinstance(value, list):
+        return [without_replication(v, False) for v in value]
+    return value
+
+
+def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_registry=None, expected_files=None, config_map="buildbarn-config", strip_replication=False):
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir = pathlib.Path(tmpdir)
         cmd = ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn"]
@@ -200,6 +212,8 @@ def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_
         validated = {}
         ext_vars = {
             "POD_NAME": "pod-0",
+            # Set from the storage pod's zone label when storage.replication is on.
+            "FAILURE_DOMAIN": "zone-a",
             "POD_IP": "10.0.0.1",
             "DB_CONNECTION_STRING": "postgres://buildbarn:secret@postgres:5432/buildbarn",
             "K8S_LOCAL_NODE_IP": "10.0.0.2",
@@ -216,7 +230,7 @@ def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_
             )
             if filename == "scheduler.jsonnet" and scheduler_registry is not None:
                 reg = scheduler_registry
-            validate_message(fqn, rendered_json, reg, f"{label}:{filename}")
+            validate_message(fqn, without_replication(rendered_json) if strip_replication else rendered_json, reg, f"{label}:{filename}")
             validated[filename] = rendered_json
         required = set(expected_files or ("storage.jsonnet", "frontend.jsonnet", "scheduler.jsonnet", "browser.jsonnet"))
         missing = required - set(validated)
@@ -476,7 +490,18 @@ render_and_validate(
 custom_files = sorted((repo_root / "custom-values").glob("buildbarn-values*.yaml"))
 assert custom_files, "expected at least one custom-values/buildbarn-values*.yaml file"
 for cf in custom_files:
-    render_and_validate(cf.name, value_files=[cf])
+    # An overlay such as buildbarn-values-ha.yaml turns on fork-only features:
+    # handover needs the fork scheduler schema, and replication fields are
+    # stripped before checking against the upstream descriptors.
+    cv = yaml.safe_load(cf.read_text()) or {}
+    replication = bool(((cv.get("storage") or {}).get("replication") or {}).get("enabled"))
+    handover = bool(((cv.get("scheduler") or {}).get("handover") or {}).get("enabled"))
+    render_and_validate(
+        cf.name,
+        value_files=[cf],
+        scheduler_registry=fork_registry if handover else None,
+        strip_replication=replication,
+    )
 base_values = repo_root / "custom-values" / "buildbarn-values.yaml"
 ssd_overlay = repo_root / "custom-values" / "buildbarn-values-local-ssd-block.yaml"
 if base_values.exists() and ssd_overlay.exists():
@@ -718,15 +743,6 @@ def render_replicated(overrides, pod_name="storage-2"):
                         },
                     ))
         return evaluated
-
-
-def without_replication(value, top=True):
-    if isinstance(value, dict):
-        fork_fields = ("replication", "failureDomain") + (("peers",) if top else ())
-        return {k: without_replication(v, False) for k, v in value.items() if k not in fork_fields}
-    if isinstance(value, list):
-        return [without_replication(v, False) for v in value]
-    return value
 
 
 configs = render_replicated(replicated)
