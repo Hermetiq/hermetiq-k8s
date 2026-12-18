@@ -66,30 +66,43 @@ routers = [
 root_router = copy.deepcopy(routers[-1])
 root_router["custom"] = root_router["custom"].replace("common.maximumMessageSizeBytes", "$.maximumMessageSizeBytes")
 routers.append(root_router)
-queue_sets = [[], [{"instanceNamePrefix": "project", "platform": platform, "sizeClasses": [1, 2]}]]
+persistent_properties = [{"name": "pool", "value": "persistent-workers"}]
+queue_sets = [
+    [],
+    [{"instanceNamePrefix": "project", "platform": platform, "sizeClasses": [1, 2]}],
+    # Persistent worker pools are declared like any other: shared and private.
+    [
+        {"platform": persistent_properties, "sizeClasses": [0]},
+        {"instanceNamePrefix": "project", "platform": persistent_properties, "sizeClasses": [0]},
+        {"platform": platform, "sizeClasses": [0]},
+    ],
+]
 
-persistent_workers = {
-    "enabled": True,
-    "images": {
-        "worker": {"repository": "example.com/bb-worker", "tag": "v1"},
-        "runnerInstaller": {"repository": "example.com/bb-runner-installer", "tag": "v1"},
-    },
-}
-persistent_platform = {"properties": [{"name": "pool", "value": "persistent-workers"}]}
+persistent_workers = {"enabled": True}
+persistent_platform = {"properties": persistent_properties}
 
 
 def check_persistent_routing(enabled, disabled):
-    """Enabling persistentWorkers adds one route and one queue. Every other
-    instance name keeps the router and queues the release had without it."""
-    outer = enabled["actionRouter"]["demultiplexing"]
-    assert outer["platformKeyExtractor"] == {"static": {}}, "must ignore Bazel's persistentWorkerKey"
-    assert outer["defaultActionRouter"] == disabled["actionRouter"]
-    backend, = outer["backends"]
-    assert (backend["instanceNamePrefix"], backend["platform"]) == ("persistent-workers", {})
-    assert backend["actionRouter"]["simple"]["platformKeyExtractor"] == {"static": persistent_platform}
-    assert enabled["predeclaredPlatformQueues"] == [{
-        "instanceNamePrefix": "persistent-workers", "platform": persistent_platform, "sizeClasses": [0],
-    }] + disabled.get("predeclaredPlatformQueues", [])
+    """Enabling persistentWorkers adds one route, for the actions that can use a
+    persistent worker. Every other action keeps the router the release had
+    without it, whatever its instance name is."""
+    outer = enabled["actionRouter"]["platformPropertyPresence"]
+    assert outer["platformPropertyNames"] == ["persistentWorkerKey", "persistentWorkerProtocol"]
+    assert outer["absentActionRouter"] == disabled["actionRouter"]
+    pool = outer["presentActionRouter"]["simple"]
+    assert pool["platformKeyExtractor"] == {"static": persistent_platform}
+    assert pool["invocationKeyExtractors"] == [
+        {"platformPropertyName": "persistentWorkerKey"},
+        {"correlatedInvocationsId": {}},
+        {"toolInvocationId": {}},
+    ]
+    assert set(pool) == {"platformKeyExtractor", "invocationKeyExtractors", "initialSizeClassAnalyzer"}
+    # It adds no queue: one without a pool makes actions wait forever. The
+    # declared ones keep their prefix and only gain the stickiness.
+    assert enabled.get("predeclaredPlatformQueues", []) == [
+        {**queue, "workerInvocationStickinessLimits": ["300s"]} if queue["platform"] == persistent_platform else queue
+        for queue in disabled.get("predeclaredPlatformQueues", [])
+    ]
     rest = ("actionRouter", "predeclaredPlatformQueues")
     assert {k: v for k, v in enabled.items() if k not in rest} == {k: v for k, v in disabled.items() if k not in rest}
 

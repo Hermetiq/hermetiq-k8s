@@ -19,12 +19,12 @@ tests:
       - hasDocuments:
           count: 0
 
-  - it: preserves the upstream scheduler pod and permissions by default
+  - it: renders a single scheduler container and no handover permissions by default
     template: templates/deployment-scheduler.yaml
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: ghcr.io/buildbarn/bb-scheduler:20261113T075319Z-f22e022
+          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler:v1.2.0-beta.1
       - lengthEqual:
           path: spec.template.spec.containers
           count: 1

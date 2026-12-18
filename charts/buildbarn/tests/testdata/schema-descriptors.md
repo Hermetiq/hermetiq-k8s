@@ -45,8 +45,13 @@ It uses the CDC `content_addressable_storage` field and includes configuration
 reload, handover listeners, and coordinator configuration. Its license is in
 `bb_scheduler_fork.LICENSE`.
 
-`scheduler_fork_descriptors.pb` compiles that source against imports from the
-pinned CDC descriptor above. This keeps the fork feature contract separate from
+`scheduler_routing_fork.proto` is the unmodified routing configuration source that
+it imports, from
+[commit `93c004e7c7bd919aaa594cfaff342c6dbc0590ce`](https://github.com/Hermetiq/bb-remote-execution/blob/93c004e7c7bd919aaa594cfaff342c6dbc0590ce/pkg/proto/configuration/scheduler/scheduler.proto).
+It adds the routers and keys that `persistentWorkers` uses.
+
+`scheduler_fork_descriptors.pb` compiles both sources against the other imports
+from the pinned CDC descriptor above. This keeps the fork feature contract separate from
 the stock image's schema: tests also verify that stock schemas reject the fork
 fields. A deployment still needs an actual CDC-capable fork image; this fixture
 is not a claim about an arbitrary image selected by the user.
@@ -60,33 +65,25 @@ import tempfile
 from grpc_tools import protoc
 
 fixtures = pathlib.Path("charts/buildbarn/tests/testdata")
-name = "github.com/buildbarn/bb-remote-execution/pkg/proto/configuration/bb_scheduler/bb_scheduler.proto"
+prefix = "github.com/buildbarn/bb-remote-execution/pkg/proto/configuration/"
+sources = {
+    prefix + "bb_scheduler/bb_scheduler.proto": "bb_scheduler_fork.proto",
+    prefix + "scheduler/scheduler.proto": "scheduler_routing_fork.proto",
+}
 with tempfile.TemporaryDirectory() as directory:
-    source = pathlib.Path(directory) / name
-    source.parent.mkdir(parents=True)
-    source.write_bytes((fixtures / "bb_scheduler_fork.proto").read_bytes())
+    for name, fixture in sources.items():
+        source = pathlib.Path(directory) / name
+        source.parent.mkdir(parents=True)
+        source.write_bytes((fixtures / fixture).read_bytes())
     assert protoc.main([
         "protoc", "-I" + directory,
         "--descriptor_set_in=" + str(fixtures / "buildbarn_descriptors_cdc.pb"),
         "--include_imports",
         "--descriptor_set_out=" + str(fixtures / "scheduler_fork_descriptors.pb"),
-        name,
+        *sources,
     ]) == 0
 ```
 
 An intentional fork update must change the source commit, source file, generated
 descriptor, and their checksums together. Keep all negative parser controls and
 all three reload/handover combinations when updating the fixture.
-
-## Fork worker and runner descriptor
-
-`bb_worker_fork.proto` and `bb_runner_fork.proto` are the unmodified worker and
-runner configuration sources from
-[Hermetiq/bb-remote-execution commit `a6fb1a91fbb23d429b6da75b31598cbb7fac903b`](https://github.com/Hermetiq/bb-remote-execution/tree/a6fb1a91fbb23d429b6da75b31598cbb7fac903b/pkg/proto/configuration),
-under the license in `bb_scheduler_fork.LICENSE`. They add the persistent
-worker settings that `persistentWorkers` renders. `worker_fork_descriptors.pb`
-compiles both against the pinned CDC descriptor. The tests also check that the
-stock schema rejects them.
-
-Regenerate it like the scheduler descriptor, with both sources and
-`worker_fork_descriptors.pb` as the output.
