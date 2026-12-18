@@ -431,8 +431,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.1.0
-helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.1.0
+helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.2.0
+helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.2.0
 ```
 
 ## Install
@@ -495,7 +495,7 @@ values where they differ from the starter.
 
    ```bash
    helm template hmq oci://ghcr.io/hermetiq/hermetiq \
-     --version 1.1.0 \
+     --version 1.2.0 \
      --namespace hermetiq \
      --values hermetiq-values.yaml > /dev/null
    ```
@@ -507,7 +507,7 @@ Install the pinned OCI release:
 ```bash
 helm upgrade --install --namespace hermetiq hmq \
   oci://ghcr.io/hermetiq/hermetiq \
-  --version 1.1.0 \
+  --version 1.2.0 \
   --values hermetiq-values.yaml
 ```
 
@@ -831,11 +831,9 @@ Inspect progress with `kubectl logs -f job/database-index-provisioning-<revision
 in the release namespace. The log identifies each partition and summarizes
 remaining work, including indexes that need manual repair.
 
-**Release prerequisite:** this template requires a bootstrap image containing
-`dbadmin provision-indexes` from cloud-native PR #1630. Before publishing the next
-chart release, pin its matching application/bootstrap release and clear or update
-any custom `bootstrapDigest` override. The existing v1.1.0 image does not contain
-the command; this maintenance change does not select an unpublished image.
+The Job runs `dbadmin provision-indexes`, which needs application images 1.2.0
+or later. If you pin `images.bepNats.bootstrapTag` or `bootstrapDigest`, update
+it to a 1.2.0 image when you upgrade.
 
 ### Default project
 
@@ -2664,7 +2662,7 @@ identity and cannot receive individual user revocation semantics.
 
 The API, publisher, schema bootstrap job, dashboard, and `grpc-auth-proxy`
 enforce the policy together, so their images must come from the same
-application release. The chart's default images are the `v1.1.0` release.
+application release. The chart's default images are the `v1.2.0` release.
 
 | Workload | Tag setting | Digest setting |
 |---|---|---|
