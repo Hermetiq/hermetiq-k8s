@@ -382,8 +382,10 @@ afterwards, and the fourth fails without an error:
 - The license is bound to the UID of the release Namespace, which changes if
   the namespace is deleted and recreated; see
   [License identity and state](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#license-identity-and-state).
-  Without a key, the install serves for 24 hours, so allow egress to the
-  license services or create the key Secret first; see
+  Without a key, the install depends on its trial: with
+  `license.trial.enabled: false` it does not start, and a trial that can't be
+  issued stops it after 24 hours. Allow egress to the license services or
+  create the key Secret first; see
   [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license)
   and [Outbound connections](#outbound-connections).
 - An empty `publisher.trustedCalCidrs` drops Buildbarn's action telemetry; see
@@ -640,8 +642,8 @@ existing license is upgraded in place under the same key, and the Pods pick
 it up at their next scheduled validation: normally within 4 hours, or up to
 24 hours if the install has already lapsed. No cluster change is needed.
 
-Setting `license.trial.enabled: false` without a key leaves the install
-unlicensed, and its Pods go unready once the unlicensed tolerance lapses; see
+With `license.trial.enabled: false` and no key, the API and publisher exit at
+startup; see
 [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license).
 
 ### Paid license keys
@@ -4609,7 +4611,8 @@ README describes, by symptom.
 | Builds appear, but remote-execution action data is missing | `publisher.trustedCalCidrs` is empty or does not cover the workers, so their calls are rejected with `UNAUTHENTICATED` | [Completed Action Logger trust](#completed-action-logger-trust) |
 | The application exits at startup over the contact email | `license.contactEmail` is still an `example.com` address | [Agreement and contact email](#agreement-and-contact-email) |
 | `grpc-api` and `bep-nats-pub` report 0/N ready on the `license` check, and restarted Pods crash-loop | The license lapsed, or the Pods cannot reach the license services | [Status and expiry](#status-and-expiry) |
-| `grpc-api` and `bep-nats-pub` go unready on the `license` check a day after the install, and the dashboard shows gateway errors | There is no license key, and the trial is off or cannot reach `license.saasUrl` | [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license) |
+| `grpc-api` and `bep-nats-pub` exit at startup with `Hermetiq has no license` | There is no license key, and `license.trial.enabled` is `false` | [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license) |
+| `grpc-api` and `bep-nats-pub` go unready on the `license` check a day after the install, and the dashboard shows gateway errors | There is no license key, and the trial cannot reach `license.saasUrl` | [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license) |
 | The license status is `invalid` after a move to a new Namespace or cluster | The license is still held by the old installation | [Moving a license to a new namespace or cluster](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#moving-a-license-to-a-new-namespace-or-cluster) |
 | CI jobs exit 38 or 45 | The build event upload failed, and Bazel replaced the build's own exit code | [CI jobs](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bazel-client-settings.md#ci-jobs) |
 | A build without remote execution lists only failed actions | Store Successful Actions from BEP is off, or the Bazel flags are missing | [Per-action detail without remote execution](#per-action-detail-without-remote-execution) |

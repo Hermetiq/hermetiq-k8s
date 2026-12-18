@@ -11,21 +11,30 @@ to move it. The chart README covers the common settings:
 
 ## Installs without a license
 
-An install with no license key keeps serving for 24 hours from its first
-start, then stops. This applies when `license.trial.enabled` is `false` and
-no key Secret exists, and also when trial issuance keeps failing, for example
-because egress to `license.saasUrl` is blocked. The 24 hours count from the
-first issuance attempt, which the application records in the
+An install with no license key and `license.trial.enabled: false` does not
+start. With no key and no trial on the way, there is nothing to wait for, so
+the `grpc-api` and `bep-nats-pub` containers exit at startup and their Pods
+crash-loop. `kubectl logs` on either shows the reason, which starts with
+`Hermetiq has no license`. Subscribers and the dashboard keep running, and no
+data is deleted.
+
+An install that requests a trial keeps serving for 24 hours while the trial is
+issued. If issuance keeps failing, for example because egress to
+`license.saasUrl` is blocked, the install stops when the 24 hours end. They
+count from the first issuance attempt, which the application records in the
 `hermetiq-license-state` Secret, so restarts and upgrades do not reset them.
 
 During the window, the license status is `unlicensed`, and the dashboard shows
-an information banner with the license message. When the window ends:
+an information banner with the time the API stops serving. When the window
+ends:
 
 - The `grpc-api` and `bep-nats-pub` Pods keep running but report not ready
   on the `license` readiness check, so their Services have no endpoints.
 - Bazel's build event uploads fail, and the dashboard's API requests fail.
   With chart 1.x, the dashboard calls the API through its own origin, so the
-  browser sees gateway errors such as HTTP 502 and no license message.
+  browser sees gateway errors such as HTTP 502. The dashboard then says that
+  no trial license could be obtained, or, if it never saw the license status,
+  that the API is not responding.
 - Subscribers and the dashboard keep running, and no data is deleted.
 
 `kubectl port-forward` to the `grpc-api` Deployment still reaches the status
@@ -44,6 +53,10 @@ To recover, do either of these:
 
 Ingest and API access resume where they left off.
 
+Hermetiq keeps its license state in Kubernetes, so its images run only there.
+An image started outside Kubernetes, for example with `docker run`, exits at
+startup.
+
 ### How long an install keeps serving
 
 When the application can't confirm a license, it keeps serving for a while
@@ -51,7 +64,8 @@ before the Pods go unready:
 
 | Situation | Keeps serving for | Counted from |
 |---|---|---|
-| No key and no trial | 24 hours | The first issuance attempt |
+| No key, and the trial off | Does not start | Not applicable |
+| No key, while the trial is being issued | 24 hours | The first issuance attempt |
 | A key that has never been verified, while the licensing service is unreachable | 24 hours | The first failed verification |
 | A verified license, while the licensing service is unreachable | 7 days for a trial, 30 days for a paid license | The last successful verification |
 | An expired trial | 14 days | The expiry date |
