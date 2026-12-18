@@ -2124,7 +2124,9 @@ scheduler:
 The chart's default scheduler image, Hermetiq's build of `bb-remote-execution`,
 supports these options; upstream's does not. Handover also runs a
 `bb-scheduler-coordinator` sidecar; the chart defaults to Hermetiq's public
-image, `us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator`.
+image, `us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator`,
+pinned by digest. To run a different build, set
+`scheduler.handover.coordinator.image.digest` along with its repository and tag.
 Handover also needs Kubernetes native
 sidecar support (Kubernetes 1.29+ with `SidecarContainers` enabled). Keep these settings in a
 separate environment override; publishing or upgrading the chart alone does

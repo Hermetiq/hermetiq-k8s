@@ -148,6 +148,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
     asserts:
       - failedTemplate:
           errorPattern: 'disable scheduler\.handover for this upgrade and remove any images\.scheduler repository, tag or digest override that pins a fork image built without CDC support'

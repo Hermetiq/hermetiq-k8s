@@ -1603,12 +1603,11 @@ scheduler:
       # renewal and handover RPCs remain available until the scheduler exits.
       leaseDurationSeconds: 10
       renewInterval: 2s
-      # Hermetiq's coordinator, published with the scheduler images. Its tag is
-      # immutable; the comment gives its digest.
+      # Hermetiq's coordinator, released with the scheduler image above.
       image:
         repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator
-        tag: main-20261217-0e67e7c
-        digest: "" # sha256:baadae37b0465af35a2d5c89976494de9f32f825ca54cfaddd14c45b4f2e6617
+        tag: v1.2.0-beta.1
+        digest: sha256:baadae37b0465af35a2d5c89976494de9f32f825ca54cfaddd14c45b4f2e6617
         pullPolicy: IfNotPresent
       resources:
         requests:

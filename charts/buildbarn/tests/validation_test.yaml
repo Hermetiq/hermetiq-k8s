@@ -454,6 +454,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
     asserts:
       - failedTemplate:
           errorPattern: "scheduler.handover.enabled is not supported with the CDC blobstore unless the fork supports CDC"
@@ -489,6 +490,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.handoverGrpcServers.authenticationPolicy.mode: deny
     asserts:
       - failedTemplate:
@@ -500,6 +502,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.automountServiceAccountToken: false
     asserts:
       - failedTemplate:
@@ -518,6 +521,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.port: 8982
     asserts:
       - failedTemplate:
@@ -529,6 +533,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.port: 8983
     asserts:
       - failedTemplate:
@@ -540,6 +545,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.port: 8984
     asserts:
       - failedTemplate:
@@ -551,6 +557,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.port: 7982
     asserts:
       - failedTemplate:
@@ -562,6 +569,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.handover.port: 9980
     asserts:
       - failedTemplate:
@@ -573,6 +581,7 @@ tests:
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
       scheduler.automountServiceAccountToken: true
       scheduler.handover.port: 9999
       scheduler.handover.cdcCompatibleFork: true
