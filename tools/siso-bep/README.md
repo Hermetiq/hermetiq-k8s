@@ -65,6 +65,12 @@ go vet ./...
 go test ./...
 ```
 
+| Directory | What it has |
+| --- | --- |
+| `.` | `siso-bep`: what is specific to Siso |
+| [`cmd/buck2-bep/`](cmd/buck2-bep/) | The same for Buck2 |
+| `internal/bep/` | What they share: running the build, the events, the profile and the connection to Hermetiq |
+
 `pb/` holds Go code generated from Bazel's BEP protos in `proto/` (Apache 2.0, © The Bazel Authors; each file notes what was changed). Regenerate it with `buf generate` from this directory.
 
 The code is kept in step with the copy in Hermetiq's main repository.

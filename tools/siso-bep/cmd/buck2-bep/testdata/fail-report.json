@@ -1,0 +1,89 @@
+{
+  "trace_id": "22222222-2222-4222-8222-222222222222",
+  "success": false,
+  "results": {
+    "root//libs:lib0000": {
+      "success": "SUCCESS",
+      "outputs": {
+        "DEFAULT": [
+          "buck-out/v2/art/root/1ef78538d8598cb2/libs/__lib0000__/lib0000.jar"
+        ]
+      },
+      "other_outputs": {},
+      "configured_graph_size": null,
+      "configured": {
+        "<unspecified>": {
+          "errors": [],
+          "success": "SUCCESS",
+          "outputs": {
+            "DEFAULT": [
+              "buck-out/v2/art/root/1ef78538d8598cb2/libs/__lib0000__/lib0000.jar"
+            ]
+          },
+          "other_outputs": {},
+          "configured_graph_size": null
+        }
+      },
+      "errors": []
+    },
+    "root//libs:libs": {
+      "success": "FAIL",
+      "outputs": {
+        "DEFAULT": [
+          "buck-out/v2/art/root/1ef78538d8598cb2/libs/__lib0000__/lib0000.jar"
+        ]
+      },
+      "other_outputs": {},
+      "configured_graph_size": null,
+      "configured": {
+        "<unspecified>": {
+          "errors": [
+            {
+              "message_content": "15247406689462492789",
+              "action_error": {
+                "name": {
+                  "category": "javac",
+                  "identifier": ""
+                },
+                "key": {
+                  "owner": "root//libs:lib0001 (<unspecified>)"
+                },
+                "digest": "c6f6db218b4953f0788b4f575bb57d46df74d3e04a6b128015a8251d054e83ee:399",
+                "error_content": "2497671795098395193",
+                "stderr_content": "2081552283026631415",
+                "stdout_content": "3476900567878811119",
+                "error_diagnostics": null
+              },
+              "error_tags": [
+                "ACTION_COMMAND_FAILURE",
+                "ANY_ACTION_EXECUTION"
+              ],
+              "cause_index": 0,
+              "error_category": "USER",
+              "category_key": "ACTION_COMMAND_FAILURE"
+            }
+          ],
+          "success": "FAIL",
+          "outputs": {
+            "DEFAULT": [
+              "buck-out/v2/art/root/1ef78538d8598cb2/libs/__lib0000__/lib0000.jar"
+            ]
+          },
+          "other_outputs": {},
+          "configured_graph_size": null
+        }
+      },
+      "errors": []
+    }
+  },
+  "failures": {},
+  "project_root": "/work/project",
+  "truncated": false,
+  "strings": {
+    "15247406689462492789": "Action failed: root//libs:lib0001 (<unspecified>) (javac)\nRemote command returned non-zero exit code 1\nRemote action digest: 'c6f6db218b4953f0788b4f575bb57d46df74d3e04a6b128015a8251d054e83ee:399'\nStdout: <empty>\nStderr:\nlibs/lib0001/C0.java:15: error: reached end of file while parsing\noops\n^\nInfo:\nAction details (uncached result): lab/blobs/sha256/historical_execute_response/0-0/\n",
+    "2081552283026631415": "libs/lib0001/C0.java:15: error: reached end of file while parsing\noops\n^\n",
+    "2497671795098395193": "Remote command returned non-zero exit code 1",
+    "3476900567878811119": ""
+  },
+  "error_category": "USER"
+}

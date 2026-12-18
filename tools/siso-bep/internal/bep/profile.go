@@ -1,24 +1,26 @@
-package main
+package bep
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
-// Siso writes siso_trace.json, but in its own event vocabulary. Hermetiq's
-// profile analytics (timeline, insights, phase breakdowns) expect Bazel's
-// --profile JSON, so the wrapper builds a Bazel-shaped trace from
-// siso_metrics.json instead:
+// Hermetiq's profile analytics (timeline, insights, phase breakdowns) expect
+// Bazel's --profile JSON, so the wrapper builds a Bazel-shaped trace from the
+// build's steps:
 //
 //   - one "action processing" event per step, with args.mnemonic, args.target
 //     and out, laid out on evaluator lanes so concurrent steps don't overlap;
 //   - remote phase events inside each remote step (queue, input fetch,
 //     execution, output upload) and cache-check events for cache lookups;
-//   - "critical path component" events along Siso's prev chain;
+//   - "critical path component" events for the critical path;
 //   - build phase markers and an "action count" counter.
 //
 // Category and marker names are the ones bep-nats/bep/profile_analytics.go
@@ -51,45 +53,42 @@ const (
 	categoryCritical = "critical path component"
 )
 
-func micros(nanos int64) int64 { return nanos / int64(time.Microsecond) }
-
 // stepSpan is a step's interval in microseconds since the build start.
-func stepSpan(s *stepMetric) (start, dur int64) {
-	begin, end := s.activeInterval()
-	start, dur = micros(begin), micros(end-begin)
-	phases := micros(s.CacheNanos)
-	if s.ranRemotely() {
-		phases += micros(s.QueueNanos) + micros(s.InputFetchNanos) + micros(s.ExecNanos) + micros(s.OutputUploadNano)
+func stepSpan(s *Step) (start, dur int64) {
+	start, dur = s.Begin.Microseconds(), s.duration().Microseconds()
+	phases := s.CacheCheck.Microseconds()
+	if s.Runner == RunnerRemote {
+		phases += s.Queue.Microseconds() + s.Fetch.Microseconds() + s.Exec.Microseconds() + s.Upload.Microseconds()
 	}
 	// The parser drops events with ts or dur of zero, and drops phase events
 	// that extend past their enclosing action's span.
 	return max(start, 1), max(dur, phases, 1)
 }
 
-func stepOutput(s *stepMetric) string {
-	if out := firstOutput(s); out != "" {
-		return out
-	}
-	return s.label()
+// stepOutput names a step in both its action event and the profile. Hermetiq
+// matches the two by it, and ignores profile actions without one.
+func stepOutput(s *Step) string {
+	return cmp.Or(s.Output, s.ID)
 }
 
-func stepDescription(s *stepMetric) string {
-	return fmt.Sprintf("%s %s", s.mnemonic(), stepOutput(s))
+func stepDescription(s *Step) string {
+	what := s.Output
+	if what == "" {
+		what = strings.TrimSpace(s.Label + " " + s.Name)
+	}
+	return s.Mnemonic + " " + what
 }
 
 // buildProfile returns the gzipped Bazel-format trace for the build.
-func buildProfile(inv *invocation, start time.Time, m *sisoMetrics) ([]byte, error) {
-	steps := make([]*stepMetric, 0, len(m.Steps))
-	for i := range m.Steps {
-		steps = append(steps, &m.Steps[i])
-	}
+func buildProfile(inv *Invocation, start time.Time, b *Build) ([]byte, error) {
+	steps := slices.Clone(b.Steps)
 	sort.SliceStable(steps, func(i, j int) bool {
 		a, _ := stepSpan(steps[i])
 		b, _ := stepSpan(steps[j])
 		return a < b
 	})
 
-	wall := max(micros(m.wallTime().Nanoseconds()), 1)
+	wall := max(b.Wall.Microseconds(), 1)
 	events := []traceEvent{
 		threadName(mainThreadTid, "Main Thread"),
 		threadName(criticalPathTid, "Critical Path"),
@@ -122,12 +121,12 @@ func buildProfile(inv *invocation, start time.Time, m *sisoMetrics) ([]byte, err
 		events = append(events, traceEvent{
 			Cat: categoryAction, Name: stepDescription(s), Ph: "X", Pid: tracePid, Tid: tid,
 			Ts: ts, Dur: dur, Out: stepOutput(s),
-			Args: map[string]any{"mnemonic": s.mnemonic(), "target": s.label(), "target_label": s.label()},
+			Args: map[string]any{"mnemonic": s.Mnemonic, "target": s.Label, "target_label": s.Label},
 		})
 		events = append(events, stepPhaseEvents(s, tid)...)
 	}
 
-	events = append(events, criticalPathEvents(m.Steps)...)
+	events = append(events, criticalPathEvents(b.CriticalPath)...)
 	events = append(events, actionCountEvents(steps)...)
 	for _, marker := range []struct {
 		name string
@@ -148,12 +147,12 @@ func buildProfile(inv *invocation, start time.Time, m *sisoMetrics) ([]byte, err
 
 	profile := traceProfile{
 		OtherData: map[string]string{
-			"bazel_version":      inv.toolVersion(),
-			"build_id":           inv.id,
-			"output_base":        inv.workspaceDir,
-			"date":               start.UTC().Format(time.RFC3339Nano),
-			"profile_finish_ts":  fmt.Sprint(wall * 1000),
-			"siso_bep_generated": "from siso_metrics.json",
+			"bazel_version":             inv.ToolVersion,
+			"build_id":                  inv.ID,
+			"output_base":               inv.WorkspaceDir,
+			"date":                      start.UTC().Format(time.RFC3339Nano),
+			"profile_finish_ts":         fmt.Sprint(wall * 1000),
+			inv.Tool + "_bep_generated": b.ProfileSource,
 		},
 		TraceEvents: events,
 	}
@@ -172,10 +171,10 @@ func threadName(tid int, name string) traceEvent {
 	return traceEvent{Name: "thread_name", Ph: "M", Pid: tracePid, Tid: tid, Args: map[string]any{"name": name}}
 }
 
-// stepPhaseEvents splits a remote step the way Bazel's profile does. Siso
-// reports each phase's duration but not its start, so phases are laid out in
+// stepPhaseEvents splits a remote step the way Bazel's profile does. The
+// tools report each phase's duration but not its start, so phases are laid out in
 // order from the action start.
-func stepPhaseEvents(s *stepMetric, tid int) []traceEvent {
+func stepPhaseEvents(s *Step, tid int) []traceEvent {
 	var out []traceEvent
 	ts, _ := stepSpan(s)
 	add := func(cat string, cur, dur int64) int64 {
@@ -185,16 +184,16 @@ func stepPhaseEvents(s *stepMetric, tid int) []traceEvent {
 		out = append(out, traceEvent{Cat: cat, Name: cat, Ph: "X", Pid: tracePid, Tid: tid, Ts: cur, Dur: dur})
 		return cur + dur
 	}
-	if s.CacheNanos > 0 {
-		ts = add("remote action cache check", ts, micros(s.CacheNanos))
+	if s.CacheCheck > 0 {
+		ts = add("remote action cache check", ts, s.CacheCheck.Microseconds())
 	}
-	if !s.ranRemotely() {
+	if s.Runner != RunnerRemote {
 		return out
 	}
-	queueDur := micros(s.QueueNanos)
-	fetchDur := micros(s.InputFetchNanos)
-	execDur := micros(s.ExecNanos)
-	uploadDur := micros(s.OutputUploadNano)
+	queueDur := s.Queue.Microseconds()
+	fetchDur := s.Fetch.Microseconds()
+	execDur := s.Exec.Microseconds()
+	uploadDur := s.Upload.Microseconds()
 	if remoteDur := queueDur + fetchDur + execDur + uploadDur; remoteDur > 0 {
 		out = append(out, traceEvent{
 			Cat: "remote action execution", Name: "remote action execution", Ph: "X", Pid: tracePid, Tid: tid,
@@ -208,8 +207,7 @@ func stepPhaseEvents(s *stepMetric, tid int) []traceEvent {
 	return out
 }
 
-func criticalPathEvents(steps []stepMetric) []traceEvent {
-	chain := criticalPath(steps)
+func criticalPathEvents(chain []*Step) []traceEvent {
 	out := make([]traceEvent, 0, len(chain))
 	for _, s := range chain {
 		ts, dur := stepSpan(s)
@@ -223,7 +221,7 @@ func criticalPathEvents(steps []stepMetric) []traceEvent {
 
 // actionCountEvents samples how many steps, and how many local steps, run at
 // each step boundary.
-func actionCountEvents(steps []*stepMetric) []traceEvent {
+func actionCountEvents(steps []*Step) []traceEvent {
 	type edge struct {
 		ts    int64
 		delta int
@@ -232,7 +230,7 @@ func actionCountEvents(steps []*stepMetric) []traceEvent {
 	edges := make([]edge, 0, 2*len(steps))
 	for _, s := range steps {
 		ts, dur := stepSpan(s)
-		local := s.strategy() == "local"
+		local := s.Runner == RunnerLocal
 		edges = append(edges, edge{ts, 1, local}, edge{ts + dur, -1, local})
 	}
 	sort.Slice(edges, func(i, j int) bool {
