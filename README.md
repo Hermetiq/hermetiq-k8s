@@ -26,8 +26,9 @@ alongside this guide.
 for [GKE](.claude/skills/on-prem-gke-install/SKILL.md) and
 [Amazon EKS](.claude/skills/on-prem-eks-install/SKILL.md). Claude Code loads
 them automatically when you run it in your clone; with another assistant, point
-it at the skill file. Check out the release tag you are installing so the
-skill matches the charts.
+it at the skill file. Check out the Hermetiq chart's release tag from the
+[Supported chart bundle](#supported-chart-bundle) (`hermetiq-v<version>`, from
+`hermetiq-v1.2.1`) so the skills, guides and starter values match the charts.
 
 ## Contents
 
@@ -268,7 +269,7 @@ This guide uses the following chart bundle:
 
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
-| Hermetiq |       `1.2.0` |             `1.2.0` |
+| Hermetiq |       `1.2.1` |             `1.2.0` |
 | Buildbarn |       `1.2.0` |     `v1.2.0-beta.1` |
 | BB Worker Operator |       `1.1.0` |            `v1.1.1` |
 
