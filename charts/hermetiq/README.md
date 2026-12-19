@@ -2767,7 +2767,10 @@ one of `jwksUrl`, `jwksInline` (JSON string), or `existingSecret` with optional
 `groupsClaim`, `nameClaim`, `allowedAlgs` and refresh durations apply independently. Preserve
 existing IDs; reserve separate nonempty prefixes for distinct issuers. Project
 and groups claims are optional for CI credentials; current project grants still
-control authorization. The API sidecar delegates verification to the core in
+control authorization. For what `userIdClaim` and `nameClaim` change in the
+User field of builds, see
+[Identity and display names](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/entra-id.md#identity-and-display-names).
+The API sidecar delegates verification to the core in
 profile mode and strips asserted identity/XFCC. Secret directory mounts permit
 key rotation; inline keys require a rollout. See
 [`custom-values/hermetiq-values-entra.yaml`](https://github.com/Hermetiq/hermetiq-k8s/blob/main/custom-values/hermetiq-values-entra.yaml)
