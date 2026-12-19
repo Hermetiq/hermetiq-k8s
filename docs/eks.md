@@ -29,6 +29,7 @@ the console all work. The steps below say what must exist, not how to make it.
 | The EBS CSI driver and a `gp3` StorageClass | EKS has **no default StorageClass**, so every volume in the starter values must name one | `kubectl get storageclass` |
 | metrics-server | EKS does not install it. Without it the HorizontalPodAutoscalers for the publisher and the OpenTelemetry Collector can't read CPU or memory | `kubectl top nodes` |
 | The AWS Load Balancer Controller | It builds the Network Load Balancer in front of the Gateway, with IP targets and fixed Elastic IPs. The controller built into Kubernetes makes a Classic Load Balancer by default | `kubectl -n kube-system get deploy aws-load-balancer-controller` |
+| NetworkPolicy enforcement | Grafana trusts its identity header from any Pod that can reach it; the starter's NetworkPolicy is what limits that to Hermetiq's Grafana proxy ([Grafana prerequisite](../charts/hermetiq/README.md#grafana-sso)). The VPC CNI ships with enforcement off: turn it on with the `vpc-cni` add-on setting `enableNetworkPolicy: "true"` ([AWS guide](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy-configure.html)), or use another CNI that enforces policies | `kubectl -n kube-system get ds aws-node -o jsonpath='{.spec.template.spec.containers[?(@.name=="aws-eks-nodeagent")].args}'` shows `--enable-network-policy=true` |
 | cert-manager with an issuer, or a TLS Secret you provide | The Gateway listener terminates TLS with a wildcard certificate for your domain | `kubectl get clusterissuer` |
 | EKS Pod Identity (or IRSA) | Gives the Hermetiq Pods access to S3 without stored keys | `kubectl -n kube-system get ds eks-pod-identity-agent` |
 | PostgreSQL 16 or newer with `pg_partman` | See [PostgreSQL on RDS](#postgresql-on-rds) | |
@@ -107,6 +108,11 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
   --resolve dashboard.example.com:443:<address> https://dashboard.example.com/
 ```
 
+Before Hermetiq is installed the Gateway has no routes, so every address
+should answer `404`. Once Hermetiq's routes are accepted, each should answer
+`302`, a redirect to your identity provider. An address that hangs has no
+healthy target in its zone; see [Troubleshooting](#troubleshooting).
+
 ## PostgreSQL on RDS
 
 RDS for PostgreSQL 16 includes `pg_partman`, and the Hermetiq bootstrap Job
@@ -145,7 +151,7 @@ zone where its volume was created.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| PVCs stay `Pending` with no StorageClass | EKS has no default StorageClass | Set `storageClassName: gp3` on the volume (see [Values for EKS](#values-for-eks)) |
+| PVCs stay `Pending` with no StorageClass | EKS has no default StorageClass | Set `storageClassName: gp3` on the volume (see [Values for EKS](#values-for-eks)). A StatefulSet's claim templates can't change in place: for Buildbarn storage, follow [Recreate the Storage StatefulSet](buildbarn-storage-operations.md#recreate-the-storage-statefulset) and then delete only the claims still `Pending`, by name; never delete a `Bound` claim |
 | HPA events `failed to get cpu utilization` | metrics-server is not installed | Install it, for example as the `metrics-server` EKS add-on |
 | One of the NLB's addresses accepts no connections | No healthy target in that address's zone | Enable cross-zone load balancing (see the annotation above) |
 | Builds or log streams drop after about six minutes of quiet | NLB idle timeout | Raise `tcp.idle_timeout.seconds` on the 443 listener |

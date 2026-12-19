@@ -13,8 +13,17 @@ entry says so; the failure mode is kept because older releases still show it.
 **Fix:** name the class on every volume (`gp3`). vmselect's cache volume is
 created by the VictoriaMetrics operator, so it needs
 `vmcluster.spec.vmselect.storage.volumeClaimTemplate.spec.storageClassName`.
-A StatefulSet keeps its old claim template, so after fixing the values delete
-the Pending claims and their Pods (by name) so they are recreated.
+
+Then get the claims recreated. Delete only claims that are `Pending`, by name,
+and never a `Bound` one:
+
+- **VictoriaMetrics:** the operator applies the new claim template. Delete the
+  Pending claims and their Pods so they come back with the class.
+- **Buildbarn storage and other Helm-managed StatefulSets:** the claim
+  template can't change in place, and the Buildbarn chart refuses the upgrade.
+  Deleting a Pod and its claim only brings the old class back. Follow
+  `docs/buildbarn-storage-operations.md`, "Recreate the Storage StatefulSet",
+  then delete the Pending claims and their Pods.
 
 ## 2. HPAs report `failed to get cpu utilization`
 

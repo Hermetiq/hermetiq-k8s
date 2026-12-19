@@ -199,21 +199,30 @@ def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_
             override_path.write_text(yaml.safe_dump(inline_overrides))
             cmd.extend(["-f", str(override_path)])
         output = subprocess.check_output(cmd, text=True)
+        objects = [obj for obj in yaml.safe_load_all(output) if obj]
         config_data = next(
             obj["data"]
-            for obj in yaml.safe_load_all(output)
-            if obj
-            and obj.get("kind") == "ConfigMap"
+            for obj in objects
+            if obj.get("kind") == "ConfigMap"
             and obj.get("metadata", {}).get("name") == config_map
         )
+        # FAILURE_DOMAIN reaches storage.jsonnet only through the storage
+        # StatefulSet's environment, so supply it only there and only when the
+        # rendered Pod gets it; any other config that read it would fail at
+        # startup.
+        storage_env = {
+            env.get("name")
+            for obj in objects
+            if obj.get("kind") == "StatefulSet"
+            for container in obj["spec"]["template"]["spec"].get("containers", [])
+            for env in container.get("env") or []
+        }
         for name, content in config_data.items():
             (tmpdir / name).write_text(content)
 
         validated = {}
         ext_vars = {
             "POD_NAME": "pod-0",
-            # Set from the storage pod's zone label when storage.replication is on.
-            "FAILURE_DOMAIN": "zone-a",
             "POD_IP": "10.0.0.1",
             "DB_CONNECTION_STRING": "postgres://buildbarn:secret@postgres:5432/buildbarn",
             "K8S_LOCAL_NODE_IP": "10.0.0.2",
@@ -225,8 +234,11 @@ def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_
         for filename, (fqn, reg) in CONFIG_SPECS.items():
             if filename not in config_data:
                 continue
+            file_vars = ext_vars
+            if filename == "storage.jsonnet" and "FAILURE_DOMAIN" in storage_env:
+                file_vars = {**ext_vars, "FAILURE_DOMAIN": "zone-a"}
             rendered_json = json.loads(
-                _jsonnet.evaluate_file(str(tmpdir / filename), ext_vars=ext_vars)
+                _jsonnet.evaluate_file(str(tmpdir / filename), ext_vars=file_vars)
             )
             if filename == "scheduler.jsonnet" and scheduler_registry is not None:
                 reg = scheduler_registry
@@ -504,6 +516,31 @@ for cf in custom_files:
     )
 base_values = repo_root / "custom-values" / "buildbarn-values.yaml"
 ssd_overlay = repo_root / "custom-values" / "buildbarn-values-local-ssd-block.yaml"
+ha_overlay = repo_root / "custom-values" / "buildbarn-values-ha.yaml"
+if base_values.exists() and ha_overlay.exists():
+    # The HA overlay goes last on an existing install; it must keep the
+    # operator's shard count rather than reset it.
+    with tempfile.TemporaryDirectory() as tmpdir:
+        ten_shards = pathlib.Path(tmpdir) / "ten-shards.yaml"
+        ten_shards.write_text(yaml.safe_dump({"storage": {"replicas": 10}}))
+        layered = [base_values, ten_shards, ha_overlay]
+        ten = render_and_validate(
+            "overlay-buildbarn-values+ten-shards+ha", value_files=layered,
+            scheduler_registry=fork_registry, strip_replication=True,
+        )
+        cmd = ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn"]
+        for vf in layered:
+            cmd.extend(["-f", str(vf)])
+        rendered = subprocess.check_output(cmd, text=True)
+    storage_replicas = [
+        obj["spec"]["replicas"] for obj in yaml.safe_load_all(rendered)
+        if obj and obj.get("kind") == "StatefulSet" and obj["metadata"]["name"] == "storage"
+    ]
+    assert storage_replicas == [10], storage_replicas
+    assert "failureDomain" in ten["storage.jsonnet"], "the HA overlay enables replication with a failure domain"
+    shards = {m for m in json.dumps(ten["frontend.jsonnet"]).split('"') if m.startswith("storage-") and ".storage" in m}
+    assert len(shards) == 10, sorted(shards)
+    print("PASS HA overlay keeps ten shards")
 if base_values.exists() and ssd_overlay.exists():
     render_and_validate("overlay-buildbarn-values+local-ssd-block", value_files=[base_values, ssd_overlay])
 

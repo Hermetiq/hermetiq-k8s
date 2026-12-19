@@ -399,16 +399,18 @@ This is a two-layer system worth understanding precisely:
 - **Authorization** (the three `*Authorizer.mode` settings) is the actual
   gate, checking whether that metadata is present.
 
-So closing this out is just:
+So closing this out is just (the authorizers are under `frontend`, as in
+`custom-values/buildbarn-values.yaml`):
 ```yaml
-actionCache:
-  putAuthorizer:
+frontend:
+  actionCache:
+    putAuthorizer:
+      mode: requireCanWriteToCache
+  contentAddressableStorage:
+    putAuthorizer:
+      mode: requireCanWriteToCache
+  executeAuthorizer:
     mode: requireCanWriteToCache
-contentAddressableStorage:
-  putAuthorizer:
-    mode: requireCanWriteToCache
-executeAuthorizer:
-  mode: requireCanWriteToCache
 ```
 with `frontend.jwks` already configured (issuer/audience) — no Auth0-side
 change required. Verify both directions with a real Bazel invocation: no

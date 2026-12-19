@@ -48,7 +48,9 @@ path; `<pr-worktree>` below means the worktree directory created here.
 For a released install, follow the repository README and use the pinned OCI
 charts at `oci://ghcr.io/hermetiq/`, at the versions in its "Supported chart
 bundle" table; the three charts are only supported together. Clone
-hermetiq-k8s at the matching release tag so the docs and starter values match. For an unreleased PR, use all three chart
+hermetiq-k8s at the Hermetiq chart's release tag from that table (for example
+`hermetiq-v1.2.1`, the first with this skill and `buildbarn-values-ha.yaml`)
+so the docs and starter values match. For an unreleased PR, use all three chart
 directories and supporting files from the same worktree so the bundle stays
 internally consistent:
 
@@ -210,6 +212,19 @@ gateway:
   # With kgateway, gateway-kgateway.yaml turns it off; downstream tuning is a kgateway ListenerPolicy.
   clientTrafficPolicy:
     enabled: true
+```
+
+The starters address in-cluster services in the `hermetiq` namespace:
+`nats.url`, `redis.host`, `otel.endpoint` and `victoriaMetrics.baseUrl` in
+`hermetiq-values.yaml`, `hosts.otel` in `buildbarn-values.yaml`, the
+VictoriaMetrics write URL in `otel-collector-values.yaml`, the frontend address
+in `project-settings.json`, and the Completed Action Logger and VictoriaMetrics
+addresses in each worker manifest under `rbeworkers/`. When those services run
+in `<namespace>`, point every one there. A leftover address still renders and
+silently sends data to another installation's services, so check none is left:
+
+```bash
+grep -rn --include='*.yaml' --include='*.json' '\.hermetiq\.svc' <environment>-custom-values/   # expect no output
 ```
 
 Hermetiq, Buildbarn and the identity provider each have an overlay in

@@ -36,8 +36,10 @@ resource; never use wildcards.
 
 Use the released OCI charts at `oci://ghcr.io/hermetiq/` and the chart bundle
 in the README's "Supported chart bundle" table; the three charts are only
-supported together. Clone hermetiq-k8s at the matching release tag (for
-example `hermetiq-v1.2.0`) so the docs and `custom-values/` match the charts.
+supported together. Clone hermetiq-k8s at the Hermetiq chart's release tag
+from that table (for example `hermetiq-v1.2.1`, the first with this skill,
+`docs/eks.md` and `buildbarn-values-ha.yaml`) so the docs and `custom-values/`
+match the charts.
 
 Copy the starter values into a directory of the user's own, as the README
 describes (`cp -R custom-values my-custom-values`), and edit only that copy.
@@ -54,6 +56,10 @@ kubectl get storageclass            # a gp3 class from the EBS CSI driver; EKS h
 kubectl top nodes                   # fails without metrics-server
 kubectl -n kube-system get deploy aws-load-balancer-controller
 kubectl -n kube-system get ds eks-pod-identity-agent
+# NetworkPolicy enforcement, which Grafana's SSO boundary depends on. Expect
+# --enable-network-policy=true (VPC CNI, off by default), or another CNI that
+# enforces policies. Don't install the Grafana starter without it.
+kubectl -n kube-system get ds aws-node -o jsonpath='{.spec.template.spec.containers[?(@.name=="aws-eks-nodeagent")].args}'
 kubectl get clusterissuer           # or a TLS Secret the user will provide
 kubectl auth can-i '*' '*' --all-namespaces
 ```
@@ -98,11 +104,15 @@ Apply the list in `docs/eks.md`, "Values for EKS", to the copied values:
   ServiceAccount and `artifactStorage.s3.region`.
 - Add `buildbarn-values-ha.yaml` for storage replication and scheduler
   handover unless the user explicitly doesn't want them.
+- If the namespace isn't `hermetiq`, change every `.hermetiq.svc` address in
+  the copied values, worker manifests and `project-settings.json` to it; a
+  leftover one still renders and sends data to another installation.
 
 Then look for leftover placeholders across every values file you will pass:
 
 ```bash
 grep -nE '<[A-Za-z-]+>|example\.com' *-values*.yaml
+grep -rn --include='*.yaml' --include='*.json' '\.hermetiq\.svc' .   # only if the namespace isn't hermetiq
 ```
 
 ## 4. Gateway and load balancer
@@ -118,7 +128,7 @@ user:
 - Subnet and Elastic IP allocation IDs in matching order, if they want fixed
   addresses.
 
-Verify every load balancer address before anyone touches DNS:
+Check that every load balancer address answers over TLS:
 
 ```bash
 kubectl -n <namespace> wait --for=condition=Programmed gateway/hermetiq-gateway --timeout=6m
@@ -126,8 +136,9 @@ aws elbv2 describe-load-balancers --query "LoadBalancers[?contains(DNSName,'<hos
 curl -sS -o /dev/null -w '%{http_code}\n' --resolve dashboard.<domain>:443:<address> https://dashboard.<domain>/
 ```
 
-Expect a redirect to the identity provider from every address. One that
-hangs is the cross-zone problem.
+No application routes exist yet, so expect `404` from every address after a
+good TLS handshake. One that hangs is the cross-zone problem. The redirect to
+the identity provider is checked in step 7, once Hermetiq's routes exist.
 
 ## 5. Shared services
 
@@ -171,11 +182,14 @@ record that they are temporary.
 
 ```bash
 kubectl -n <namespace> get pods          # all Running and Ready
-kubectl -n <namespace> get httproutes,grpcroutes -o wide
+kubectl -n <namespace> get httproutes,grpcroutes -o wide   # every route Accepted
 kubectl -n <namespace> logs deploy/grpc-api -c api | grep 'license:' | tail -2
 kubectl -n <namespace> get rbeworkers
 kubectl get hpa -A                       # targets show numbers, not <unknown>
 ```
+
+Before anyone changes DNS, rerun the step 4 `curl` against every load
+balancer address: each should now redirect (`302`) to the identity provider.
 
 Then sign in to the dashboard, download the credential helper from its
 getting-started page, and run a small remote build. Check that the build appears in the
