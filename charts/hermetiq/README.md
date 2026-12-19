@@ -172,7 +172,8 @@ Required for some installs:
 - [ ] With Buildbarn in the cluster: its workers' pod CIDR and the
   VictoriaMetrics query URL; see
   [Co-installing with Buildbarn](#co-installing-with-buildbarn).
-- [ ] At high build volume: an object-storage bucket and workload identity, or
+- [ ] At high build volume, above about TBD builds a day: an object-storage
+  bucket and workload identity, or
   S3 access keys in a Secret, for build logs; see
   [Progress log storage](#progress-log-storage).
 
@@ -1105,6 +1106,9 @@ later, update `public.part_config`. Do not change `partition_interval` in
 place, because a different interval requires rebuilding the affected
 partition set.
 
+`bootstrap.retentionDays` is what sets the database's disk: see Database
+disk in the
+[sizing guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/sizing-guide.md#hermetiq-ingest-and-database).
 Size these for your expected ingest before the first install.
 [Large-scale deployments](#large-scale-deployments-and-high-throughput-ingest)
 has the partition arithmetic for long retention windows.
@@ -2763,7 +2767,10 @@ one of `jwksUrl`, `jwksInline` (JSON string), or `existingSecret` with optional
 `groupsClaim`, `nameClaim`, `allowedAlgs` and refresh durations apply independently. Preserve
 existing IDs; reserve separate nonempty prefixes for distinct issuers. Project
 and groups claims are optional for CI credentials; current project grants still
-control authorization. The API sidecar delegates verification to the core in
+control authorization. For what `userIdClaim` and `nameClaim` change in the
+User field of builds, see
+[Identity and display names](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/entra-id.md#identity-and-display-names).
+The API sidecar delegates verification to the core in
 profile mode and strips asserted identity/XFCC. Secret directory mounts permit
 key rotation; inline keys require a rollout. See
 [`custom-values/hermetiq-values-entra.yaml`](https://github.com/Hermetiq/hermetiq-k8s/blob/main/custom-values/hermetiq-values-entra.yaml)
@@ -4127,8 +4134,8 @@ To work out the numbers from your own workload, start with the
 1. **Progress logs.** By default, build stdout and stderr chunks are written
    as `BYTEA` rows into `public.progresses`. Under heavy CI concurrency,
    progress rows account for 80–90% of PostgreSQL write throughput, WAL
-   volume, and disk I/O. Move them to object storage; see
-   [Progress log storage](#progress-log-storage).
+   volume, and disk I/O. Above about TBD builds a day, move them to object
+   storage; see [Progress log storage](#progress-log-storage).
 
 2. **Partition count.** Choose `app.streamPartitionCount` before production
    traffic starts and give Buildbarn's
@@ -4467,6 +4474,55 @@ kubectl -n hermetiq create job \
 A `*_default` table that is still present after a maintenance run could not
 be dropped within its lock timeout. The Job log shows the sessions that held
 the lock, and the next run retries the drop.
+
+#### Bytes per build
+
+A week after go-live, measure how much disk each build takes, table by table.
+The query adds up the partitions of the last seven complete days, including
+their indexes, and divides by the builds that started in the hours those
+partitions cover:
+
+```sql
+WITH win AS (
+  SELECT date_trunc('day', now()) - interval '7 days' AS lo,
+         date_trunc('day', now()) AS hi
+),
+parts AS (
+  SELECT c.parent_table, p.oid,
+         substring(pg_get_expr(p.relpartbound, p.oid)
+                   FROM 'FROM \(''([^'']+)''\)')::timestamptz AS lo,
+         substring(pg_get_expr(p.relpartbound, p.oid)
+                   FROM 'TO \(''([^'']+)''\)')::timestamptz AS hi
+  FROM public.part_config c
+  JOIN pg_inherits i ON i.inhparent = to_regclass(c.parent_table)
+  JOIN pg_class p ON p.oid = i.inhrelid
+  WHERE pg_get_expr(p.relpartbound, p.oid) <> 'DEFAULT'
+),
+per_table AS (
+  SELECT parts.parent_table, sum(pg_total_relation_size(parts.oid)) AS bytes,
+         min(parts.lo) AS lo, max(parts.hi) AS hi
+  FROM parts, win
+  WHERE parts.lo >= win.lo AND parts.hi <= win.hi
+  GROUP BY parts.parent_table
+),
+hourly AS (
+  SELECT date_trunc('hour', start_time) AS h, count(*) AS n
+  FROM public.invocations, win
+  WHERE start_time >= win.lo AND start_time < win.hi
+  GROUP BY 1
+)
+SELECT t.parent_table,
+       pg_size_pretty(t.bytes) AS size,
+       pg_size_pretty(round(t.bytes / NULLIF(
+         (SELECT sum(n) FROM hourly WHERE h >= t.lo AND h < t.hi), 0))) AS per_build
+FROM per_table t
+ORDER BY t.bytes DESC;
+```
+
+Add up `per_build` and use it in the sizing guide's database disk formula. A
+table with no rows in the window doesn't appear. The query reads only
+catalog sizes and one week of `public.invocations`; run it on a replica if
+you have one.
 
 ### Inspect NATS and the dead-letter queue
 
