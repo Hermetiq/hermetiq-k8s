@@ -23,3 +23,6 @@ my-custom-values/
 __pycache__/
 *.pyc
 
+
+# Agent worktrees; the install skills in .claude/skills/ are tracked.
+.claude/worktrees/

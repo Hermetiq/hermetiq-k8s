@@ -1,5 +1,5 @@
 # Starter overrides. Full chart defaults:
-# helm show values oci://ghcr.io/dragonflydb/dragonfly/helm/dragonfly --version v1.40.0
+# helm show values oci://ghcr.io/dragonflydb/dragonfly/helm/dragonfly --version v2.2.1
 command:
   - /bin/sh
   - -ec
@@ -9,7 +9,7 @@ command:
 extraArgs:
   - --cache_mode=true
   - --dbnum=4
-  - --logtostdout=true
+  - --logtostderr=true # v2 removed --logtostdout
   - --proactor_threads=4 # more threads requires more memory
 fullnameOverride: dragonfly
 passwordFromSecret:

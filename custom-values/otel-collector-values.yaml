@@ -1,5 +1,5 @@
 # Starter overrides. Full chart defaults:
-# helm show values open-telemetry/opentelemetry-collector --version 0.174.0
+# helm show values open-telemetry/opentelemetry-collector --version 0.185.0
 fullnameOverride: otel-collector
 mode: deployment
 replicaCount: 2
@@ -38,7 +38,7 @@ config:
           from_context: metadata.x-hermetiq-project-id
           action: upsert
   exporters:
-    otlphttp/victoriametrics:
+    otlp_http/victoriametrics:
       metrics_endpoint: http://vminsert-vmks.hermetiq.svc:8480/insert/0/opentelemetry/v1/metrics
       compression: gzip
       encoding: proto
@@ -51,4 +51,4 @@ config:
       metrics:
         receivers: [otlp]
         processors: [attributes/grpc_metadata, memory_limiter, batch]
-        exporters: [otlphttp/victoriametrics]
+        exporters: [otlp_http/victoriametrics]

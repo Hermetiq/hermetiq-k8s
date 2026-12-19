@@ -1,5 +1,5 @@
 # Starter overrides. Full chart defaults:
-# helm show values vm/victoria-metrics-k8s-stack
+# helm show values vm/victoria-metrics-k8s-stack --version 0.100.2
 alertmanager:
   enabled: false
 coreDns:
@@ -24,7 +24,7 @@ grafana:
   # v1 is still the storage format, so editing in the UI and saving the
   # exported JSON back into files/dashboards/ works as expected.
   image:
-    tag: "11.6.7"
+    tag: "11.6.10"
   grafana.ini:
     alerting:
       enabled: false
@@ -181,6 +181,11 @@ vmcluster:
         requests:
           cpu: 500m
           memory: 2Gi
+      # The operator gives vmselect a cache volume of the default StorageClass.
+      # storage:
+      #   volumeClaimTemplate:
+      #     spec:
+      #       storageClassName: gp3
     vmstorage:
       extraArgs:
         search.maxConcurrentRequests: "16"
@@ -202,6 +207,9 @@ vmcluster:
       storage:
         volumeClaimTemplate:
           spec:
+            # Without a default StorageClass (EKS has none), name one here and
+            # for vmselect's cache below, for example gp3.
+            # storageClassName: gp3
             resources:
               requests:
                 # Size from new series per day; worker pods dominate it. See

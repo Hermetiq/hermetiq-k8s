@@ -32,8 +32,10 @@ metadata:
     {{- include "hermetiq-core.labels" . | nindent 4 }}
 spec:
   routes:
+    # Only Bazel's build event service is public; the publisher's Completed
+    # Action Logger admits callers by network address.
     - conditions:
-        - prefix: /
+        - prefix: /google.devtools.build.v1.PublishBuildEvent/
       services:
         - name: {{ include "hermetiq-core.publisherName" . }}
           port: 50091
