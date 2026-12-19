@@ -237,6 +237,34 @@ render instead of losing blobs.
   volume, and they are kept for `bootstrap.retentionDays` like the rest of the
   data, so they are usually most of the disk too; see
   [Progress log storage](../charts/hermetiq/README.md#progress-log-storage).
+- **Database disk.** Disk grows with builds a day, how much each build writes,
+  and `bootstrap.retentionDays`. Each table drops a partition once it is older
+  than the retention, so a steady install levels off at about:
+
+  ```text
+  disk ≈ builds per day × bytes per build × retention days × 1.3
+  ```
+
+  The extra 30% covers table bloat, WAL and maintenance. Bytes per build vary
+  by an order of magnitude with log volume, test output and target count, so
+  treat these figures as a starting point, and measure your own install a week
+  after go-live with
+  [Bytes per build](../charts/hermetiq/README.md#bytes-per-build):
+
+  | Tables | Logs in PostgreSQL | Logs in object storage |
+  | --- | --- | --- |
+  | Build logs (`public.progresses`) | TBD MB | close to 0 |
+  | Other build-event tables (invocations, targets, actions, tests, files) | TBD MB | TBD MB |
+  | Buildbarn integration tables (cache events, remote actions), only with the Buildbarn chart's proxies | TBD MB | TBD MB |
+
+  At 1,200 builds a day, 30-day retention and logs in PostgreSQL, that comes
+  to about TBD GB. With logs in object storage it is about TBD GB, and the
+  bucket holds the logs instead.
+- **High build volume.** Above about TBD builds a day, build logs in
+  PostgreSQL pass 50 GB at the default 30-day retention: store them in object
+  storage. This threshold sizes disk; the
+  [deployment tiers](../charts/hermetiq/README.md#large-scale-deployments-and-high-throughput-ingest)
+  size ingest, so a Starter-tier install can still be high volume.
 - **Action Cache Hit Tracker.** It writes one record per cache hit. At thousands
   of hits a second it becomes the largest table, so size PostgreSQL for it before
   turning it on.
@@ -305,6 +333,7 @@ size and watch it as part of the build path.
 | Workers | An amd64 and an arm64 pool, each with two size classes | Average concurrency from remote execution minutes; maximums at about three times that |
 | Stream partitions | 10, on 5 NATS servers | Even R3 placement; ~40,000 invocations a day per partition |
 | PostgreSQL | 16 vCPU, 64 GiB, `4 hour` partitions, 30-day retention | ~67,000 invocations per partition; build logs in object storage |
+| PostgreSQL disk | About TBD TB | 400,000 builds a day × TBD MB × 30 days × 1.3, with logs in object storage |
 
 ### A lightly loaded cluster
 
@@ -332,8 +361,8 @@ Two weeks after go-live, check:
   evicts outputs before the Action Cache drops their results.
 - **CMS eviction age** stays at or above CS eviction age.
 - **NATS stream placement** is even across servers (`nats stream report`).
-- **PostgreSQL** connections, IOPS, and how far ahead each table's partitions
-  reach; see
+- **PostgreSQL** connections, IOPS, database bytes per build against your
+  plan, and how far ahead each table's partitions reach; see
   [Inspect database partitions](../charts/hermetiq/README.md#inspect-database-partitions).
 - **Worker CPU** per action against each pool's CPU per slot, and CPU
   throttling of the runner container; see
