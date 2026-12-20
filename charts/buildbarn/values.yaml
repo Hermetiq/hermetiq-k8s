@@ -236,8 +236,8 @@ images:
     pullPolicy: IfNotPresent
   oauth2Proxy:
     repository: quay.io/oauth2-proxy/oauth2-proxy
-    tag: v7.15.1
-    digest: ""
+    tag: v7.15.6
+    digest: "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
     pullPolicy: IfNotPresent
   # Hermetiq grpc-cache-proxy sidecar for the frontend (frontend.grpcCacheProxy).
   # Released public image; no imagePullSecret is required.
