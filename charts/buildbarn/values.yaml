@@ -360,6 +360,16 @@ security:
     # defaults, which is the right answer unless a policy says otherwise.
     cipherSuites: []
 
+# Go reads its CPU limit from the container's cgroup but not its memory limit,
+# so without GOMEMLIMIT the garbage collector lets the heap grow until the
+# container is OOMKilled. The chart sets GOMEMLIMIT to this percentage of each
+# Go container's resources.limits.memory: storage, frontend and its
+# grpc-cache-proxy sidecar, scheduler and its handover coordinator, browser
+# and its oauth2-proxy, remote asset and portal. A GOMEMLIMIT in a
+# component's env wins; containers without a memory limit get none. 0 turns
+# this off. Worker pools are set in their RbeWorker manifests.
+goMemLimitPercent: 90
+
 tracing:
   # Enables shared Buildbarn OTel tracing for storage, frontend, scheduler,
   # browser, workers, runners, and the optional remote asset service.
@@ -551,8 +561,6 @@ storage:
       cpu: 500m
       memory: 128Mi
   env: {}
-#    GOMEMLIMIT: 15GiB
-#    GOMAXPROCS: "7"
   # Key-location-map (KLM) capacity guard.
   #
   # Every bb-storage `local` store keeps a hash table mapping digest -> location
@@ -1417,9 +1425,6 @@ frontend:
     limits:
       cpu: "2"
       memory: 3Gi
-#  env:
-#    GOMEMLIMIT: 3GiB
-#    GOMAXPROCS: "2"
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null

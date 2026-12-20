@@ -1659,3 +1659,46 @@ false). Any other value is used as given; "" turns reload off.
 {{- $interval -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+A Kubernetes memory quantity ("3Gi", "512Mi", "2G", "1073741824") in bytes,
+or "" when it isn't one.
+*/}}
+{{- define "buildbarn.quantityBytes" -}}
+{{- $q := toString . -}}
+{{- $match := regexFind "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|Pi|k|K|M|G|T|P)?$" $q -}}
+{{- if $match -}}
+{{- $number := regexFind "^[0-9]+(\\.[0-9]+)?" $q -}}
+{{- $unit := trimPrefix $number $q -}}
+{{- $scale := dict "" 1.0 "Ki" 1024.0 "Mi" 1048576.0 "Gi" 1073741824.0 "Ti" 1099511627776.0 "Pi" 1125899906842624.0 "k" 1000.0 "K" 1000.0 "M" 1000000.0 "G" 1000000000.0 "T" 1000000000000.0 "P" 1000000000000000.0 -}}
+{{- printf "%.0f" (mulf (float64 $number) (index $scale $unit)) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+A GOMEMLIMIT env entry for a Go container: goMemLimitPercent of the
+container's resources.limits.memory, in MiB. Go reads its CPU limit from the
+container's cgroup but not its memory limit, so without this the garbage
+collector doesn't hold the heap under the limit and the container is
+OOMKilled first. Empty when goMemLimitPercent is 0, the container has no
+memory limit, or its env already sets GOMEMLIMIT (a map or a list of
+name/value entries). Call with (dict "root" $ "resources" ... "env" ...).
+*/}}
+{{- define "buildbarn.goMemLimitEnv" -}}
+{{- $percent := int (default 0 .root.Values.goMemLimitPercent) -}}
+{{- $limit := ((.resources | default dict).limits | default dict).memory -}}
+{{- $explicit := false -}}
+{{- if kindIs "map" .env -}}
+{{- $explicit = hasKey .env "GOMEMLIMIT" -}}
+{{- else if kindIs "slice" .env -}}
+{{- range .env -}}{{- if eq (toString .name) "GOMEMLIMIT" -}}{{- $explicit = true -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- if and (gt $percent 0) $limit (not $explicit) -}}
+{{- $bytes := include "buildbarn.quantityBytes" $limit -}}
+{{- if $bytes -}}
+{{- $mib := div (mul (int64 $bytes) $percent) (mul 100 1048576) -}}
+- name: GOMEMLIMIT
+  value: {{ printf "%dMiB" $mib | quote }}
+{{- end -}}
+{{- end -}}
+{{- end -}}

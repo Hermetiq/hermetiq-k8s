@@ -99,6 +99,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
   - [Worker metric volume](#worker-metric-volume)
 - [Scheduling](#scheduling)
   - [Pod annotations](#pod-annotations)
+  - [Memory limits and GOMEMLIMIT](#memory-limits-and-gomemlimit)
 
 **Optional features**
 
@@ -2652,6 +2653,27 @@ expiration (`expireAfter`), spot or preemption interruption, node repair, or a
 manual node deletion; use NodePool disruption budgets and `expireAfter` for
 those. Changing a workload's annotations rolls that workload, and rolling
 storage restarts every shard in turn.
+
+
+### Memory limits and GOMEMLIMIT
+
+Go reads its CPU limit from the container's cgroup (Go 1.25 and later) but not
+its memory limit, so on its own its garbage collector lets the heap grow until
+Kubernetes OOMKills the container. The chart sets `GOMEMLIMIT` to
+`goMemLimitPercent` (90 by default) of each Go container's
+`resources.limits.memory`: storage, the frontend and its grpc-cache-proxy
+sidecar, the scheduler and its handover coordinator, the browser and its
+oauth2-proxy, remote asset and portal. With the defaults the frontend's 3Gi
+limit gives `GOMEMLIMIT=2764MiB`.
+
+- A `GOMEMLIMIT` in a component's `env` is used instead.
+- A container without a memory limit gets none.
+- `goMemLimitPercent: 0` turns this off.
+
+`GOMEMLIMIT` is a soft limit: it makes the collector work harder near the
+limit, but a heap that really needs more memory is still OOMKilled, so raise
+`resources.limits.memory` for that. Worker pools are not part of this chart;
+set `GOMEMLIMIT` in their `RbeWorker` manifests.
 
 ## Frontend read cache
 
