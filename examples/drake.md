@@ -21,7 +21,12 @@ deploy a dedicated worker pool for it:
 
 Apply that worker after the Buildbarn chart has rendered the shared
 `buildbarn-worker-config` ConfigMap, then set its `images.runner` to your
-published `<registry>/drake-runner@sha256:<digest>`.
+published `<registry>/drake-runner@sha256:<digest>`. Hermetiq publishes the
+image built from this directory for the tested revision:
+
+```text
+us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/drake-runner@sha256:55343183a790f3f243da4e8af30a832cb280a6e26a069e02bfc14e4b4e3d2beb
+```
 
 ### Remote execution platform
 
@@ -37,6 +42,10 @@ Drake checkout:
 # rbe/BUILD.bazel
 platform(
     name = "linux_x86_64",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
     exec_properties = {
         "container-image": "docker://<registry>/drake-runner@sha256:<digest>",
     },
@@ -97,7 +106,26 @@ build:hermetiq --remote_retries=5
 build:hermetiq --remote_retry_max_delay=30s
 build:hermetiq --remote_download_outputs=minimal
 build:hermetiq --remote_local_fallback=false
+build:hermetiq --jobs=200
 ```
+
+Without the platform's `constraint_values`, no C++ toolchain matches it and
+analysis fails with `No matching toolchains found`. `--jobs=200` keeps a
+dozen 11-action workers busy; Bazel's default is the client's core count.
+
+Drake's `.bazelrc` imports `gen/environment.bazelrc`, which defines
+`--config=clang`. Drake's `setup/install_prereqs` writes it along with the
+client's packages; on a client that already has Drake's prerequisites,
+including Clang 20, the file holds:
+
+```bazelrc
+common:clang --repo_env=CC=clang-20
+build:clang --action_env=CC=clang-20
+build:clang --host_action_env=CC=clang-20
+```
+
+and `gen/python_version.txt` holds the client's Python version, for example
+`3.12`.
 
 The longer `--bes_timeout` and `--remote_timeout` (600s, versus 120s in the
 smaller examples above) accommodate Drake's build size — tens of thousands of
@@ -106,16 +134,17 @@ actions in a full build.
 ### Build Targets
 
 ```bash
-bazel build --config=hermetiq --config=clang //...
+bazel build --config=hermetiq --config=clang --keep_going //...
 ```
 
 ### Status
 
-This configuration has not yet completed a full
-`bazel build --config=clang //...`. The latest full-build attempt reached
-56,514 of 63,895 reported actions (7,288 remote executions) before failing on
-a GNU Fortran driver lookup (`f951`) that a newer `drake-runner-image`
-revision addresses; that fix has not yet been confirmed by another full run.
-Individual remote actions (compiles, links) succeed against the worker pool
-above, which proves the endpoints, credentials, remote instance, and platform
-selection are working end to end.
+On 2026-12-20 `bazel build --config=hermetiq --config=clang --keep_going //...`
+at the tested revision ran 12,415 actions remotely in about five minutes on
+twelve workers and built every target except those that need Drake's Rust
+toolchain. That toolchain downloads
+`zlib1g_1.3.dfsg-3.1ubuntu2.1_amd64.deb` from `archive.ubuntu.com`, which now
+returns 404, so `//tools/workspace/crate_universe:upgrade` and the Rust
+targets fail to load at this revision on any cluster; use `--keep_going` to
+build the rest. The GNU Fortran `f951` failure of earlier attempts did not
+recur with the current `drake-runner-image`.

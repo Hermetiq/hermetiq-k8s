@@ -1,6 +1,7 @@
 # envoy
 
 - repository: https://github.com/envoyproxy/envoy
+- latest tested revision: 250a2ccdca3030dd25edb150f13f2fe37e984966 (Bazel 9.3.3)
 - historical validation revision: 60b28d7983a6eb1f10003217c43025f22fe24d43
 
 ## Bazel Version
@@ -145,8 +146,16 @@ bazel test //test/common/... \
   -//test/common/quic:envoy_quic_client_stream_test \
   -//test/common/quic:envoy_quic_utils_test \
   -//test/extensions/dynamic_modules/http:integration_test \
-  -//test/extensions/filters/listener/original_dst:original_dst_integration_test
+  -//test/extensions/filters/listener/original_dst:original_dst_integration_test \
+  -//test/common/filesystem:filesystem_impl_test \
+  -//test/common/filesystem:watcher_impl_test
 ```
+
+The last two need a native build directory. The Envoy pool runs actions in
+Buildbarn's virtual build directory, which doesn't update file access times
+(`filesystem_impl_test` checks them) or deliver inotify events
+(`watcher_impl_test` waits for them and times out). At the latest tested
+revision the other 517 tests pass.
 
 ### Troubleshooting
 

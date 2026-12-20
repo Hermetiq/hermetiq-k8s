@@ -7,6 +7,7 @@ container-dependent workflows.
 
 ## Table of Contents
 
+- [Latest validation](#latest-validation)
 - [Chromium (Siso)](#chromium-siso)
 - [macOS Workers](#macos-workers)
 - [CI exit codes](#ci-exit-codes)
@@ -20,6 +21,26 @@ container-dependent workflows.
 - [dagger (persistent workers)](#dagger-persistent-workers)
 - [drake](#drake)
 - [envoy](#envoy)
+
+## Latest validation
+
+On 2026-12-20 each example below ran from a Linux x86-64 client against one
+Hermetiq install on Amazon EKS 1.37 (Buildbarn chart 1.2.0, its
+`v1.2.0-beta.1` images, Microsoft Entra ID sign-in), with
+`--remote_cache_compression` on every build. Chromium and the macOS workers
+were not run.
+
+| Example | Revision | Result |
+|---|---|---|
+| CI exit codes | this repository | 6 of 6 wrapper tests pass |
+| abseil-cpp | 267879b | 239 of 239 tests pass |
+| bazel-examples | 51f2529 | Go stages 1-3 (Bazel 8.5.0) and Rust 01-09 build; Bazel 7.4 can't use this Buildbarn ([why](bazel-examples.md)) |
+| rules_itest | this repository | 8 of 8 tests pass on the size-class pools |
+| Testcontainers | this repository | 2 of 2 tests pass on the Docker-in-Docker pool, and on the Sysbox pool with `buildbarn-sysbox-runner` 0.2.0 |
+| dagger (persistent workers) | 57d07f7 | Builds |
+| codex | db5781a | 110 of 112 tests pass; see [codex](codex.md#known-test-failures) |
+| envoy | 250a2cc | 517 of 519 tests pass; the other two need a native build directory ([envoy](envoy.md#build-targets)) |
+| drake | c72e0af | Everything builds except the targets that need drake's Rust toolchain, whose download is gone upstream ([drake](drake.md#status)) |
 
 ## Chromium (Siso)
 
