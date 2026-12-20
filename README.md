@@ -270,7 +270,7 @@ This guide uses the following chart bundle:
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
 | Hermetiq |       `1.2.1` |             `1.2.0` |
-| Buildbarn |       `1.2.0` |     `v1.2.0-beta.1` |
+| Buildbarn |       `1.2.1` |     `v1.2.0-beta.1` |
 | BB Worker Operator |       `1.1.0` |            `v1.1.1` |
 
 Buildbarn `v1.2.0-beta.1` is built from Hermetiq's forks of
