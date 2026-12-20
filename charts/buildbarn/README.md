@@ -2161,6 +2161,10 @@ scheduler:
 ```
 
 [Pod annotations](#pod-annotations) lists what the annotation does not block.
+Adding or removing a queue, or changing the action router, doesn't restart
+the scheduler while
+[configuration reload](#optional-configuration-reload-and-scheduler-handover)
+is on, which is the default with the chart's scheduler image.
 To restart the scheduler without losing the queue, see
 [Upgrade the Buildbarn scheduler while builds run](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md).
 
@@ -2173,15 +2177,22 @@ section lists what the chart requires.
 > **Experimental.** Scheduler handover, including running a standby, may change in
 > a future release, as may its values and images.
 
-Both features are disabled by default. They retain inline routing, the normal
-pod permissions and restart strategy unless you explicitly opt in:
+Reload is on by default with the chart's scheduler image; handover is off.
+`scheduler.configurationReloadInterval` defaults to `auto`, which is `30s`
+with Hermetiq's scheduler image and off with upstream's
+`ghcr.io/buildbarn/bb-scheduler` or with a fork image built without CDC
+support (`scheduler.handover.cdcCompatibleFork: false`). Set an interval to
+choose it, or `""` for inline routing and a restart on every queue change:
 
 ```yaml
 scheduler:
-  configurationReloadInterval: ""
+  configurationReloadInterval: auto  # the default; "" turns reload off
   handover:
     enabled: false
 ```
+
+Turning reload on or off is itself a scheduler setting, so the first upgrade
+to chart 1.2.1 rolls the scheduler once, as does setting the value to `""`.
 
 The chart's default scheduler image, Hermetiq's build of `bb-remote-execution`,
 supports these options; upstream's does not. Handover also runs a
@@ -2210,10 +2221,9 @@ configuration contract; it does not substitute for testing the particular
 scheduler/coordinator binaries selected in your environment.
 
 ```yaml
-# Environment-specific opt-in, using the chart's default scheduler and
-# coordinator images.
+# Environment-specific opt-in to handover, using the chart's default scheduler
+# and coordinator images. Reload is already on.
 scheduler:
-  configurationReloadInterval: 30s
   handover:
     enabled: true
     cdcCompatibleFork: true

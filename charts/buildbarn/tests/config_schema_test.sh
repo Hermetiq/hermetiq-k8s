@@ -242,6 +242,11 @@ def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_
             )
             if filename == "scheduler.jsonnet" and scheduler_registry is not None:
                 reg = scheduler_registry
+            elif filename == "scheduler.jsonnet" and "configurationReloadInterval" in rendered_json:
+                # Reload is on by default with the chart's (fork) scheduler
+                # image, so the fork's schema applies; the upstream schema is
+                # checked by the reload-off case below.
+                reg = fork_registry
             validate_message(fqn, without_replication(rendered_json) if strip_replication else rendered_json, reg, f"{label}:{filename}")
             validated[filename] = rendered_json
         required = set(expected_files or ("storage.jsonnet", "frontend.jsonnet", "scheduler.jsonnet", "browser.jsonnet"))
@@ -255,6 +260,9 @@ ci_values = chart / "ci-values" / "ci.yaml"
 
 # 1. Default values (with ci-values image repository fixtures)
 defaults = render_and_validate("defaults", value_files=[ci_values])
+assert defaults["scheduler.jsonnet"].get("configurationReloadInterval") == "30s", "reload is on by default with the chart's scheduler image"
+reload_off = render_and_validate("defaults-reload-off", value_files=[ci_values], inline_overrides={"scheduler": {"configurationReloadInterval": ""}})
+assert "configurationReloadInterval" not in reload_off["scheduler.jsonnet"]
 assert all(server.get("stopGracefully") is True for server in defaults["frontend.jsonnet"]["grpcServers"])
 for name in ("initialSizeClassCache", "fileSystemAccessCache"):
     assert "persistent" in defaults["storage.jsonnet"][name]["backend"]["local"], name
@@ -744,7 +752,9 @@ fork_images = {"images": {
     name: {"repository": f"registry.example/fork/{image}", "tag": "20261215T142201Z-68a2ce6"}
     for name, image in (("storage", "bb-storage"), ("scheduler", "bb-scheduler"), ("worker", "bb-worker"), ("runnerInstaller", "bb-runner-installer"))
 }}
-replicated = {**fork_images, "storage": {
+# Reload, on by default with a fork scheduler, is another fork-only field;
+# turn it off so only the replication fields differ from the stock schema.
+replicated = {**fork_images, "scheduler": {"configurationReloadInterval": ""}, "storage": {
     "replicas": 4,
     "replication": {"enabled": True},
     "grpcServers": {"keepaliveEnforcementPolicy": policy},

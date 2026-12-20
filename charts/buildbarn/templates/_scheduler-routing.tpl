@@ -33,7 +33,7 @@
     {{- include "buildbarn.schedulerActionRouter" . }}
     {{- end }}
   },
-  {{- if or .Values.scheduler.configurationReloadInterval .Values.scheduler.predeclaredPlatformQueues }}
+  {{- if or (include "buildbarn.schedulerReloadInterval" .) .Values.scheduler.predeclaredPlatformQueues }}
   predeclaredPlatformQueues: [
     {{- range .Values.scheduler.predeclaredPlatformQueues }}
     {

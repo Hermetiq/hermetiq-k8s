@@ -422,6 +422,19 @@ tests:
       - failedTemplate:
           errorPattern: "scheduler.predeclaredPlatformQueues\\[0\\].platform properties are not sorted by name then value"
 
+  - it: leaves reload off by default with the upstream scheduler image
+    set:
+      images.scheduler.repository: ghcr.io/buildbarn/bb-scheduler
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: leaves reload off by default with a fork image built without CDC support
+    set:
+      images.scheduler.repository: us-docker.pkg.dev/example/bb-scheduler
+      scheduler.handover.cdcCompatibleFork: false
+    asserts:
+      - notFailedTemplate: {}
+
   - it: rejects configurationReloadInterval with the upstream scheduler image
     set:
       images.scheduler.repository: ghcr.io/buildbarn/bb-scheduler

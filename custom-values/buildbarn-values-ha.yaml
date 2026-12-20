@@ -48,6 +48,12 @@ scheduler:
     enabled: true
   podDisruptionBudget:
     enabled: true
+  # Apply changes to predeclaredPlatformQueues and actionRouter without
+  # restarting the scheduler (a new queue for a new worker pool, for example).
+  # Other scheduler settings, and an existing queue's size classes, still roll it.
+  # Chart 1.2.1 and later do this by default with the chart's scheduler image;
+  # chart 1.2.0 needs it set.
+  configurationReloadInterval: 30s
   handover:
     enabled: true
     cdcCompatibleFork: true

@@ -197,7 +197,7 @@ spec:
                 path: common.libsonnet
               - key: scheduler.jsonnet
                 path: scheduler.jsonnet
-              {{- if .Values.scheduler.configurationReloadInterval }}
+              {{- if include "buildbarn.schedulerReloadInterval" . }}
               - key: scheduler-routing.libsonnet
                 path: scheduler-routing.libsonnet
               {{- end }}

@@ -1548,27 +1548,29 @@ scheduler:
   #       sizeClasses: [1, 2]
   predeclaredPlatformQueues: []
   # Interval at which bb-scheduler re-reads its configuration and applies
-  # changes to predeclaredPlatformQueues and actionRouter without restarting
-  # (for example "30s" or "0.5s"). Use a positive duration in protobuf
-  # seconds notation; empty disables reloading. Zero, ms, m, and h are rejected.
+  # changes to predeclaredPlatformQueues and actionRouter without restarting.
+  # "auto" (the default) is 30s with Hermetiq's scheduler image, the chart's
+  # default, and off with upstream's ghcr.io/buildbarn/bb-scheduler, which
+  # rejects the option, or with a fork image built without CDC support
+  # (scheduler.handover.cdcCompatibleFork false). Set a positive duration in
+  # protobuf seconds notation (for example "30s" or "0.5s") to choose the
+  # interval, or "" to turn reload off. Zero, ms, m and h are rejected. An
+  # explicit interval with an upstream image fails the render.
   #
-  # REQUIRES a bb-scheduler image built from Hermetiq's fork of
-  # bb-remote-execution, including CDC contentAddressableStorage support, such
-  # as the default one (see scheduler.handover.cdcCompatibleFork).
-  # The upstream ghcr.io/buildbarn/bb-scheduler image
-  # rejects the configurationReloadInterval option and will not start.
-  #
-  # When set, those two settings move out of the scheduler's checksum/config
-  # annotation: changing them updates the mounted ConfigMap in place (the
-  # kubelet refreshes it within about a minute) and the scheduler applies the
-  # change on its next reload instead of the pod rolling. A reload is applied
-  # whole or not at all; a configuration that fails to evaluate is logged,
-  # counted in buildbarn_scheduler_configuration_reloads_total{result="Failure"},
-  # and the previous configuration stays in effect. Changing the sizeClasses of
-  # an existing predeclared queue still needs a restart
-  # (kubectl rollout restart); until then it is reported by
-  # buildbarn_scheduler_predeclared_platform_queues_pending_restart.
-  configurationReloadInterval: ""
+  # With reload on, those two settings move out of the scheduler's
+  # checksum/config annotation: changing them updates the mounted ConfigMap in
+  # place (the kubelet refreshes it within about a minute) and the scheduler
+  # applies the change on its next reload instead of the pod rolling. A reload
+  # is applied whole or not at all; a configuration that fails to evaluate is
+  # logged, counted in
+  # buildbarn_scheduler_configuration_reloads_total{result="Failure"}, and the
+  # previous configuration stays in effect. Changing the sizeClasses of an
+  # existing predeclared queue still needs a restart (kubectl rollout restart);
+  # until then it is reported by
+  # buildbarn_scheduler_predeclared_platform_queues_pending_restart. Turning
+  # reload on or off is itself a scheduler setting, so that upgrade rolls the
+  # scheduler once.
+  configurationReloadInterval: auto
   # Experimental: this may change in a future release.
   # Optional zero-downtime blue/green handover for scheduler rollouts (Phase 1).
   # Disabled by default; requires a compatible fork scheduler image and a

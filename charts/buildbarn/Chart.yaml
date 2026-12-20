@@ -12,6 +12,8 @@ annotations:
   artifacthub.io/displayName: Buildbarn Helm Chart
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
+    - kind: changed
+      description: "scheduler.configurationReloadInterval defaults to auto: 30s with Hermetiq's scheduler image (the chart default), so adding a queue or changing the action router no longer restarts the scheduler; off with upstream's ghcr.io/buildbarn/bb-scheduler or a fork built without CDC support. Set \"\" to turn reload off. The first upgrade to this version rolls the scheduler once. helm upgrade --reuse-values keeps 1.2.0's default of \"\", which leaves reload off; use --reset-then-reuse-values"
     - kind: security
       description: "browser.oauth2Proxy defaults to oauth2-proxy v7.15.6, pinned by digest, from v7.15.1. v7.15.2 to v7.15.6 fix authentication bypasses, among them skip-auth path matching and spoofed client-IP headers; the chart sets no skip-auth routes or trusted IPs, so its defaults behave as before"
     - kind: changed

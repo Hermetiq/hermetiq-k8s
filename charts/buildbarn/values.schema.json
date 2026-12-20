@@ -246,6 +246,7 @@
                 "type": "string",
                 "anyOf": [
                   {"const": ""},
+                  {"const": "auto"},
                   {"pattern": "^[0-9]{1,12}(\\.[0-9]{1,9})?s$", "not": {"pattern": "^0+(\\.0+)?s$"}}
                 ]
               },
