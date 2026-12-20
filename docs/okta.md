@@ -171,8 +171,11 @@ path, so keep the helper inside the workspace.
 
 - **MCP clients.** The MCP endpoint needs tokens whose audience is its own URL
   and a way for AI clients to register; the org authorization server issues
-  neither, and Okta's Dynamic Client Registration needs an API token. The
-  example values turn MCP off (`api.mcpAuthDisabled: true`).
+  neither, and Okta's Dynamic Client Registration needs an API token. So MCP
+  clients can't sign in: the endpoint stays up and refuses requests that
+  carry no valid token. Keep `api.mcpAuthDisabled` at `false`, as the example
+  values do. Setting it to `true` does not turn MCP off; it lets every Pod
+  that can reach the API use MCP as an administrator, without a token.
 - **CI.** These tokens belong to people. Give CI an identity of its own, for
   example its own signing keys as described in the Hermetiq chart README's
   [Independent publisher signing keys](../charts/hermetiq/README.md#independent-publisher-signing-keys-and-rotation).

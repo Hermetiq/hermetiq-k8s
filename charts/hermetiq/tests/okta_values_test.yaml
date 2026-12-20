@@ -1,0 +1,17 @@
+suite: Okta example values
+templates:
+  - templates/deployment-api.yaml
+values:
+  - ../ci-values/ci.yaml
+  - ../../../custom-values/hermetiq-values-okta.yaml
+tests:
+  # api.mcpAuthDisabled=true does not turn MCP off. It removes the external
+  # route and serves every caller that can reach the API on port 5150, any Pod
+  # in the cluster, as an administrator without a token. Okta's org
+  # authorization server can't sign MCP clients in, but the example values
+  # must still leave MCP authentication on.
+  - it: leaves MCP authentication on
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "MCP_AUTH_DISABLED")].value
+          value: "false"
