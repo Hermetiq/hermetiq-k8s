@@ -14,6 +14,7 @@ my-custom-values/
 
 # Per-user remote execution settings for the rules_itest example
 /examples/rules_itest/user.bazelrc
+/examples/testcontainers/user.bazelrc
 
 # OS / editor
 .DS_Store

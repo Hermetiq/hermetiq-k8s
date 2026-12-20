@@ -91,6 +91,21 @@ image pool, replace the final platform property with:
 --remote_default_exec_properties=pool=sizeclass
 ```
 
+### From macOS
+
+From a Mac, also build and run everything for Linux x86_64, the workers'
+platform. The hermetic LLVM toolchain from the patch above provides the
+platform and cross-compiles, so nothing else changes:
+
+```
+--platforms=@llvm//platforms:linux_x86_64
+--host_platform=@llvm//platforms:linux_x86_64
+--extra_execution_platforms=@llvm//platforms:linux_x86_64
+```
+
+Without them, Bazel builds the tools for the Mac and the Linux workers can't
+run them.
+
 ### Build Targets
 
 The following command should succeed provided that the configuration above is applied.
