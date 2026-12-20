@@ -7,6 +7,7 @@ container-dependent workflows.
 
 ## Table of Contents
 
+- [Before your first example](#before-your-first-example)
 - [Latest validation](#latest-validation)
 - [Chromium (Siso)](#chromium-siso)
 - [macOS Workers](#macos-workers)
@@ -21,6 +22,42 @@ container-dependent workflows.
 - [dagger (persistent workers)](#dagger-persistent-workers)
 - [drake](#drake)
 - [envoy](#envoy)
+
+## Before your first example
+
+Set up in this order, and check each step before the next:
+
+1. **Workers.** Each example names the worker pool it needs and the platform
+   properties that select it. Bazel's platform properties must match the
+   pool's exactly; a pool that runs a project's own image pins it by digest.
+2. **Platform.** The examples that build C++ or Java register a Linux x86-64
+   platform with OS and CPU constraints. From a Mac, the guides add
+   `--platforms`, `--host_platform` and `--extra_execution_platforms` so tools
+   are built for the workers, not the Mac.
+3. **Client settings.** Start from
+   [Bazel client settings](../docs/bazel-client-settings.md#starting-point).
+   Keep endpoints and the credential helper in a git-ignored `user.bazelrc`
+   that the workspace's `.bazelrc` loads with `try-import`, so every clone
+   and worktree shares the checked-in part.
+4. **Credentials.** Run the credential helper's `check` before the first
+   build; it gets a token for each endpoint.
+5. **One small target first,** then the whole example.
+
+Then confirm the actions really ran on the cluster. Bazel's summary line
+counts where each one ran, for example
+`INFO: 235 processes: 203 remote cache hit, 32 internal.` on a cached run, or
+`… 12415 remote.` on a fresh one. Counts under `linux-sandbox`,
+`darwin-sandbox` or `local` ran on the client.
+
+| Error | Cause | Fix |
+|---|---|---|
+| `No matching toolchains found` | The execution platform has `exec_properties` but no OS and CPU `constraint_values` | Add `@platforms//os:linux` and `@platforms//cpu:x86_64` to the platform ([drake](drake.md#remote-execution-platform)) |
+| `exec format error` | Tools were built for the client, a Mac, and sent to Linux workers | Add the platform flags from the example's "From macOS" section |
+| `FAILED_PRECONDITION: No workers exist for instance name prefix … platform {…}` | No pool advertises exactly those platform properties | Compare the properties in the error with the pool's `platformProperties` and the scheduler's `predeclaredPlatformQueues` |
+| Actions go to another provider, or `PERMISSION_DENIED` from one | The project's own `--config` sets `--remote_executor` after yours | Put your `--remote_executor` after that `--config` ([codex](codex.md#hermetiq-configuration)) |
+| `Failed to run command: Insufficient number of command arguments` | The runner image bakes in a `bb_runner` older than the workers | Rebuild it with the chart's runner installer ([Sysbox runner image](sysbox-runner-image/README.md)) |
+| `… 2.0 to 2.0, is not supported by the server, 2.3 to 2.12` | Bazel 7 speaks only Remote Execution API 2.0 | Use Bazel 8 or later ([bazel-examples](bazel-examples.md)) |
+| `UNAUTHENTICATED` or `PERMISSION_DENIED` on the first call | No token, an expired sign-in, or a user without the remote execution role | Run the credential helper's `check`, then its `login` |
 
 ## Latest validation
 
