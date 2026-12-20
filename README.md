@@ -391,7 +391,9 @@ Use your organization's OIDC provider (such as Auth0, Okta, or Microsoft Entra
 ID) when available. For Microsoft Entra ID, follow
 [Microsoft Entra ID](docs/entra-id.md): it covers the dashboard, builds, CI,
 Buildbarn and MCP clients, and replaces the two-application setup below. Its
-Buildbarn settings require chart 1.2.0 or later. For a
+Buildbarn settings require chart 1.2.0 or later. For Okta, follow
+[Okta](docs/okta.md): it covers the dashboard and builds; MCP is not yet
+covered. For a
 test or evaluation deployment when a corporate IdP is not ready yet, create a
 free Auth0 developer tenant and follow the
 [Auth0 setup runbook](docs/mcp-auth0-runbook.md).

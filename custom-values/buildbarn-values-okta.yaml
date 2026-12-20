@@ -1,0 +1,32 @@
+# Okta for the Buildbarn frontend. Layer this on top of your usual Buildbarn
+# values:
+#
+#   helm upgrade buildbarn ... -f buildbarn-values.yaml -f buildbarn-values-okta.yaml
+#
+# Replace the <...> placeholders. docs/okta.md explains the Okta applications
+# and groups these values come from.
+frontend:
+  jwks:
+    enabled: true
+    # Bazel's credential helper sends the ID token of the Okta native
+    # application, so its client ID is the audience. The chart builds the
+    # issuer and audience check from these two values.
+    issuer: https://<org>.okta.com
+    audience: <bazel-client-id>
+    # bb-storage reads keys from a file, and Okta rotates them, so keep the sync
+    # job on.
+    sync:
+      enabled: true
+      url: https://<org>.okta.com/oauth2/v1/keys
+    # Reads stay open (allowAnonymous: true, the default). Uploads, cache
+    # writes and remote execution need a token from a member of one of these
+    # groups: the base values' requireCanWriteToCache authorizers read this.
+    metadataExtractionExpression: >-
+      {"private": {"canWriteToCache":
+        contains(type(payload.groups) == 'array' && payload.groups || `[]`, '<hermetiq-builders-group>')
+        || contains(type(payload.groups) == 'array' && payload.groups || `[]`, '<hermetiq-admins-group>')}}
+
+browser:
+  # Buildbarn Browser signs in through the dashboard's Okta web application.
+  oauth2Proxy:
+    enabled: true
