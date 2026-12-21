@@ -34,10 +34,20 @@ spec:
                 name: {{ include "hermetiq-core.publisherName" . }}
                 port:
                   name: grpc
-            # Only Bazel's build event service is public; the publisher's
-            # Completed Action Logger admits callers by network address.
+            # Only Bazel's build event service and the two checks CI runs before
+            # a build are public; the publisher's Completed Action Logger admits
+            # callers by network address.
             path: /google.devtools.build.v1.PublishBuildEvent/
             pathType: Prefix
+          {{- range $path := list "/grpc.health.v1.Health/Check" "/hermetiq.publish.v1.PublishAccess/CheckPublishAccess" }}
+          - backend:
+              service:
+                name: {{ include "hermetiq-core.publisherName" $ }}
+                port:
+                  name: grpc
+            path: {{ $path }}
+            pathType: Exact
+          {{- end }}
   tls:
     - hosts:
         - {{ include "hermetiq-core.bepGrpcHost" . }}
