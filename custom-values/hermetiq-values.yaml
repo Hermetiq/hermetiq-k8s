@@ -17,11 +17,17 @@ hosts:
   domainBase: helm.hermetiq.dev
 
 bootstrap:
-  # These seed pg_partman on first bootstrap; later value changes do not reset
-  # existing partition policy. Size them for your expected BEP ingest volume.
+  # retentionDays and partitionInterval seed pg_partman on first bootstrap; later
+  # changes to them do not reset existing partition policy. Size them for your
+  # expected BEP ingest volume.
   # Days of analytics data to retain in PostgreSQL. With BigQuery analytics
   # (olap, below) BigQuery keeps history past this.
   retentionDays: 30
+  # Optional: keep single tables for fewer or more days. Unlike retentionDays,
+  # this also applies on every upgrade, so you can tune it as you grow.
+  # retentionPerTable:
+  #   targets: 7
+  #   remote_actions: 15
   # Time covered by each new Postgres partition.
   partitionInterval: 6 hour
   # Optional: auto-create the initial project and link Buildbarn Browser /

@@ -123,7 +123,18 @@ bootstrap:
     nodeSelector: null
     tolerations: null
 
+  # Days of analytics data to keep. Seeds every table on first bootstrap only.
   retentionDays: 30
+  # Days to keep single tables, by partitioned table name. Applied on install
+  # and on every upgrade; tables not listed keep the retention they have. The
+  # next partition maintenance run permanently drops data past a shortened
+  # value. See "Partition policy" in the README.
+  # Example:
+  #   retentionPerTable:
+  #     targets: 7
+  #     remote_actions: 15
+  #     cache_events: 15
+  retentionPerTable: {}
   premake: 30
   partitionInterval: 6 hour
   # Additional environment variables for the schema bootstrap Job.
