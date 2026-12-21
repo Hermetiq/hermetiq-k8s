@@ -445,7 +445,7 @@ links to the section that explains the block.
 |---|---|---|---|
 | `license` | `contactEmail` to a real work address; keep `agreement.accepted: true` | Rendering fails without both. The application refuses to start with the starter's `build-team@example.com` placeholder. | [Licensing and trials](#licensing-and-trials) |
 | `hosts` | `domainBase` | Rendering fails. Your DNS, TLS, and OIDC callbacks must cover the hosts derived from it. | [Hosts](#hosts) |
-| `bootstrap` | `retentionDays`, `partitionInterval` | The starter's 30 days and 6-hour partitions are seeded at first install and cannot be changed through values later. The chart creates a default project either way. | [Partition policy](#partition-policy), [Default project](#default-project) |
+| `bootstrap` | `retentionDays`, `partitionInterval` | The starter's 30 days and 6-hour partitions are seeded at first install, and changing these two values later has no effect. `retentionPerTable` can change single tables on any upgrade. The chart creates a default project either way. | [Partition policy](#partition-policy), [Default project](#default-project) |
 | `postgres` | `host`, `database`, `user`, `password.existingSecret` | Rendering fails, or the bootstrap hook fails when the Secret is missing. | [PostgreSQL and schema management](#postgresql-and-schema-management) |
 | `olap` | Leave commented out unless you run the BigQuery analytics store; set each part at the step its setup guide names | Analytics read PostgreSQL, with history limited to its retention. | [BigQuery analytics (optional)](#bigquery-analytics-optional) |
 | `routing`, `gateway` | `routing.provider`; `gateway.name` and, if needed, `gateway.namespace` | Rendering fails without `gateway.name`. On a controller other than Envoy Gateway, the starter's Envoy policy kinds fail to install; set `gateway.policies` to `kgateway` or `none` there. | [Routing](#routing), [Gateway policies](#gateway-policies) |
@@ -1196,12 +1196,13 @@ To check a file before you commit it, run
 ### Partition policy
 
 The first successful bootstrap creates time-based partitions for the analytics
-tables from three values:
+tables from these values:
 
 | Value | Default | Meaning |
 |---|---|---|
 | `bootstrap.partitionInterval` | `6 hour` | Time covered by each partition. `12 hour` and `1 day` are common with longer retention. |
-| `bootstrap.retentionDays` | `30` | Days of analytics data to keep |
+| `bootstrap.retentionDays` | `30` | Days of analytics data to keep, for every table not in `retentionPerTable` |
+| `bootstrap.retentionPerTable` | `{}` | Days to keep single tables, by table name. Also applied on every upgrade. |
 | `bootstrap.premake` | `30` | Number of future partitions maintenance keeps created |
 
 `public.progresses`, which holds build log output, has hourly partitions but
@@ -1210,13 +1211,48 @@ the largest table by far, so on a busy install store them in object storage
 instead. See
 [Progress log storage](#progress-log-storage).
 
-These values only seed `pg_partman`. After the first bootstrap,
-`public.part_config` is authoritative: later bootstrap runs do not overwrite
-an operator's changes, and the maintenance jobs read retention from that
-table, not from `bootstrap.retentionDays`. To change retention or premake
-later, update `public.part_config`. Do not change `partition_interval` in
-place, because a different interval requires rebuilding the affected
-partition set.
+Except for `retentionPerTable`, these values only seed `pg_partman`. After the
+first bootstrap, `public.part_config` is authoritative: later bootstrap runs do
+not overwrite an operator's changes, and the maintenance jobs read retention
+from that table, not from `bootstrap.retentionDays`. To change premake later,
+update `public.part_config`. Do not change `partition_interval` in place,
+because a different interval requires rebuilding the affected partition set.
+
+#### Retention per table
+
+A few tables take most of the disk, so shortening those frees far more space
+than a shorter `retentionDays` for everything. List them under
+`retentionPerTable` and run `helm upgrade`:
+
+```yaml
+bootstrap:
+  retentionDays: 30
+  retentionPerTable:
+    targets: 7
+    remote_actions: 15
+    cache_events: 15
+```
+
+The bootstrap Job writes the listed tables' retention to
+`public.part_config`, replacing any earlier value, and leaves every other table
+alone. The next `partition-maintenance` run (`progresses-partition-maintenance`
+for `progresses`) then permanently drops partitions older than the new
+retention. [Inspect database partitions](#inspect-database-partitions) has the
+queries for table names, sizes and current retention.
+
+- **What you lose:** a build stays listed for as long as `invocations` keeps
+  it. Past a shorter table's retention, that build's page and the charts that
+  read the table have no data from it. Keeping a table longer than
+  `invocations` only stores rows whose build is gone.
+- **Undo:** removing a table from the list does not change its retention. Set
+  it to the number of days you want instead. `helm rollback` runs no
+  pre-upgrade hook, so it does not restore the old retention either.
+- **Errors:** a name that is not a partitioned table fails the Job before it
+  changes the database, and Helm stops the upgrade.
+- **BigQuery or ClickHouse:** while the API reads either store, it still reads
+  the newest six days from PostgreSQL, so the chart refuses less than 7 days
+  for the tables it reads there.
+- **Images:** needs `images.bepNats.bootstrapTag` 1.2.1 or later.
 
 Size these for your expected ingest before the first install.
 [Large-scale deployments](#large-scale-deployments-and-high-throughput-ingest)
@@ -3805,12 +3841,12 @@ WHERE parent_table = 'public.progresses';
 
 On a busy install, move logs to object storage and set the lifecycle age you
 want. To keep logs in PostgreSQL for less time than the rest of the build
-data, lower the `public.progresses` retention in `pg_partman`:
+data, set `progresses` in `bootstrap.retentionPerTable` and run `helm upgrade`:
 
-```sql
-UPDATE public.part_config
-SET retention = '2 days'
-WHERE parent_table = 'public.progresses';
+```yaml
+bootstrap:
+  retentionPerTable:
+    progresses: 2
 ```
 
 The next `progresses-partition-maintenance` run drops the older partitions.

@@ -479,6 +479,21 @@
   {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.bootstrapTag "field" "images.bepNats.bootstrapTag" "feature" "olap.clickhouse.enabled" "minimum" "1.2.0" "reason" " (dbadmin clickhouse ensure-schema)") -}}
   {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.apiTag "field" "images.bepNats.apiTag" "feature" "olap.clickhouse.enabled" "minimum" "1.2.0" "reason" " (ClickHouse analytics reader)") -}}
 {{- end -}}
+{{- with .Values.bootstrap.retentionPerTable -}}
+  {{- include "hermetiq-core.validateOlapImage" (dict "tag" $.Values.images.bepNats.bootstrapTag "field" "images.bepNats.bootstrapTag" "feature" "bootstrap.retentionPerTable" "minimum" "1.2.1" "reason" " (dbadmin migrate-bootstrap --retention-table)") -}}
+  {{- /* With an analytics store on, the API reads the newest 6 days from
+       PostgreSQL (QUERY_OLAP_HOT_WINDOW) and exits at startup if one of these
+       tables keeps less than that plus one partition. The list is bep-nats
+       query/olap defaultPartitionedTables. */ -}}
+  {{- if and (or $olapBigQuery.enabled (and $olapClickHouse.enabled $olapClickHouse.serveReads)) (not (hasKey ($.Values.api.env | default dict) "QUERY_OLAP_HOT_WINDOW")) -}}
+    {{- $olapTables := list "invocations" "build_metrics" "ci_contexts" "critical_path_entries" "actions" "action_data" "targets" "target_ledger" "tests" "test_summaries" "test_ledger" "cache_events" "cache_event_rollups" "cache_invocation_rollups" "remote_actions" "tags" "command_line_args" "profile_invocation_metrics" "profile_metric_rollups_hourly" -}}
+    {{- range $table, $days := . -}}
+      {{- if and (has $table $olapTables) (lt (int $days) 7) -}}
+        {{- fail (printf "bootstrap.retentionPerTable.%s must be at least 7 days while the API reads BigQuery or ClickHouse: it still reads the newest 6 days from PostgreSQL and does not start with less" $table) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
 {{- $olapCDC := $olap.cdc | default dict -}}
 {{- $olapCDCSlots := $olapCDC.replicationSlots | default dict -}}
 {{- if $olapCDCSlots.enabled -}}

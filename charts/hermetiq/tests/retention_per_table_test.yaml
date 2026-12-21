@@ -1,0 +1,76 @@
+suite: Retention per table
+templates:
+  - templates/job-schema-bootstrap.yaml
+  - templates/validate.yaml
+values:
+  - ../ci-values/ci.yaml
+set:
+  images.bepNats.bootstrapTag: v1.2.1
+tests:
+  - it: passes no override by default, so older images keep working
+    set:
+      images.bepNats.bootstrapTag: v1.2.0
+    template: templates/job-schema-bootstrap.yaml
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: --retention-table
+
+  - it: renders when an upgrade reuses values from before the setting existed
+    set:
+      images.bepNats.bootstrapTag: v1.2.0
+      bootstrap.retentionPerTable: null
+    template: templates/job-schema-bootstrap.yaml
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: --retention-table
+
+  - it: passes each listed table to the bootstrap Job
+    set:
+      bootstrap.retentionPerTable:
+        targets: 7
+        remote_actions: 15
+    template: templates/job-schema-bootstrap.yaml
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--retention-days=30 \\\n\s*--retention-table=remote_actions=15 \\\n\s*--retention-table=targets=7 \\\n\s*--premake=30 \\\n'
+
+  - it: refuses an image without the flag
+    set:
+      images.bepNats.bootstrapTag: v1.2.0
+      bootstrap.retentionPerTable.targets: 7
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable needs application images 1.2.1 or later (dbadmin migrate-bootstrap --retention-table); images.bepNats.bootstrapTag=v1.2.0 is older"
+
+  - it: refuses less than the API's PostgreSQL window while it reads BigQuery
+    set:
+      olap.bigquery.enabled: true
+      olap.bigquery.project: acme-analytics
+      olap.bigquery.dataset: hermetiq
+      olap.bigquery.location: us-central1
+      olap.cdc.publicationPrefix: hqtest
+      bootstrap.retentionPerTable.targets: 6
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable.targets must be at least 7 days while the API reads BigQuery or ClickHouse: it still reads the newest 6 days from PostgreSQL and does not start with less"
+
+  - it: allows short build logs while the API reads BigQuery
+    set:
+      olap.bigquery.enabled: true
+      olap.bigquery.project: acme-analytics
+      olap.bigquery.dataset: hermetiq
+      olap.bigquery.location: us-central1
+      olap.cdc.publicationPrefix: hqtest
+      bootstrap.retentionPerTable:
+        progresses: 2
+        targets: 7
+    template: templates/job-schema-bootstrap.yaml
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: --retention-table=progresses=2

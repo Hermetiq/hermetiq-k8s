@@ -841,6 +841,16 @@
         "retentionDays": {
           "type": "integer"
         },
+        "retentionPerTable": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z_]*$"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
         "premake": {
           "type": "integer"
         },
