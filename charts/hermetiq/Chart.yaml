@@ -14,6 +14,8 @@ annotations:
     - name: Hermetiq Software License Agreement
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Document that an install with no license key and the trial disabled, or an image run outside Kubernetes, exits at startup"
     - kind: security
       description: "Expose only Bazel's build event service on the public BEP host, on every routing provider. The publisher's Completed Action Logger admits callers by network address, and calls through the Gateway or Ingress come from an in-cluster address that publisher.trustedCalCidrs usually covers"
     - kind: added
