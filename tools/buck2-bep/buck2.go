@@ -1,0 +1,210 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Hermetiq/hermetiq-k8s/tools/buck2-bep/internal/bep"
+)
+
+// buck2Build is one Buck2 build. It implements bep.Tool.
+type buck2Build struct {
+	id          string
+	cmd         command
+	remote      remoteConfig
+	rootCell    string
+	eventLog    string
+	buildReport string
+}
+
+// remoteConfig is the part of [buck2_re_client] the wrapper needs.
+type remoteConfig struct {
+	engine, cache, cas, instance string
+	tls                          bool
+}
+
+// projectRoot finds the project the way Buck2 does: the outermost directory
+// with a .buckconfig, but no further up than one with a .buckroot.
+func projectRoot(dir string) string {
+	root := dir
+	home, _ := os.UserHomeDir()
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Stat(filepath.Join(d, ".buckconfig")); err == nil {
+			if d == home {
+				return root
+			}
+			root = d
+		}
+		if _, err := os.Stat(filepath.Join(d, ".buckroot")); err == nil || filepath.Dir(d) == d {
+			return root
+		}
+	}
+}
+
+// query asks Buck2 for its version and configuration. This starts the Buck2
+// daemon if it isn't running, which the build would do anyway.
+func (b *buck2Build) query(ctx context.Context, inv *bep.Invocation) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+
+	inv.ToolVersion = "buck2"
+	if out, err := b.buck2(ctx, "--version"); err == nil {
+		inv.ToolVersion = toolVersion(string(out))
+	}
+
+	// Ask for these keys only: the section can hold credentials.
+	keys := []string{"address", "engine_address", "action_cache_address", "cas_address", "instance_name", "tls"}
+	args := []string{"audit", "config", "--json"}
+	args = append(args, b.cmd.config...)
+	for _, k := range keys {
+		args = append(args, "buck2_re_client."+k)
+	}
+	config := map[string]string{}
+	if out, err := b.buck2(ctx, args...); err != nil {
+		log.Printf("can't read the Buck2 configuration: %v", err)
+	} else if err := json.Unmarshal(out, &config); err != nil {
+		log.Printf("can't read the Buck2 configuration: %v", err)
+	}
+	value := func(k string) string { return os.ExpandEnv(config["buck2_re_client."+k]) }
+	b.remote = remoteConfig{
+		engine:   cmp.Or(value("engine_address"), value("address")),
+		cache:    cmp.Or(value("action_cache_address"), value("address")),
+		cas:      cmp.Or(value("cas_address"), value("address")),
+		instance: value("instance_name"),
+		tls:      !strings.EqualFold(value("tls"), "false"),
+	}
+	if !b.cmd.has("--local-only") {
+		inv.RemoteExecutor = b.remote.engine
+	}
+	if !b.cmd.has("--no-remote-cache") {
+		inv.RemoteCache = b.remote.cache
+	}
+
+	cells := map[string]string{}
+	args = append([]string{"audit", "cell", "--json"}, b.cmd.config...)
+	if out, err := b.buck2(ctx, args...); err == nil && json.Unmarshal(out, &cells) == nil {
+		for name, path := range cells {
+			if path == inv.WorkspaceDir {
+				b.rootCell = name
+			}
+		}
+	}
+}
+
+func (b *buck2Build) buck2(ctx context.Context, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, b.cmd.args[0], args...) //nolint:gosec // G204: the user's own buck2
+	cmd.WaitDelay = time.Second
+	// This command must not use the ID that is meant for the build.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, invocationIDEnv+"=") })
+	return cmd.Output()
+}
+
+// toolVersion shortens "buck2 2026-12-10-9f6389dc9a5bb5b30eb471ba7a7d665a20ece516"
+// to "buck2 2026-12-10-9f6389dc".
+func toolVersion(out string) string {
+	fields := strings.Fields(out)
+	if len(fields) < 2 {
+		return "buck2"
+	}
+	version := fields[1]
+	if i := strings.LastIndexByte(version, '-') + 1; len(version)-i == 40 {
+		version = version[:i+8]
+	}
+	return "buck2 " + version
+}
+
+// Prepare adds the files that the report is made from, unless the command
+// already names its own.
+func (b *buck2Build) Prepare(args []string) (newArgs []string, cleanup func()) {
+	cleanup = func() {}
+	if b.cmd.subcommand == "" {
+		log.Printf("only %s are reported in detail", strings.Join(buildSubcommands, ", "))
+		return args, cleanup
+	}
+	b.eventLog, b.buildReport = b.cmd.flag("--event-log"), b.cmd.flag("--build-report")
+	if b.eventLog != "" && b.buildReport != "" {
+		return args, cleanup
+	}
+	dir, err := os.MkdirTemp("", "buck2-bep-")
+	if err != nil {
+		log.Printf("no event log: %v", err)
+		return args, cleanup
+	}
+	var flags []string
+	if b.eventLog == "" {
+		b.eventLog = filepath.Join(dir, "events.json-lines.gz")
+		flags = append(flags, "--event-log="+b.eventLog)
+	}
+	if b.buildReport == "" {
+		b.buildReport = filepath.Join(dir, "report.json")
+		flags = append(flags, "--build-report="+b.buildReport)
+	}
+	return b.cmd.insert(flags...), func() { _ = os.RemoveAll(dir) }
+}
+
+// Collect reads the event log and the build report.
+func (b *buck2Build) Collect(inv *bep.Invocation) *bep.Report {
+	report := &bep.Report{Start: inv.Started}
+	if b.eventLog == "" {
+		return report
+	}
+	events, err := readEventLog(b.eventLog)
+	switch {
+	case err != nil:
+		log.Printf("no event log: %v", err)
+		return report
+	case events.traceID != b.id:
+		log.Print("the event log is from another build; skipping it")
+		return report
+	}
+	report.Start = events.start
+	build := events.build(b.rootCell)
+	build.CAS = bep.NewCASTarget(b.remote.cas, b.remote.instance, !b.remote.tls)
+	for _, s := range build.Steps {
+		if s.Failure != nil {
+			report.Failures = append(report.Failures, s.Failure.Message())
+		}
+	}
+	if len(report.Failures) == 0 {
+		report.Failures = events.errors
+	}
+	if len(report.Failures) == 0 {
+		report.TestsFailed = len(events.testFailures) > 0
+		report.Failures = events.testFailures
+	}
+	targets, err := readBuildReport(b.buildReport, b.id)
+	if err != nil {
+		log.Printf("no build report: %v", err)
+	}
+	for _, t := range targets {
+		if kind := events.kinds[t.Label]; kind != "" {
+			t.Kind = kind + " rule"
+		}
+		t.Label = bazelLabel(t.Label, b.rootCell)
+	}
+	build.Targets = targets
+	report.Build = build
+	return report
+}
+
+// bazelLabel writes a Buck2 label the way Bazel does, which Hermetiq expects:
+// root//a:b is //a:b, and prelude//a:b is @prelude//a:b.
+func bazelLabel(label, rootCell string) string {
+	cell, rest, ok := strings.Cut(label, "//")
+	switch {
+	case !ok:
+		return label
+	case cell == "" || cell == rootCell:
+		return "//" + rest
+	default:
+		return "@" + cell + "//" + rest
+	}
+}

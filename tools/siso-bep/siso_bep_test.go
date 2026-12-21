@@ -2,17 +2,33 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	bspb "google.golang.org/genproto/googleapis/bytestream"
+	buildpb "google.golang.org/genproto/googleapis/devtools/build/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/types/known/emptypb"
 
-	"github.com/Hermetiq/hermetiq-k8s/tools/siso-bep/internal/bep"
+	bes "github.com/Hermetiq/hermetiq-k8s/tools/siso-bep/pb/build_event_stream"
 )
 
 func TestInsertSisoFlagsGoesBeforeTargets(t *testing.T) {
@@ -129,11 +145,11 @@ func TestReadFrontendRecordsFailedStepAndPrintsProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	failures := tracker.failed()
-	if len(failures) != 1 || failures[0].Status != 1 || failures[0].Outputs[0] != "obj/b.o" {
+	if len(failures) != 1 || failures[0].status != 1 || failures[0].outputs[0] != "obj/b.o" {
 		t.Fatalf("failures = %+v, want obj/b.o with status 1", failures)
 	}
-	if !strings.Contains(failures[0].Message(), "boom") {
-		t.Errorf("message = %q, want the step output", failures[0].Message())
+	if !strings.Contains(failures[0].message(), "boom") {
+		t.Errorf("message = %q, want the step output", failures[0].message())
 	}
 	for _, want := range []string{"[1/2] 1.50s CXX obj/a.o", "[2/2] 1.50s CXX obj/b.o", "Build Failure"} {
 		if !strings.Contains(out.String(), want) {
@@ -171,31 +187,50 @@ func TestReadSisoMetrics(t *testing.T) {
 	if len(m.Steps) != 4 || m.BuildID != "inv-1" || m.BuildDuration != 120*time.Millisecond || !m.BuildErr {
 		t.Fatalf("metrics = %+v", m)
 	}
-	b := m.build(map[string]*bep.Failure{"obj/broken.o": {Desc: "CXX obj/broken.o", Output: "boom"}})
-	var runners []bep.Runner
-	for _, s := range b.Steps {
-		runners = append(runners, s.Runner)
+	c := countRunners(m.Steps)
+	want := runnerCounts{total: 4, cacheHits: 1, remote: 2, local: 1, cacheMisses: 1}
+	if c != want {
+		t.Errorf("countRunners = %+v, want %+v", c, want)
 	}
-	if want := []bep.Runner{bep.RunnerCacheHit, bep.RunnerRemote, bep.RunnerLocal, bep.RunnerRemote}; !reflect.DeepEqual(runners, want) {
-		t.Errorf("runners = %q, want %q", runners, want)
+}
+
+func TestCriticalPathLogFollowsPrevLinks(t *testing.T) {
+	m := writeMetrics(t)
+	log := criticalPathLog(m.Steps)
+	lines := strings.Split(strings.TrimSpace(log), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("critical path = %q, want a header and 3 steps", log)
 	}
-	if want := []*bep.Step{b.Steps[0], b.Steps[1], b.Steps[2]}; !reflect.DeepEqual(b.CriticalPath, want) {
-		t.Errorf("critical path = %+v, want it to follow the prev links a, b, c", b.CriticalPath)
+	if !strings.HasPrefix(lines[0], "Critical Path: 0.09s, Remote (96.59% of the time)") {
+		t.Errorf("header = %q", lines[0])
 	}
-	if b.Analysis != 29*time.Millisecond || b.Wall != 120*time.Millisecond {
-		t.Errorf("analysis = %s, wall = %s, want 29ms and 120ms", b.Analysis, b.Wall)
+	if !strings.Contains(lines[1], "action 'cxx obj/main.o'") ||
+		!strings.Contains(lines[2], "Remote (100.00% of the time): [queue: 0.50%") ||
+		!strings.Contains(lines[3], "action 'stamp all.stamp'") {
+		t.Errorf("entries = %q", lines[1:])
 	}
-	want := &bep.Step{
-		ID: "b", Label: "hello", Mnemonic: "link", Kind: "link rule", Output: "hello", Runner: bep.RunnerRemote,
-		Begin: 35 * time.Millisecond, End: 115 * time.Millisecond, CacheCheck: time.Millisecond,
-		Queue: 400 * time.Microsecond, Fetch: 900 * time.Microsecond, Exec: 66 * time.Millisecond, Upload: 3700 * time.Microsecond,
-		CPU: 66 * time.Millisecond,
+}
+
+func TestSummarizeTargetsUsesStepTimesAndFailures(t *testing.T) {
+	m := writeMetrics(t)
+	start := time.Unix(1000, 0)
+	failures := map[string]*stepFailure{"obj/broken.o": {desc: "CXX obj/broken.o", status: 1, output: "error: boom"}}
+	targets := summarizeTargets(start, m.Steps, failures)
+	if len(targets) != 4 {
+		t.Fatalf("targets = %d, want 4", len(targets))
 	}
-	if !reflect.DeepEqual(b.Steps[1], want) {
-		t.Errorf("remote step = %+v, want %+v", b.Steps[1], want)
+	link := targets[1]
+	if link.label != "hello" || link.kind != "link rule" ||
+		link.first != start.Add(35*time.Millisecond) || link.last != start.Add(115*time.Millisecond) {
+		t.Errorf("link target = %+v", link)
 	}
-	if broken := b.Steps[3]; !broken.Failed || broken.Failure == nil || broken.Failure.Output != "boom" {
-		t.Errorf("failed step = %+v, want its failure attached", broken)
+	broken := targets[3]
+	if broken.failed != 1 || !strings.Contains(broken.failure, "boom") {
+		t.Errorf("broken target = %+v, want the step's failure output", broken)
+	}
+	ev := targetCompletedEvent(broken)
+	if ev.GetCompleted().GetSuccess() || !strings.Contains(ev.GetCompleted().GetFailureDetail().GetMessage(), "boom") {
+		t.Errorf("TargetComplete = %v", ev)
 	}
 }
 
@@ -236,23 +271,23 @@ func TestReadSisoFailures(t *testing.T) {
 		t.Fatalf("failures = %+v, want 2", failures)
 	}
 	broken := failures[0]
-	if broken.Desc != "CXX obj/broken.o" || broken.Status != 3 || broken.Outputs[0] != "obj/broken.o" ||
-		broken.Command != "/usr/bin/g++ -c ../../src/broken.cc -o obj/broken.o" ||
-		!strings.Contains(broken.Err, "second line of err") {
+	if broken.desc != "CXX obj/broken.o" || broken.status != 3 || broken.outputs[0] != "obj/broken.o" ||
+		broken.command != "/usr/bin/g++ -c ../../src/broken.cc -o obj/broken.o" ||
+		!strings.Contains(broken.err, "second line of err") {
 		t.Errorf("first failure = %+v", broken)
 	}
-	if !strings.Contains(broken.Output, "note from stdout") ||
-		!strings.Contains(broken.Output, "undefined_symbol") ||
-		strings.Contains(broken.Output, "stderr:") ||
-		strings.Contains(broken.Output, "unused variable") ||
-		strings.Contains(broken.Output, "broken.o.d") {
-		t.Errorf("output = %q", broken.Output)
+	if !strings.Contains(broken.output, "note from stdout") ||
+		!strings.Contains(broken.output, "undefined_symbol") ||
+		strings.Contains(broken.output, "stderr:") ||
+		strings.Contains(broken.output, "unused variable") ||
+		strings.Contains(broken.output, "broken.o.d") {
+		t.Errorf("output = %q", broken.output)
 	}
 	// With no exit status in the err line and an empty stderr: section, the
 	// step still counts as failed and falls back to err in message().
-	if failures[1].Status != 1 || failures[1].Outputs[0] != "obj/other.o" || failures[1].Output != "" ||
-		!strings.Contains(failures[1].Message(), "remote-exec timed out") {
-		t.Errorf("second failure = %+v, message = %q", failures[1], failures[1].Message())
+	if failures[1].status != 1 || failures[1].outputs[0] != "obj/other.o" || failures[1].output != "" ||
+		!strings.Contains(failures[1].message(), "remote-exec timed out") {
+		t.Errorf("second failure = %+v, message = %q", failures[1], failures[1].message())
 	}
 	// An older build's file is not this build's failures.
 	if got := readSisoFailures(path, time.Now().Add(time.Hour)); got != nil {
@@ -329,7 +364,7 @@ g++ -c a.cc
 		t.Fatal(err)
 	}
 	failures := readSisoFailures(path, time.Time{})
-	if len(failures) != 1 || !strings.Contains(failures[0].Message(), "Unimplemented") {
+	if len(failures) != 1 || !strings.Contains(failures[0].message(), "Unimplemented") {
 		t.Errorf("failures = %+v", failures)
 	}
 }
@@ -341,6 +376,278 @@ func TestGNTargetLabelGetsSlashes(t *testing.T) {
 	}
 }
 
+// fakeBES records events and drops the first stream after a few acks, to
+// check that the publisher resends unacknowledged events.
+type fakeBES struct {
+	buildpb.UnimplementedPublishBuildEventServer
+	mu         sync.Mutex
+	lifecycle  []*buildpb.PublishLifecycleEventRequest
+	seqs       []int64
+	events     []*buildpb.BuildEvent
+	streams    int
+	failFirstN int
+	// failEveryN drops every stream after it has received this many events.
+	failEveryN int
+	headers    metadata.MD
+	// stall makes the server stop acknowledging tool events and hang the
+	// final lifecycle event until the client gives up.
+	stall bool
+}
+
+func (f *fakeBES) PublishLifecycleEvent(ctx context.Context, req *buildpb.PublishLifecycleEventRequest) (*emptypb.Empty, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lifecycle = append(f.lifecycle, req)
+	f.headers, _ = metadata.FromIncomingContext(ctx)
+	stall := f.stall && req.GetBuildEvent().GetSequenceNumber() == 2
+	f.mu.Unlock()
+	if stall {
+		<-ctx.Done()
+		f.mu.Lock()
+		return nil, ctx.Err()
+	}
+	f.mu.Lock()
+	return &emptypb.Empty{}, nil
+}
+
+func (f *fakeBES) PublishBuildToolEventStream(stream buildpb.PublishBuildEvent_PublishBuildToolEventStreamServer) error {
+	f.mu.Lock()
+	f.streams++
+	first := f.streams == 1
+	f.mu.Unlock()
+	received := 0
+	for {
+		req, err := stream.Recv()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		received++
+		if f.stall {
+			continue
+		}
+		if first && f.failFirstN > 0 && received > f.failFirstN {
+			return io.ErrUnexpectedEOF
+		}
+		if f.failEveryN > 0 && received > f.failEveryN {
+			return io.ErrUnexpectedEOF
+		}
+		obe := req.GetOrderedBuildEvent()
+		f.mu.Lock()
+		f.seqs = append(f.seqs, obe.GetSequenceNumber())
+		f.events = append(f.events, obe.GetEvent())
+		f.mu.Unlock()
+		if err := stream.Send(&buildpb.PublishBuildToolEventStreamResponse{
+			StreamId: obe.GetStreamId(), SequenceNumber: obe.GetSequenceNumber(),
+		}); err != nil {
+			return err
+		}
+	}
+}
+
+// dialFakeBES serves fake over an in-memory listener and returns a client
+// connection to it.
+func dialFakeBES(t *testing.T, fake *fakeBES) *grpc.ClientConn {
+	t.Helper()
+	lis := bufconn.Listen(1 << 20)
+	server := grpc.NewServer()
+	buildpb.RegisterPublishBuildEventServer(server, fake)
+	go func() { _ = server.Serve(lis) }()
+	t.Cleanup(server.Stop)
+	conn, err := grpc.NewClient("passthrough:///bufnet",
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
+}
+
+func TestPublisherResendsAfterStreamFailure(t *testing.T) {
+	fake := &fakeBES{failFirstN: 2}
+	conn := dialFakeBES(t, fake)
+
+	ctx := context.Background()
+	pub := newPublisher(buildpb.NewPublishBuildEventClient(conn), metadata.Pairs("x-forwarded-user", "dev"), "proj", "build", "inv")
+	if err := pub.lifecycle(ctx, 1, time.Now(), invocationStarted()); err != nil {
+		t.Fatal(err)
+	}
+	pub.start(ctx)
+	for i := range 5 {
+		if err := pub.send(progressEvent(int32(i), "line\n", ""), time.Time{}); err != nil { //nolint:gosec // G115: tiny test counts
+			t.Fatal(err)
+		}
+	}
+	finishCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := pub.finish(finishCtx); err != nil {
+		t.Fatal(err)
+	}
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.streams < 2 {
+		t.Errorf("streams = %d, want a reconnect", fake.streams)
+	}
+	// Events 1-2 were acked on the first stream; 3-6 (5 progress events plus
+	// ComponentStreamFinished) must arrive on the second, in order.
+	if want := []int64{1, 2, 3, 4, 5, 6}; !reflect.DeepEqual(fake.seqs, want) {
+		t.Errorf("acked sequence numbers = %v, want %v", fake.seqs, want)
+	}
+	if len(fake.lifecycle) != 1 || fake.lifecycle[0].GetProjectId() != "proj" ||
+		fake.lifecycle[0].GetBuildEvent().GetStreamId().GetInvocationId() != "inv" {
+		t.Errorf("lifecycle = %v", fake.lifecycle)
+	}
+	if got := fake.headers.Get("x-forwarded-user"); len(got) != 1 || got[0] != "dev" {
+		t.Errorf("x-forwarded-user = %q", got)
+	}
+}
+
+func TestFinishedEventMapsExitCodes(t *testing.T) {
+	at := time.Now()
+	for _, tt := range []struct {
+		result buildResult
+		name   string
+		code   int32
+	}{
+		{buildResult{exitCode: 0}, "SUCCESS", 0},
+		{buildResult{exitCode: 1}, "BUILD_FAILURE", 1},
+		{buildResult{exitCode: 130, interrupted: true}, "INTERRUPTED", 8},
+	} {
+		ev := finishedEvent(at, tt.result, nil)
+		got := ev.GetFinished().GetExitCode()
+		if got.GetName() != tt.name || got.GetCode() != tt.code {
+			t.Errorf("exit %d: got %s/%d, want %s/%d", tt.result.exitCode, got.GetName(), got.GetCode(), tt.name, tt.code)
+		}
+	}
+}
+
+func TestBuildProfileIsBazelShaped(t *testing.T) {
+	m := writeMetrics(t)
+	inv := &invocation{id: "inv-1", siso: &sisoMetadata{SisoVersion: "v1.6.7"}}
+	start := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	gz, err := buildProfile(inv, start, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p traceProfile
+	if err := json.NewDecoder(zr).Decode(&p); err != nil {
+		t.Fatal(err)
+	}
+	if p.OtherData["date"] != "2026-10-30T12:00:00Z" || p.OtherData["build_id"] != "inv-1" {
+		t.Errorf("otherData = %v", p.OtherData)
+	}
+	counts := map[string]int{}
+	for _, e := range p.TraceEvents {
+		counts[e.Cat+"/"+e.Ph]++
+		if e.Cat == categoryAction {
+			if e.Args["mnemonic"] == "" || e.Args["target"] == "" || e.Args["target_label"] == "" || e.Out == "" || e.Ts <= 0 || e.Dur <= 0 {
+				t.Errorf("action event the parser would drop: %+v", e)
+			}
+		}
+	}
+	for key, want := range map[string]int{
+		"action processing/X":                  4,
+		"critical path component/X":            3,
+		"remote execution queuing time/X":      1,
+		"remote execution process wall time/X": 1,
+		"remote action cache check/X":          2,
+		"build phase marker/i":                 6,
+	} {
+		if counts[key] != want {
+			t.Errorf("%s events = %d, want %d", key, counts[key], want)
+		}
+	}
+	if counts["/C"] == 0 {
+		t.Error("no action count counter events")
+	}
+}
+
+func TestSIGTERMIsForwardedToTheBuild(t *testing.T) {
+	signals := make(chan chan<- os.Signal, 1)
+	saved := notifySignals
+	notifySignals = func(c chan<- os.Signal) { signals <- c }
+	t.Cleanup(func() { notifySignals = saved })
+
+	started := filepath.Join(t.TempDir(), "started")
+	// Exits 0 only once it gets SIGTERM; without forwarding it never exits.
+	script := `trap 'exit 0' TERM; touch "$1"; while :; do sleep 0.05; done`
+	done := make(chan int, 1)
+	go func() {
+		done <- runBuild(context.Background(), &options{}, []string{"sh", "-c", script, "sh", started}, &invocation{}, nil)
+	}()
+
+	c := <-signals
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("build never started")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	c <- syscall.SIGTERM
+	select {
+	case code := <-done:
+		// The build exited 0 after the signal; the wrapper still reports it
+		// as interrupted, the way a shell would.
+		if code != 128+int(syscall.SIGTERM) {
+			t.Errorf("exit code = %d, want %d", code, 128+int(syscall.SIGTERM))
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("build kept running after SIGTERM")
+	}
+}
+
+func TestInterruptedBuildReportsOneExitCode(t *testing.T) {
+	result := buildResult{exitCode: 130, interrupted: true}
+	finished := finishedEvent(time.Now(), result, nil).GetFinished().GetExitCode()
+	status := invocationFinished(result).GetInvocationAttemptFinished().GetInvocationStatus()
+	if finished.GetCode() != 8 || status.GetBuildToolExitCode().GetValue() != 8 {
+		t.Errorf("Finished code %d, lifecycle code %d; want 8 for both", finished.GetCode(), status.GetBuildToolExitCode().GetValue())
+	}
+	if status.GetResult() != buildpb.BuildStatus_CANCELLED {
+		t.Errorf("lifecycle result = %v, want CANCELLED", status.GetResult())
+	}
+	failed := invocationFinished(buildResult{exitCode: 2}).GetInvocationAttemptFinished().GetInvocationStatus()
+	if failed.GetBuildToolExitCode().GetValue() != 1 || failed.GetResult() != buildpb.BuildStatus_COMMAND_FAILED {
+		t.Errorf("failed build status = %v", failed)
+	}
+}
+
+func TestFinishBuildHonorsFlushTimeout(t *testing.T) {
+	fake := &fakeBES{stall: true}
+	conn := dialFakeBES(t, fake)
+	ctx := context.Background()
+	pub := newPublisher(buildpb.NewPublishBuildEventClient(conn), metadata.MD{}, "proj", "build", "inv")
+	if err := pub.lifecycle(ctx, 1, time.Now(), invocationStarted()); err != nil {
+		t.Fatal(err)
+	}
+	pub.start(ctx)
+	r := &reporter{
+		opts:    &options{flushTimeout: 100 * time.Millisecond},
+		pub:     pub,
+		stop:    make(chan struct{}),
+		stopped: make(chan struct{}),
+	}
+	inv := &invocation{id: "inv", outDir: t.TempDir(), started: time.Now()}
+
+	begin := time.Now()
+	r.finishBuild(ctx, inv, nil, buildResult{})
+	if elapsed := time.Since(begin); elapsed > 2*time.Second {
+		t.Errorf("finishBuild took %s with a 100ms flush timeout", elapsed)
+	}
+}
+
 func TestLocalFallbackCountsAsLocal(t *testing.T) {
 	// Siso sets both flags on a step whose remote attempt fell back to local.
 	fallback := stepMetric{
@@ -348,8 +655,36 @@ func TestLocalFallbackCountsAsLocal(t *testing.T) {
 		IsRemote: true, IsLocal: true, Fallback: true, ExecNanos: 5_000_000,
 		ActionStartNanos: 1_000_000, ActionEndNanos: 9_000_000, DurationNanos: 8_000_000,
 	}
-	if s := fallback.step(nil); s.Runner != bep.RunnerLocal || s.Exec != 0 {
-		t.Errorf("step = %+v, want a local step without remote phases", s)
+	if got := fallback.strategy(); got != "local" {
+		t.Errorf("strategy = %q, want local", got)
+	}
+	if c := countRunners([]stepMetric{fallback}); c.local != 1 || c.remote != 0 {
+		t.Errorf("countRunners = %+v, want one local step", c)
+	}
+	if phases := stepPhaseEvents(&fallback, firstLaneTid); len(phases) != 0 {
+		t.Errorf("remote phase events for a local fallback: %+v", phases)
+	}
+	counters := actionCountEvents([]*stepMetric{&fallback})
+	if len(counters) == 0 || counters[0].Args["local action"] != 1 {
+		t.Errorf("action count counters = %+v, want 1 local action", counters)
+	}
+}
+
+func TestConsoleWithoutReportingDoesNotBuffer(t *testing.T) {
+	var out, errOut bytes.Buffer
+	c := newConsole(&out, &errOut, false)
+	_, _ = c.stdout.Write([]byte("hello\n"))
+	_, _ = c.stderr.Write([]byte("oops\n"))
+	if stdout, stderr := c.take(); stdout != "" || stderr != "" {
+		t.Errorf("unreported output kept: %q %q", stdout, stderr)
+	}
+	if out.String() != "hello\n" || errOut.String() != "oops\n" {
+		t.Errorf("terminal got %q %q", out.String(), errOut.String())
+	}
+	buffered := newConsole(io.Discard, io.Discard, true)
+	_, _ = buffered.stdout.Write([]byte("line\n"))
+	if stdout, _ := buffered.take(); stdout != "line\n" {
+		t.Errorf("buffered console take = %q", stdout)
 	}
 }
 
@@ -366,16 +701,28 @@ func TestSisoOutDirAndFlagValue(t *testing.T) {
 }
 
 func TestSisoFlagsAndCASTarget(t *testing.T) {
-	inv := &sisoBuild{
+	inv := &invocation{
 		command: []string{"/usr/bin/siso", "ninja", "-Cout/Default", "-reapi_insecure", "--reapi_address=grpc://localhost:8980", "--reapi_instance=proj-1", "--", "chrome"},
 	}
 	wantFlags := []string{"-C=out/Default", "-reapi_insecure", "--reapi_address=grpc://localhost:8980", "--reapi_instance=proj-1"}
 	if got := inv.sisoFlags(); !reflect.DeepEqual(got, wantFlags) {
 		t.Errorf("sisoFlags (fallback to command) = %q, want %q", got, wantFlags)
 	}
+	for _, opt := range commandLineEvent(inv).GetStructuredCommandLine().GetSections()[2].GetOptionList().GetOption() {
+		if opt.GetOptionName() == "" {
+			t.Errorf("empty option name in commandLineEvent: %+v", opt)
+		}
+		if opt.GetOptionName() == "reapi_insecure" && opt.GetOptionValue() != "" {
+			t.Errorf("boolean flag swallowed target: %+v", opt)
+		}
+	}
 
-	if got, want := inv.casTarget(), (&bep.CASTarget{Address: "localhost:8980", Instance: "proj-1", Insecure: true}); !reflect.DeepEqual(got, want) {
-		t.Errorf("casTarget = %+v, want %+v", got, want)
+	target, ok := inv.casTarget()
+	if !ok || target.address != "localhost:8980" || target.instance != "proj-1" || !target.insecure {
+		t.Errorf("casTarget = %+v, ok=%v; want localhost:8980 proj-1 insecure", target, ok)
+	}
+	if uri := target.bytestreamURI("abc", 42); uri != "bytestream://localhost:8980/proj-1/blobs/abc/42" {
+		t.Errorf("bytestreamURI = %q", uri)
 	}
 
 	inv.siso = &sisoMetadata{
@@ -383,22 +730,223 @@ func TestSisoFlagsAndCASTarget(t *testing.T) {
 		Targets:       []string{"chrome"},
 		ReapiInstance: "proj-2",
 	}
-	if got, want := inv.casTarget(), (&bep.CASTarget{Address: "cas.example.com:443", Instance: "proj-2"}); !reflect.DeepEqual(got, want) {
-		t.Errorf("casTarget with metadata override = %+v, want %+v", got, want)
+	target, ok = inv.casTarget()
+	if !ok || target.address != "cas.example.com:443" || target.instance != "proj-2" || target.insecure {
+		t.Errorf("casTarget with metadata override = %+v, ok=%v", target, ok)
 	}
 }
 
 func TestFastExitWithoutOpeningFIFODoesNotStall(t *testing.T) {
-	b := &sisoBuild{outDir: t.TempDir()}
-	args, cleanup := b.Prepare([]string{"siso", "ninja", "all"})
-	defer cleanup()
-	if len(args) != 4 || args[2] != "--frontend_file="+b.fifo {
-		t.Fatalf("args = %q, want --frontend_file after the subcommand", args)
+	fake := &fakeBES{}
+	conn := dialFakeBES(t, fake)
+	ctx := context.Background()
+	pub := newPublisher(buildpb.NewPublishBuildEventClient(conn), metadata.MD{}, "proj", "build", "inv")
+	if err := pub.lifecycle(ctx, 1, time.Now(), invocationStarted()); err != nil {
+		t.Fatal(err)
 	}
+	pub.start(ctx)
+	opts := &options{flushTimeout: 5 * time.Second}
+	rep := &reporter{
+		opts:    opts,
+		conn:    conn,
+		pub:     pub,
+		stop:    make(chan struct{}),
+		stopped: make(chan struct{}),
+	}
+	inv := &invocation{id: "inv", buildID: "build", outDir: t.TempDir(), command: []string{"true"}, started: time.Now()}
+
 	begin := time.Now()
-	b.Started(&bep.Console{Stdout: io.Discard, Stderr: io.Discard})()
+	code := runBuild(ctx, opts, []string{"true"}, inv, rep)
+	if code != 0 {
+		t.Errorf("exit code = %d, want 0", code)
+	}
 	if elapsed := time.Since(begin); elapsed > 2*time.Second {
-		t.Errorf("waited %s for a command that never opened the frontend FIFO", elapsed)
+		t.Errorf("runBuild took %s when the command never opened the frontend FIFO", elapsed)
+	}
+}
+
+type stalledByteStream struct {
+	bspb.UnimplementedByteStreamServer
+}
+
+func (s *stalledByteStream) Write(stream bspb.ByteStream_WriteServer) error {
+	<-stream.Context().Done()
+	return stream.Context().Err()
+}
+
+func TestFinishBuildHungProfileUploadDoesNotStarveLifecycle(t *testing.T) {
+	casLis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	casServer := grpc.NewServer()
+	bspb.RegisterByteStreamServer(casServer, &stalledByteStream{})
+	go func() { _ = casServer.Serve(casLis) }()
+	t.Cleanup(casServer.Stop)
+
+	fake := &fakeBES{}
+	conn := dialFakeBES(t, fake)
+	ctx := context.Background()
+	pub := newPublisher(buildpb.NewPublishBuildEventClient(conn), metadata.MD{}, "proj", "build", "inv-1")
+	if err := pub.lifecycle(ctx, 1, time.Now(), invocationStarted()); err != nil {
+		t.Fatal(err)
+	}
+	pub.start(ctx)
+
+	outDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outDir, "siso_metrics.json"), []byte(helloMetrics), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inv := &invocation{
+		id:      "inv-1",
+		buildID: "build",
+		outDir:  outDir,
+		command: []string{"siso", "ninja", "-reapi_address=" + casLis.Addr().String(), "-reapi_insecure"},
+		started: time.Now(),
+	}
+	r := &reporter{
+		opts:    &options{flushTimeout: 200 * time.Millisecond},
+		pub:     pub,
+		stop:    make(chan struct{}),
+		stopped: make(chan struct{}),
+	}
+
+	begin := time.Now()
+	r.finishBuild(ctx, inv, nil, buildResult{exitCode: 1})
+	if elapsed := time.Since(begin); elapsed > 2*time.Second {
+		t.Errorf("finishBuild took %s with a 200ms flush timeout", elapsed)
+	}
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.lifecycle) != 2 || fake.lifecycle[1].GetBuildEvent().GetSequenceNumber() != 2 {
+		t.Errorf("lifecycle events = %d, want InvocationAttemptStarted and InvocationAttemptFinished", len(fake.lifecycle))
+	}
+	if len(fake.seqs) == 0 {
+		t.Error("tool stream events were starved by the hung CAS profile upload")
+	}
+}
+
+func TestBuildProfilePhaseEventsStayWithinActionSpan(t *testing.T) {
+	step := stepMetric{
+		StepID:           "s1",
+		Action:           "cxx",
+		Outputs:          []string{"obj/a.o"},
+		IsRemote:         true,
+		ReadyNanos:       500,
+		DurationNanos:    10_000_000,
+		CacheNanos:       2_000_000,
+		QueueNanos:       3_000_000,
+		InputFetchNanos:  2_000_000,
+		ExecNanos:        5_000_000,
+		OutputUploadNano: 2_000_000,
+	}
+	actionStart, actionDur := stepSpan(&step)
+	actionEnd := actionStart + actionDur
+	phases := stepPhaseEvents(&step, firstLaneTid)
+	if len(phases) == 0 {
+		t.Fatal("expected phase events")
+	}
+	for _, ev := range phases {
+		if ev.Ts < actionStart || ev.Ts+ev.Dur > actionEnd {
+			t.Errorf("phase %q [%d, %d] overflows action [%d, %d]", ev.Cat, ev.Ts, ev.Ts+ev.Dur, actionStart, actionEnd)
+		}
+	}
+}
+
+func TestTruncateKeepsCharactersWhole(t *testing.T) {
+	s := strings.Repeat("a", 9) + "‘quoted’"
+	got := truncate(s, 10) // byte 10 is inside the 3-byte ‘
+	if !utf8.ValidString(got) || !strings.HasPrefix(got, strings.Repeat("a", 9)+"\n") {
+		t.Errorf("truncate = %q, want 9 a's then the truncation note", got)
+	}
+}
+
+func TestPublisherSendsEventsWithInvalidUTF8(t *testing.T) {
+	fake := &fakeBES{}
+	conn := dialFakeBES(t, fake)
+	ctx := context.Background()
+	pub := newPublisher(buildpb.NewPublishBuildEventClient(conn), metadata.MD{}, "proj", "build", "inv")
+	pub.start(ctx)
+	if err := pub.send(progressEvent(0, "bad \xff byte\n", ""), time.Time{}); err != nil {
+		t.Fatalf("send with invalid UTF-8: %v", err)
+	}
+	finishCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := pub.finish(finishCtx); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	var be bes.BuildEvent
+	if err := fake.events[0].GetBazelEvent().UnmarshalTo(&be); err != nil {
+		t.Fatal(err)
+	}
+	if got := be.GetProgress().GetStdout(); got != "bad � byte\n" {
+		t.Errorf("stdout = %q", got)
+	}
+}
+
+func TestConsoleHoldsBackACutOffCharacter(t *testing.T) {
+	c := newConsole(io.Discard, io.Discard, true)
+	quote := []byte("‘") // 3 bytes
+	_, _ = c.stdout.Write(append([]byte("x"), quote[:2]...))
+	if got, _ := c.take(); got != "x" {
+		t.Errorf("first take = %q, want the complete part only", got)
+	}
+	_, _ = c.stdout.Write(quote[2:])
+	if got, _ := c.take(); got != "‘" {
+		t.Errorf("second take = %q, want the completed character", got)
+	}
+}
+
+func TestHelperURI(t *testing.T) {
+	for in, want := range map[string]string{
+		"grpcs://bes.example.com:443": "https://bes.example.com:443",
+		"grpc://localhost:8985":       "http://localhost:8985",
+		"bes.example.com:443":         "https://bes.example.com:443",
+	} {
+		if got := helperURI(in); got != want {
+			t.Errorf("helperURI(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestHelperCredentialsRerunHelperWhenHeadersExpire(t *testing.T) {
+	dir := t.TempDir()
+	count := filepath.Join(dir, "count")
+	helper := filepath.Join(dir, "helper")
+	script := "#!/bin/sh\necho x >> " + count + "\n" +
+		`echo '{"headers":{"Authorization":["Bearer t"]},"expires":"2026-01-01T01:00:00Z"}'` + "\n"
+	if err := os.WriteFile(helper, []byte(script), 0o700); err != nil { //nolint:gosec // G306: test helper must be executable
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := newHelperCredentials(helper, "grpcs://bes.example.com")
+	c.now = func() time.Time { return now }
+	calls := func() int {
+		b, _ := os.ReadFile(count) //nolint:gosec // G304: test file
+		return strings.Count(string(b), "x")
+	}
+
+	for range 2 {
+		md, err := c.GetRequestMetadata(context.Background())
+		if err != nil || md["authorization"] != "Bearer t" {
+			t.Fatalf("GetRequestMetadata = %v, %v", md, err)
+		}
+	}
+	if calls() != 1 {
+		t.Errorf("helper ran %d times before expiry, want 1", calls())
+	}
+	now = now.Add(time.Hour)
+	if _, err := c.GetRequestMetadata(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls() != 2 {
+		t.Errorf("helper ran %d times after expiry, want 2", calls())
+	}
+	if !c.RequireTransportSecurity() {
+		t.Error("credential helper headers must not go over plaintext")
 	}
 }
 
@@ -410,14 +958,73 @@ func TestInsertSisoFlagsAfterSisoTopLevelFlags(t *testing.T) {
 	}
 }
 
-func TestWorkspaceDirWithAbsoluteOutDir(t *testing.T) {
+func TestCollectEnvironmentWithAbsoluteOutDir(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "build/config/siso"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	b := &sisoBuild{outDir: filepath.Join(root, "out/Default")}
-	if got := b.workspaceDir(); got != root {
-		t.Errorf("workspaceDir = %q, want %q", got, root)
+	inv := &invocation{outDir: filepath.Join(root, "out/Default")}
+	inv.collectEnvironment(context.Background(), nil)
+	if inv.workspaceDir != root {
+		t.Errorf("workspaceDir = %q, want %q", inv.workspaceDir, root)
+	}
+}
+
+func TestCollectEnvironmentRepoURLNeverCarriesCredential(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	for origin, want := range map[string]string{
+		"https://u:V10DUMMY^x@example.invalid/org/repo.git":    "https://example.invalid/org/repo.git",
+		"https://u:12/V10DUMMY@example.invalid/org/repo.git":   "",
+		"https://u:p@ss/V10DUMMY@example.invalid/org/repo.git": "",
+	} {
+		root := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(root, "build/config/siso"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", origin}} {
+			if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v: %s", args, err, out)
+			}
+		}
+		inv := &invocation{outDir: root}
+		inv.collectEnvironment(context.Background(), nil)
+		got, set := inv.metadata["REPO_URL"]
+		if want == "" && set {
+			t.Errorf("origin %q: REPO_URL = %q, want omitted", origin, got)
+		} else if want != "" && got != want {
+			t.Errorf("origin %q: REPO_URL = %q, want %q", origin, got, want)
+		}
+	}
+}
+
+func TestPublisherSurvivesRepeatedStreamResets(t *testing.T) {
+	old := reconnectBackoff
+	reconnectBackoff = time.Millisecond
+	t.Cleanup(func() { reconnectBackoff = old })
+
+	fake := &fakeBES{failEveryN: 2}
+	conn := dialFakeBES(t, fake)
+	ctx := context.Background()
+	pub := newPublisher(buildpb.NewPublishBuildEventClient(conn), metadata.MD{}, "proj", "build", "inv")
+	pub.start(ctx)
+	// Every stream acknowledges two events and then drops, so this needs far
+	// more than maxReconnects streams in total.
+	for i := range 3 * maxReconnects {
+		if err := pub.send(progressEvent(int32(i), "line\n", ""), time.Time{}); err != nil { //nolint:gosec // G115: tiny test counts
+			t.Fatal(err)
+		}
+	}
+	finishCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if err := pub.finish(finishCtx); err != nil {
+		t.Fatalf("finish after periodic stream resets: %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.streams <= maxReconnects+1 {
+		t.Errorf("streams = %d; the test needs more than maxReconnects+1 to mean anything", fake.streams)
 	}
 }
 
@@ -440,6 +1047,21 @@ func TestReadSisoMetricsKeepsStepBuildIDWithoutSummaryLine(t *testing.T) {
 	}
 }
 
+func TestBuildMetricsEventUsesEarliestPositiveReadyNanos(t *testing.T) {
+	m := writeMetrics(t)
+	m.Steps[0].GNTarget = "//base:base"
+	m.Steps[1].GNTarget = "chrome:chrome"
+	start := time.Unix(1000, 0)
+	ev := buildMetricsEvent(start, m).GetBuildMetrics()
+	timing := ev.GetTimingMetrics()
+	if timing.GetAnalysisPhaseTimeInMs() != 29 || timing.GetExecutionPhaseTimeInMs() != 91 || timing.GetWallTimeInMs() != 120 {
+		t.Errorf("TimingMetrics = %+v, want analysis=29ms execution=91ms wall=120ms", timing)
+	}
+	if got := ev.GetPackageMetrics().GetPackagesLoaded(); got != 2 {
+		t.Errorf("PackagesLoaded = %d, want 2", got)
+	}
+}
+
 func TestMultiLineSisoFailureWithoutBuildStepHeader(t *testing.T) {
 	const output = "FAILED: 1 \"./obj/a.o\" CXX obj/a.o\n" +
 		"err: remote-exec 1/2 failed: exit=2\n" +
@@ -456,11 +1078,11 @@ func TestMultiLineSisoFailureWithoutBuildStepHeader(t *testing.T) {
 		t.Fatalf("failures = %+v, want 1", failures)
 	}
 	f := failures[0]
-	if !strings.Contains(f.Err, "line two of error") || !strings.Contains(f.Err, "line three of error") {
-		t.Errorf("err = %q, want all continuation lines", f.Err)
+	if !strings.Contains(f.err, "line two of error") || !strings.Contains(f.err, "line three of error") {
+		t.Errorf("err = %q, want all continuation lines", f.err)
 	}
-	if f.Command != "/usr/bin/clang++ -c a.cc -o obj/a.o" {
-		t.Errorf("command = %q, want the compiler command after digest:", f.Command)
+	if f.command != "/usr/bin/clang++ -c a.cc -o obj/a.o" {
+		t.Errorf("command = %q, want the compiler command after digest:", f.command)
 	}
 }
 
@@ -477,15 +1099,15 @@ func TestStartAndFailuresBackfillsInfraErrorFromSisoOutput(t *testing.T) {
 	tracker.handle(frontendEvent{Started: &edgeStarted{ID: 1, Desc: "CXX obj/a.o", Outputs: []string{"obj/a.o"}, Command: "g++ -c a.cc -o obj/a.o"}})
 	tracker.handle(frontendEvent{Finished: &edgeFinished{ID: 1, EndMs: 100, Status: 1}})
 
-	inv := &sisoBuild{outDir: outDir, started: time.Now(), edges: tracker}
-	_, failures := inv.startAndFailures(bep.Result{ExitCode: 1})
-	if len(failures) != 1 || !strings.Contains(failures[0].Message(), "DeadlineExceeded") {
-		t.Fatalf("failures = %+v, message = %q, want DeadlineExceeded from siso_output", failures, failures[0].Message())
+	inv := &invocation{outDir: outDir, started: time.Now()}
+	_, failures := inv.startAndFailures(tracker, buildResult{exitCode: 1})
+	if len(failures) != 1 || !strings.Contains(failures[0].message(), "DeadlineExceeded") {
+		t.Fatalf("failures = %+v, message = %q, want DeadlineExceeded from siso_output", failures, failures[0].message())
 	}
 }
 
 func TestSisoFlagsAndTargetsWithTopLevelAndQuietFlags(t *testing.T) {
-	inv := &sisoBuild{
+	inv := &invocation{
 		command: []string{"siso", "-log_dir", "/tmp", "-v", "ninja", "-C", "out/Default", "--quiet", "chrome", "unit_tests"},
 	}
 	wantFlags := []string{"-log_dir=/tmp", "-v", "-C=out/Default", "--quiet"}
@@ -498,7 +1120,7 @@ func TestSisoFlagsAndTargetsWithTopLevelAndQuietFlags(t *testing.T) {
 	}
 }
 
-func TestStepWithEmptyActionRuleAndOutputsKeepsLabelAndMnemonic(t *testing.T) {
+func TestStepWithEmptyActionRuleAndOutputsProducesValidProfileAndActionEvent(t *testing.T) {
 	s := stepMetric{
 		StepID:           "step-1",
 		GNTarget:         "//base:base",
@@ -513,7 +1135,157 @@ func TestStepWithEmptyActionRuleAndOutputsKeepsLabelAndMnemonic(t *testing.T) {
 	if got := s.mnemonic(); got != "action" {
 		t.Errorf("mnemonic = %q, want action", got)
 	}
-	if got := s.step(nil); got.ID != "step-1" || got.Package != "base" || got.Output != "" {
-		t.Errorf("step = %+v", got)
+	ev := actionEvent(time.Unix(1000, 0), &s, nil)
+	if ev.GetId().GetActionCompleted().GetPrimaryOutput() != "step-1" {
+		t.Errorf("ActionCompleted PrimaryOutput = %q, want step-1", ev.GetId().GetActionCompleted().GetPrimaryOutput())
+	}
+	gz, err := buildProfile(&invocation{id: "inv-1"}, time.Unix(1000, 0), &sisoMetrics{BuildID: "inv-1", Steps: []stepMetric{s}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p traceProfile
+	if err := json.NewDecoder(zr).Decode(&p); err != nil {
+		t.Fatal(err)
+	}
+	for _, te := range p.TraceEvents {
+		if te.Cat == categoryAction {
+			if te.Args["mnemonic"] == "" || te.Out == "" {
+				t.Errorf("action trace event has empty mnemonic or Out: %+v", te)
+			}
+		}
+	}
+}
+
+func TestSanitizeUTF8MapKeysAndFinalConsoleDrain(t *testing.T) {
+	inv := &invocation{
+		metadata: map[string]string{
+			"bad\xffkey": "bad\xfeval",
+		},
+	}
+	ev := buildMetadataEvent(inv)
+	sanitizeUTF8(ev)
+	md := ev.GetBuildMetadata().GetMetadata()
+	if md["bad\ufffdkey"] != "bad\ufffdval" {
+		t.Errorf("sanitized map = %v", md)
+	}
+
+	c := newConsole(io.Discard, io.Discard, true)
+	quote := []byte("‘") // 3-byte UTF-8 rune
+	_, _ = c.stdout.Write(quote[:2])
+	if got, _ := c.take(); got != "" {
+		t.Errorf("take before completion = %q, want empty", got)
+	}
+	if got, _ := c.drain(); got != string(quote[:2]) {
+		t.Errorf("drain on exit = %q, want remaining partial rune bytes", got)
+	}
+}
+
+func TestSanitizeRepoURLAndRequestMetadataValidation(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://x-access-token:ghs_secret@github.com/org/repo.git": "https://github.com/org/repo.git",
+		"https://token@github.com/org/repo.git":                     "https://github.com/org/repo.git",
+		"ssh://git:secret@github.com/org/repo.git":                  "ssh://git@github.com/org/repo.git",
+		"ssh://git@github.com/org/repo.git":                         "ssh://git@github.com/org/repo.git",
+		"git@github.com:org/repo.git":                               "git@github.com:org/repo.git",
+		"https://github.com/org/repo.git":                           "https://github.com/org/repo.git",
+		"https://host:8443/org/repo.git?ref=main#top":               "https://host:8443/org/repo.git?ref=main#top",
+		// url.Parse rejects these; the secret must still be stripped.
+		"https://u:V10DUMMY^x@example.invalid/org/repo.git":   "https://example.invalid/org/repo.git",
+		"https://u:V10DUMMY\"x@example.invalid/org/repo.git":  "https://example.invalid/org/repo.git",
+		"https://u:V10 DUMMY@example.invalid/org/repo.git":    "https://example.invalid/org/repo.git",
+		"https://u:V10DUMMY%g1@example.invalid/org/repo.git":  "https://example.invalid/org/repo.git",
+		"https://u:V10DUMMY@example.invalid:abc/org/repo.git": "https://example.invalid:abc/org/repo.git",
+		"HTTPS://u:V10DUMMY|x@example.invalid/org/repo.git":   "HTTPS://example.invalid/org/repo.git",
+		"https://u:p@ss:V10DUMMY@example.invalid/org/repo":    "https://example.invalid/org/repo",
+		"ssh://git:V10DUMMY^x@example.invalid/org/repo.git":   "ssh://git@example.invalid/org/repo.git",
+	} {
+		if got, ok := sanitizeRepoURL(in); !ok || got != want {
+			t.Errorf("sanitizeRepoURL(%q) = %q, %v, want %q, true", in, got, ok, want)
+		}
+	}
+	// An '@' outside the delimited authority cannot be separated from the
+	// host safely (url.Parse accepts the first form with User == nil), so
+	// REPO_URL is omitted.
+	for _, in := range []string{
+		"https://u:12/V10DUMMY@example.invalid/org/repo.git",
+		"https://u:V10/DUMMY@example.invalid/org/repo.git",
+		"https://u:V10?DUMMY@example.invalid/org/repo.git",
+		"https://u:V10#DUMMY@example.invalid/org/repo.git",
+		// An '@' inside the authority does not make a later one safe.
+		"https://u:p@ss/V10DUMMY@example.invalid/org/repo.git",
+		"https://u:p@ss?V10DUMMY@example.invalid/org/repo.git",
+		"https://u:p@ss#V10DUMMY@example.invalid/org/repo.git",
+		"ssh://git:p@ss/V10DUMMY@example.invalid/org/repo.git",
+	} {
+		if got, ok := sanitizeRepoURL(in); ok || got != "" {
+			t.Errorf("sanitizeRepoURL(%q) = %q, %v, want omitted", in, got, ok)
+		}
+	}
+	if _, err := requestMetadata(&options{headers: stringList{"=value"}}); err == nil {
+		t.Error("requestMetadata accepted empty header name")
+	}
+}
+
+type memoryByteStream struct {
+	bspb.UnimplementedByteStreamServer
+	mu       sync.Mutex
+	resource string
+	data     []byte
+}
+
+func (m *memoryByteStream) Write(stream bspb.ByteStream_WriteServer) error {
+	var buf bytes.Buffer
+	var res string
+	for {
+		req, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if req.GetResourceName() != "" {
+			res = req.GetResourceName()
+		}
+		buf.Write(req.GetData())
+		if req.GetFinishWrite() {
+			break
+		}
+	}
+	m.mu.Lock()
+	m.resource = res
+	m.data = buf.Bytes()
+	m.mu.Unlock()
+	return stream.SendAndClose(&bspb.WriteResponse{CommittedSize: int64(buf.Len())})
+}
+
+func TestUploadBlobWritesProfileToCAS(t *testing.T) {
+	casLis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cas := &memoryByteStream{}
+	casServer := grpc.NewServer()
+	bspb.RegisterByteStreamServer(casServer, cas)
+	go func() { _ = casServer.Serve(casLis) }()
+	t.Cleanup(casServer.Stop)
+
+	target := casTarget{address: casLis.Addr().String(), instance: "proj-1", insecure: true}
+	payload := []byte("profile-bytes")
+	uri, err := uploadBlob(context.Background(), target, "", payload)
+	if err != nil {
+		t.Fatalf("uploadBlob: %v", err)
+	}
+	if !strings.HasPrefix(uri, "bytestream://"+casLis.Addr().String()+"/proj-1/blobs/") || !strings.HasSuffix(uri, "/13") {
+		t.Errorf("uri = %q", uri)
+	}
+	cas.mu.Lock()
+	defer cas.mu.Unlock()
+	if !bytes.Equal(cas.data, payload) || !strings.HasPrefix(cas.resource, "proj-1/uploads/") {
+		t.Errorf("uploaded resource=%q data=%q", cas.resource, cas.data)
 	}
 }

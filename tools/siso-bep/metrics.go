@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/Hermetiq/hermetiq-k8s/tools/siso-bep/internal/bep"
 )
 
 // stepMetric is one line of Siso's siso_metrics.json (build/metrics.go in
@@ -108,32 +106,37 @@ func (m *stepMetric) activeInterval() (begin, end int64) {
 	return begin, end
 }
 
+func (m *stepMetric) activeDuration() time.Duration {
+	begin, end := m.activeInterval()
+	return time.Duration(end - begin)
+}
+
 // isStep is false for the final whole-build record, which has only build_id,
 // duration_nanos and err.
 func (m *stepMetric) isStep() bool { return m.StepID != "" }
 
-// runner names the runner the way Bazel's BuildMetrics runner counts do, so
+// strategy names the runner the way Bazel's BuildMetrics runner counts do, so
 // the dashboard's cache and remote-execution summaries work unchanged.
 //
 // Siso sets both is_remote and is_local on a step that fell back to local
 // execution, so is_local is checked first: the result came from the local run.
-func (m *stepMetric) runner() bep.Runner {
+func (m *stepMetric) strategy() string {
 	switch {
 	case m.Cached:
-		return bep.RunnerCacheHit
+		return "remote cache hit"
 	case m.NoExec:
-		return bep.RunnerInternal
+		return "internal"
 	case m.IsLocal:
-		return bep.RunnerLocal
+		return "local"
 	case m.IsRemote:
-		return bep.RunnerRemote
+		return "remote"
 	default:
-		return bep.RunnerLocal
+		return "local"
 	}
 }
 
 // ranRemotely reports whether the step's result came from remote execution.
-func (m *stepMetric) ranRemotely() bool { return m.runner() == bep.RunnerRemote }
+func (m *stepMetric) ranRemotely() bool { return m.strategy() == "remote" }
 
 // label is the step's target. GN builds set gn_target ("base:base"), which
 // gets its "//" back. Hand-written ninja files have none, so the first output
@@ -170,112 +173,6 @@ type sisoMetrics struct {
 	Steps         []stepMetric
 	BuildDuration time.Duration
 	BuildErr      bool
-}
-
-// step converts the metric for reporting. failures are indexed by output path.
-func (m *stepMetric) step(failures map[string]*bep.Failure) *bep.Step {
-	begin, end := m.activeInterval()
-	s := &bep.Step{
-		ID:         m.StepID,
-		Label:      m.label(),
-		Mnemonic:   m.mnemonic(),
-		Kind:       m.mnemonic() + " rule",
-		Begin:      time.Duration(begin),
-		End:        time.Duration(end),
-		Runner:     m.runner(),
-		CacheCheck: time.Duration(m.CacheNanos),
-		CPU:        time.Duration(m.UtimeNanos + m.StimeNanos),
-		Failed:     m.Err,
-	}
-	if len(m.Outputs) > 0 {
-		s.Output = m.Outputs[0]
-	}
-	if pkg, _, ok := strings.Cut(strings.TrimPrefix(m.GNTarget, "//"), ":"); ok {
-		s.Package = pkg
-	}
-	if m.ranRemotely() {
-		s.Queue = time.Duration(m.QueueNanos)
-		s.Fetch = time.Duration(m.InputFetchNanos)
-		s.Exec = time.Duration(m.ExecNanos)
-		s.Upload = time.Duration(m.OutputUploadNano)
-		s.CPU += s.Exec
-	}
-	if m.Err {
-		s.Failure = lookupFailure(failures, m)
-	}
-	return s
-}
-
-func lookupFailure(failures map[string]*bep.Failure, s *stepMetric) *bep.Failure {
-	for _, out := range s.Outputs {
-		if f := failures[out]; f != nil {
-			return f
-		}
-		if f := failures[strings.TrimPrefix(out, "./")]; f != nil {
-			return f
-		}
-	}
-	return nil
-}
-
-// build converts the metrics for reporting.
-func (m *sisoMetrics) build(failures map[string]*bep.Failure) *bep.Build {
-	b := &bep.Build{Wall: m.wallTime(), ProfileSource: "from siso_metrics.json"}
-	firstReady := int64(-1)
-	for i := range m.Steps {
-		s := &m.Steps[i]
-		b.Steps = append(b.Steps, s.step(failures))
-		if s.ReadyNanos > 0 && (firstReady < 0 || s.ReadyNanos < firstReady) {
-			firstReady = s.ReadyNanos
-		}
-	}
-	b.Analysis = time.Duration(max(firstReady, 0))
-	for _, i := range m.criticalPath() {
-		b.CriticalPath = append(b.CriticalPath, b.Steps[i])
-	}
-	return b
-}
-
-func (m *sisoMetrics) wallTime() time.Duration {
-	if m.BuildDuration > 0 {
-		return m.BuildDuration
-	}
-	var last int64
-	for i := range m.Steps {
-		last = max(last, m.Steps[i].endNanos())
-	}
-	return time.Duration(last)
-}
-
-func (m *stepMetric) endNanos() int64 {
-	_, end := m.activeInterval()
-	return end
-}
-
-// criticalPath follows Siso's prev links (the input each step waited on
-// last) back from the step that finished last, and returns the steps' indexes
-// in build order.
-func (m *sisoMetrics) criticalPath() []int {
-	if len(m.Steps) == 0 {
-		return nil
-	}
-	byID := make(map[string]int, len(m.Steps))
-	last := 0
-	for i := range m.Steps {
-		byID[m.Steps[i].StepID] = i
-		if m.Steps[i].endNanos() > m.Steps[last].endNanos() {
-			last = i
-		}
-	}
-	var chain []int
-	seen := map[int]bool{}
-	for i, ok := last, true; ok && !seen[i]; {
-		seen[i] = true
-		chain = append(chain, i)
-		i, ok = byID[m.Steps[i].Prev]
-	}
-	slices.Reverse(chain)
-	return chain
 }
 
 func readSisoMetrics(path string) (*sisoMetrics, error) {
@@ -373,7 +270,7 @@ const sisoOutputMtimeSlack = 50 * time.Millisecond
 //	/usr/bin/g++ -c a.cc -o obj/a.o
 //	stderr:
 //	a.cc:1: error: boom
-func readSisoFailures(path string, since time.Time) []*bep.Failure {
+func readSisoFailures(path string, since time.Time) []*stepFailure {
 	st, err := os.Stat(path)
 	if err != nil || (!since.IsZero() && st.ModTime().Before(since.Add(-sisoOutputMtimeSlack))) {
 		return nil
@@ -395,8 +292,8 @@ func readSisoFailures(path string, since time.Time) []*bep.Failure {
 }
 
 type sisoFailureParser struct {
-	failures []*bep.Failure
-	current  *bep.Failure
+	failures []*stepFailure
+	current  *stepFailure
 	output   []string
 	inOutput bool
 	inAux    bool
@@ -405,7 +302,7 @@ type sisoFailureParser struct {
 
 func (p *sisoFailureParser) finish() {
 	if p.current != nil {
-		p.current.Output = strings.TrimSpace(strings.Join(p.output, "\n"))
+		p.current.output = strings.TrimSpace(strings.Join(p.output, "\n"))
 		p.failures = append(p.failures, p.current)
 	}
 	p.current, p.output, p.inOutput, p.inAux, p.hasMeta = nil, nil, false, false, false
@@ -422,7 +319,7 @@ func (p *sisoFailureParser) feed(line string) {
 	if m := sisoFailedHeader.FindStringSubmatch(line); m != nil {
 		p.finish()
 		outPath := strings.ReplaceAll(strings.TrimPrefix(m[1], "./"), `\"`, `"`)
-		p.current = &bep.Failure{Desc: m[2], Outputs: []string{outPath}, Status: 1}
+		p.current = &stepFailure{desc: m[2], outputs: []string{outPath}, status: 1}
 		return
 	}
 	if sisoOtherHeader.MatchString(line) {
@@ -447,26 +344,26 @@ func (p *sisoFailureParser) feedStepLine(line string) {
 		p.output = append(p.output, line)
 	case p.inAux:
 	case strings.HasPrefix(line, "err: "):
-		p.current.Err = strings.TrimPrefix(line, "err: ")
+		p.current.err = strings.TrimPrefix(line, "err: ")
 		if m := sisoExitStatus.FindStringSubmatch(line); m != nil {
 			if status, parseErr := strconv.ParseInt(m[1], 10, 32); parseErr == nil {
-				p.current.Status = status
+				p.current.status = status
 			}
 		}
 	case strings.HasPrefix(line, "build step: "), strings.HasPrefix(line, "digest: "), strings.HasPrefix(line, "siso_rule: "), strings.HasPrefix(line, "stacktrace: "):
 		// Any unlabelled lines before the step metadata headers were a
 		// continuation of a multi-line err: message rather than the command.
 		p.hasMeta = true
-		if p.current.Command != "" {
-			if p.current.Err != "" {
-				p.current.Err += "\n" + p.current.Command
+		if p.current.command != "" {
+			if p.current.err != "" {
+				p.current.err += "\n" + p.current.command
 			}
-			p.current.Command = ""
+			p.current.command = ""
 		}
 	case line == "":
-	case p.current.Command == "":
-		p.current.Command = line
+	case p.current.command == "":
+		p.current.command = line
 	case !p.hasMeta:
-		p.current.Command += "\n" + line
+		p.current.command += "\n" + line
 	}
 }
