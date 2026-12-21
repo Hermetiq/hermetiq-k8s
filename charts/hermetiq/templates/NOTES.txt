@@ -86,9 +86,8 @@ only needed for licenses issued directly, without a trial, and for air-gapped
 installs.
 {{- else -}}
 LICENSING — no license key configured and trials are disabled
-(license.trial.enabled=false). Pods will go unready once the unlicensed
-tolerance lapses. Install a key via license.key.value or
-license.key.existingSecret.
+(license.trial.enabled=false). The API and publisher pods exit at startup
+until a key is installed via license.key.value or license.key.existingSecret.
 {{- end }}
 
 LICENSE AGREEMENT — license.agreement.accepted=true confirms acceptance of the
