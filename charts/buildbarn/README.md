@@ -38,41 +38,86 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Migration guides](#migration-guides)
 - [What the chart installs](#what-the-chart-installs): workloads, service
   topology
+  - [Service topology](#service-topology)
 - [Images](#images): Hermetiq's builds by default, or upstream Buildbarn's
 - [Install prerequisites](#install-prerequisites): checklist
+  - [Checklist](#checklist)
 - [Configure your values file](#configure-your-values-file): what to set,
   block by block
+  - [Decide before the first install](#decide-before-the-first-install)
+  - [Co-installing with the Hermetiq chart](#co-installing-with-the-hermetiq-chart)
+  - [Inspect the packaged defaults](#inspect-the-packaged-defaults)
 - [Install](#install): pre-flight checks, the command, verification
+  - [Pre-flight checks](#pre-flight-checks)
+  - [Run the install](#run-the-install)
+  - [Verify the installation](#verify-the-installation)
+  - [Next steps](#next-steps)
 
 **Configure** (same order as `buildbarn-values.yaml`)
 
 - [Hosts](#hosts)
 - [Jsonnet configuration](#jsonnet-configuration): config model, per-file
   overrides
+  - [Jsonnet config model](#jsonnet-config-model)
+  - [Per-file Jsonnet overrides](#per-file-jsonnet-overrides)
 - [Routing and TLS](#routing-and-tls): providers, gateway policies for Envoy
   Gateway, kgateway and other implementations, certificates
+  - [Gateway policies](#gateway-policies)
+  - [kgateway](#kgateway)
+  - [Other Gateway API implementations](#other-gateway-api-implementations)
+  - [Tuning the downstream leg for high-RTT Bazel clients](#tuning-the-downstream-leg-for-high-rtt-bazel-clients)
+  - [TLS certificates](#tls-certificates)
 - [Storage](#storage): StorageClasses, persistent defaults, raw block devices,
   ISCC and FSAC, detecting a failed storage node
+  - [Stage a replacement storage release](#stage-a-replacement-storage-release)
+  - [Storage sizing](#storage-sizing)
+  - [StorageClasses](#storageclasses)
+  - [Persistent defaults and ephemeral opt-out](#persistent-defaults-and-ephemeral-opt-out)
+  - [Raw block-device storage](#raw-block-device-storage)
+  - [Initial Size Class Cache (ISCC) and File System Access Cache (FSAC)](#initial-size-class-cache-iscc-and-file-system-access-cache-fsac)
+  - [Detecting a failed storage node](#detecting-a-failed-storage-node)
+  - [Recovering a storage PVC after node failure](#recovering-a-storage-pvc-after-node-failure)
+  - [High availability for storage](#high-availability-for-storage)
+  - [Sharding settings for custom storage images](#sharding-settings-for-custom-storage-images)
 - [Image and configuration checks](#image-and-configuration-checks)
 - [Frontend authentication and writes](#frontend-authentication-and-writes):
   JWT validation, write authorizers, JWKS sync
+  - [Reads are open by default](#reads-are-open-by-default)
+  - [CAS read efficiency](#cas-read-efficiency)
+  - [JWKS ConfigMap management](#jwks-configmap-management)
 - [Browser SSO](#browser-sso)
+  - [Custom auth sidecar hook](#custom-auth-sidecar-hook)
 - [Scheduler](#scheduler): predeclared queues, restarts, configuration reload,
   handover
+  - [Scheduler restarts](#scheduler-restarts)
+  - [Optional configuration reload and scheduler handover](#optional-configuration-reload-and-scheduler-handover)
 - [Frontend autoscaling](#frontend-autoscaling)
 - [Frontend rollouts](#frontend-rollouts)
 - [Worker and runner](#worker-and-runner)
 - [Worker autoscaling](#worker-autoscaling)
 - [Tracing, metrics, and diagnostics](#tracing-metrics-and-diagnostics)
+  - [Worker metric volume](#worker-metric-volume)
 - [Scheduling](#scheduling)
+  - [Pod annotations](#pod-annotations)
+  - [Memory limits and GOMEMLIMIT](#memory-limits-and-gomemlimit)
 
 **Optional features**
 
 - [Frontend read cache](#frontend-read-cache)
+  - [Where the volume lives](#where-the-volume-lives)
+  - [Always set an ephemeral-storage request](#always-set-an-ephemeral-storage-request)
+  - [Sizing the key-location map](#sizing-the-key-location-map)
+  - [Verifying it](#verifying-it)
 - [Remote Asset API](#remote-asset-api)
 - [bb-portal](#bb-portal)
 - [Hermetiq grpc-cache-proxy sidecar](#hermetiq-grpc-cache-proxy-sidecar)
+  - [How lookups are classified](#how-lookups-are-classified)
+  - [Which builds are captured](#which-builds-are-captured)
+  - [Project attribution](#project-attribution)
+  - [Hermetiq side](#hermetiq-side)
+  - [Verify the sidecar](#verify-the-sidecar)
 - [Testcontainers worker fleets](#testcontainers-worker-fleets)
+  - [Node pool prerequisites](#node-pool-prerequisites)
 - [Action routing and catch-all workers](#action-routing-and-catch-all-workers)
 - [Persistent workers](#persistent-workers) (experimental): keep compilers running
   between actions.
@@ -81,6 +126,10 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 **Production readiness**
 
 - [Large-scale deployments (10 TiB cache / 5–10 shards)](#large-scale-deployments-10-tib-cache--510-shards)
+  - [1. Choosing `10 shards × 1 TiB` vs `5 shards × 2 TiB`](#1-choosing-10-shards--1-tib-vs-5-shards--2-tib)
+  - [2. Key-location map (KLM) strategy & RAM sizing at 1–2 TiB per shard](#2-key-location-map-klm-strategy--ram-sizing-at-12-tib-per-shard)
+  - [3. Proportionate AC, ISCC, and FSAC sizing for a 10 TiB CAS](#3-proportionate-ac-iscc-and-fsac-sizing-for-a-10-tib-cas)
+  - [4. Scaling Frontend, Scheduler, and Gateway alongside a 10 TiB cache](#4-scaling-frontend-scheduler-and-gateway-alongside-a-10-tib-cache)
 - [High availability for storage](#high-availability-for-storage)
   (experimental): two copies of every item, so builds continue while a storage
   pod is down. [How it works](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/buildbarn-storage-high-availability.md)
@@ -89,13 +138,24 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
   queue. [Guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md)
 - [DIY mirrored storage (advanced)](#diy-mirrored-storage-advanced)
 - [In-cluster mutual TLS](#in-cluster-mutual-tls)
+  - [The certificate](#the-certificate)
+  - [Staged rollout](#staged-rollout)
+  - [Operator-managed workers](#operator-managed-workers)
+  - [Overrides](#overrides)
 - [Security and availability hardening](#security-and-availability-hardening):
   pod security, disruption budgets, network policies
+  - [Restricting direct storage access](#restricting-direct-storage-access)
+  - [Restricting direct scheduler access](#restricting-direct-scheduler-access)
+  - [Locking down the rest](#locking-down-the-rest)
 
 **Operate**
 
 - [Operations](#operations): workloads and logs, storage runbooks, sidecar
   image updates, upgrades
+  - [Inspect workloads and logs](#inspect-workloads-and-logs)
+  - [Storage runbooks](#storage-runbooks)
+  - [Update the sidecar independently of the chart](#update-the-sidecar-independently-of-the-chart)
+  - [Upgrade and uninstall](#upgrade-and-uninstall)
 - [Troubleshooting](#troubleshooting)
 
 **Project**
@@ -1593,6 +1653,9 @@ rolls the storage pods.
 > **Experimental.** The values, images and behavior may change in a future
 > release.
 
+[`custom-values/buildbarn-values-ha.yaml`](../../custom-values/buildbarn-values-ha.yaml)
+turns this on together with scheduler handover.
+
 With `storage.replication.enabled: true`, the frontend, scheduler and workers
 write to two storage pods by default. If one pod is down, these clients can
 read items present on the other pod and continue writing there. Clients place
@@ -2099,6 +2162,10 @@ scheduler:
 ```
 
 [Pod annotations](#pod-annotations) lists what the annotation does not block.
+Adding or removing a queue, or changing the action router, doesn't restart
+the scheduler while
+[configuration reload](#optional-configuration-reload-and-scheduler-handover)
+is on, which is the default with the chart's scheduler image.
 To restart the scheduler without losing the queue, see
 [Upgrade the Buildbarn scheduler while builds run](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md).
 
@@ -2111,15 +2178,22 @@ section lists what the chart requires.
 > **Experimental.** Scheduler handover, including running a standby, may change in
 > a future release, as may its values and images.
 
-Both features are disabled by default. They retain inline routing, the normal
-pod permissions and restart strategy unless you explicitly opt in:
+Reload is on by default with the chart's scheduler image; handover is off.
+`scheduler.configurationReloadInterval` defaults to `auto`, which is `30s`
+with Hermetiq's scheduler image and off with upstream's
+`ghcr.io/buildbarn/bb-scheduler` or with a fork image built without CDC
+support (`scheduler.handover.cdcCompatibleFork: false`). Set an interval to
+choose it, or `""` for inline routing and a restart on every queue change:
 
 ```yaml
 scheduler:
-  configurationReloadInterval: ""
+  configurationReloadInterval: auto  # the default; "" turns reload off
   handover:
     enabled: false
 ```
+
+Turning reload on or off is itself a scheduler setting, so the first upgrade
+to chart 1.2.1 rolls the scheduler once, as does setting the value to `""`.
 
 The chart's default scheduler image, Hermetiq's build of `bb-remote-execution`,
 supports these options; upstream's does not. Handover also runs a
@@ -2148,10 +2222,9 @@ configuration contract; it does not substitute for testing the particular
 scheduler/coordinator binaries selected in your environment.
 
 ```yaml
-# Environment-specific opt-in, using the chart's default scheduler and
-# coordinator images.
+# Environment-specific opt-in to handover, using the chart's default scheduler
+# and coordinator images. Reload is already on.
 scheduler:
-  configurationReloadInterval: 30s
   handover:
     enabled: true
     cdcCompatibleFork: true
@@ -2580,6 +2653,27 @@ expiration (`expireAfter`), spot or preemption interruption, node repair, or a
 manual node deletion; use NodePool disruption budgets and `expireAfter` for
 those. Changing a workload's annotations rolls that workload, and rolling
 storage restarts every shard in turn.
+
+
+### Memory limits and GOMEMLIMIT
+
+Go reads its CPU limit from the container's cgroup (Go 1.25 and later) but not
+its memory limit, so on its own its garbage collector lets the heap grow until
+Kubernetes OOMKills the container. The chart sets `GOMEMLIMIT` to
+`goMemLimitPercent` (90 by default) of each Go container's
+`resources.limits.memory`: storage, the frontend and its grpc-cache-proxy
+sidecar, the scheduler and its handover coordinator, the browser and its
+oauth2-proxy, remote asset and portal. With the defaults the frontend's 3Gi
+limit gives `GOMEMLIMIT=2764MiB`.
+
+- A `GOMEMLIMIT` in a component's `env` is used instead.
+- A container without a memory limit gets none.
+- `goMemLimitPercent: 0` turns this off.
+
+`GOMEMLIMIT` is a soft limit: it makes the collector work harder near the
+limit, but a heap that really needs more memory is still OOMKilled, so raise
+`resources.limits.memory` for that. Worker pools are not part of this chart;
+set `GOMEMLIMIT` in their `RbeWorker` manifests.
 
 ## Frontend read cache
 

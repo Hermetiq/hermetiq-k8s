@@ -28,9 +28,22 @@ How this README is organized:
 - [What the chart installs](#what-the-chart-installs)
 - [Install prerequisites](#install-prerequisites): checklist, PostgreSQL, NATS
   JetStream, DragonflyDB, Secrets
+  - [Checklist](#checklist)
+  - [Shared services and routing](#shared-services-and-routing)
+  - [PostgreSQL](#postgresql)
+  - [NATS JetStream](#nats-jetstream)
+  - [DragonflyDB or Redis](#dragonflydb-or-redis)
+  - [Secrets](#secrets)
 - [Configure your values file](#configure-your-values-file): what to set,
   block by block
+  - [Decide before the first install](#decide-before-the-first-install)
+  - [Co-installing with Buildbarn](#co-installing-with-buildbarn)
+  - [Inspect the packaged defaults](#inspect-the-packaged-defaults)
 - [Install](#install): pre-flight checks, the command, verification
+  - [Pre-flight checks](#pre-flight-checks)
+  - [Run the install](#run-the-install)
+  - [Verify the installation](#verify-the-installation)
+  - [Next steps](#next-steps)
 
 **Configure** (same order as `hermetiq-values.yaml`)
 
@@ -38,32 +51,104 @@ How this README is organized:
   keys; the
   [licensing guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md)
   covers the rest
+  - [Agreement and contact email](#agreement-and-contact-email)
+  - [Trial licenses](#trial-licenses)
+  - [Paid license keys](#paid-license-keys)
+  - [Air-gapped licenses](#air-gapped-licenses)
+  - [Status and expiry](#status-and-expiry)
+  - [More about licensing](#more-about-licensing)
 - [Hosts](#hosts)
 - [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, optional declared project settings, partitions
+  - [Connection](#connection)
+  - [Bootstrap job](#bootstrap-job)
+  - [Background analytics indexes](#background-analytics-indexes)
+  - [Default project](#default-project)
+  - [Declared project settings](#declared-project-settings)
+  - [Partition policy](#partition-policy)
+  - [Maintenance CronJobs](#maintenance-cronjobs)
 - [BigQuery analytics (optional)](#bigquery-analytics-optional): analytics coverage and the [BigQuery setup guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md)
+  - [Chart steps](#chart-steps)
+  - [Partition retention with replication](#partition-retention-with-replication)
+  - [API identity](#api-identity)
+  - [Rendering checks](#rendering-checks)
+  - [Turning it off](#turning-it-off)
+  - [Freshness alerts](#freshness-alerts)
 - [ClickHouse analytics (preview)](#clickhouse-analytics-preview): the schema and the hourly load of finished builds into a ClickHouse server you run
+  - [Loading finished builds](#loading-finished-builds)
+  - [Parity, shadow reads, and serving queries](#parity-shadow-reads-and-serving-queries)
 - [Routing](#routing): providers, TLS, gateway policies for Envoy Gateway,
   kgateway and other implementations, timeouts
+  - [Providers](#providers)
+  - [TLS certificates](#tls-certificates)
+  - [Gateway policies](#gateway-policies)
+  - [Envoy Gateway policies](#envoy-gateway-policies)
+  - [kgateway](#kgateway)
+  - [Other Gateway API implementations](#other-gateway-api-implementations)
+  - [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding)
+  - [Route timeouts](#route-timeouts)
+  - [Client connection tuning for high-RTT clients](#client-connection-tuning-for-high-rtt-clients)
 - [Redis-compatible cache](#redis-compatible-cache)
 - [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration):
   partitions, stream configuration, build event backpressure
+  - [Stream partitions](#stream-partitions)
+  - [Stream configuration](#stream-configuration)
+  - [Actions without a known invocation](#actions-without-a-known-invocation)
+  - [Build event backpressure](#build-event-backpressure)
 - [Observability](#observability): OpenTelemetry, VictoriaMetrics, dashboards
+  - [OpenTelemetry](#opentelemetry)
+  - [Metrics-backed infrastructure tools](#metrics-backed-infrastructure-tools)
+  - [Completed-action worker metadata](#completed-action-worker-metadata)
+  - [PromQL query configuration](#promql-query-configuration)
+  - [Dashboards and scrape objects](#dashboards-and-scrape-objects)
+  - [VictoriaLogs](#victorialogs)
 - [Workload identity](#workload-identity)
 - [Application settings](#application-settings)
 - [Authentication and SSO](#authentication-and-sso): OIDC, gRPC and MCP
   authentication, project access, CAL trust, sign-in
+  - [OIDC provider](#oidc-provider)
+  - [gRPC authentication](#grpc-authentication)
+  - [Independent publisher signing keys and rotation](#independent-publisher-signing-keys-and-rotation)
+  - [Project access policy](#project-access-policy)
+  - [Application images](#application-images)
+  - [External Auth0 credential helpers](#external-auth0-credential-helpers)
+  - [Browser authorization and independent JWT profiles](#browser-authorization-and-independent-jwt-profiles)
+  - [Optional SCIM provisioning](#optional-scim-provisioning)
+  - [Completed Action Logger trust](#completed-action-logger-trust)
+  - [MCP authentication](#mcp-authentication)
+  - [Admin access](#admin-access)
+  - [Optional Helm-managed administrator roster](#optional-helm-managed-administrator-roster)
+  - [Dashboard sign-in](#dashboard-sign-in)
+  - [Grafana SSO](#grafana-sso)
 - [Workload sizing, scheduling, and availability](#workload-sizing-scheduling-and-availability)
+  - [Replicas and resources](#replicas-and-resources)
+  - [Node scheduling](#node-scheduling)
+  - [Pod disruption budgets and anti-affinity](#pod-disruption-budgets-and-anti-affinity)
+  - [API gRPC response size](#api-grpc-response-size)
+  - [Additional environment variables](#additional-environment-variables)
 - [Dashboard](#dashboard): feature flags, Quickstart
+  - [Feature flags](#feature-flags)
+  - [Quickstart customization](#quickstart-customization)
 - [ServiceAccount tokens and RBAC](#serviceaccount-tokens-and-rbac)
+  - [Token mounting](#token-mounting)
+  - [RBAC rules](#rbac-rules)
 - [External configuration ConfigMaps](#external-configuration-configmaps)
+  - [Cache TTL configuration](#cache-ttl-configuration)
 
 **Optional features**
 
 - [Progress log storage](#progress-log-storage)
+  - [S3-compatible storage](#s3-compatible-storage)
+  - [Retention and sizing](#retention-and-sizing)
 - [Cache-event analytics](#cache-event-analytics)
 - [Per-action detail without remote execution](#per-action-detail-without-remote-execution)
 - [RBE Infrastructure](#rbe-infrastructure)
 - [Barn Owl AI assistant](#barn-owl-ai-assistant)
+  - [Enable Barn Owl](#enable-barn-owl)
+  - [Anthropic-compatible gateways](#anthropic-compatible-gateways)
+  - [Policy and budgets](#policy-and-budgets)
+  - [Streaming timeout](#streaming-timeout)
+  - [JEV model routing](#jev-model-routing)
+  - [Verify Barn Owl](#verify-barn-owl)
 - [Cost reporting](#cost-reporting)
 
 **Production readiness**
@@ -71,16 +156,27 @@ How this README is organized:
 - [Large-scale deployments and high-throughput ingest](#large-scale-deployments-and-high-throughput-ingest)
 - [Security hardening](#security-hardening): pod security, network policies,
   [outbound connections](#outbound-connections)
+  - [Pod and container security context](#pod-and-container-security-context)
+  - [Network policies](#network-policies)
+  - [Outbound connections](#outbound-connections)
 
 **Operate**
 
 - [Operations](#operations): logs, subscribers, partitions, NATS, Secret
   rotation, upgrades
+  - [Inspect Pods and logs](#inspect-pods-and-logs)
+  - [Pause and resume subscribers](#pause-and-resume-subscribers)
+  - [Inspect database partitions](#inspect-database-partitions)
+  - [Inspect NATS and the dead-letter queue](#inspect-nats-and-the-dead-letter-queue)
+  - [Rotate Secrets](#rotate-secrets)
+  - [Temporary image overrides](#temporary-image-overrides)
+  - [Upgrade and uninstall](#upgrade-and-uninstall)
 - [Troubleshooting](#troubleshooting)
 
 **Project**
 
 - [Local chart development](#local-chart-development)
+  - [Maintain PromQL and dashboards](#maintain-promql-and-dashboards)
 - [License](#license)
 
 ## Migration guides
@@ -251,6 +347,7 @@ kubectl get storageclass
 helm repo add nats https://nats-io.github.io/k8s/helm/charts/
 helm repo update
 helm upgrade --install --namespace hermetiq nats nats/nats \
+  --version 2.15.3 \
   --values nats-values.yaml
 ```
 
@@ -291,7 +388,7 @@ Otherwise, install the standalone chart with the
 ```bash
 helm upgrade --install --namespace hermetiq dragonfly \
   oci://ghcr.io/dragonflydb/dragonfly/helm/dragonfly \
-  --version v1.40.0 \
+  --version v2.2.1 \
   --values dragonflydb-values.yaml
 ```
 
@@ -444,11 +541,12 @@ helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.2.0
 Run these before installing. Use the namespace and Service names from your own
 values where they differ from the starter.
 
-1. Look for placeholders left in the values file. Matches inside comments are
-   harmless:
+1. Look for placeholders left in the values files. Matches inside comments are
+   harmless, and so is one that a later `--values` file overrides, such as the
+   issuer and authorization lists that `hermetiq-values-entra.yaml` replaces:
 
    ```bash
-   grep -nE '<[A-Za-z-]+>|example\.com|helm\.hermetiq\.dev' hermetiq-values.yaml
+   grep -nE '<[A-Za-z-]+>|example\.com|helm\.hermetiq\.dev' hermetiq-values*.yaml
    ```
 
 2. Confirm that the Secrets and Service endpoints the starter values reference
@@ -901,7 +999,11 @@ set `bootstrap.projectNamespace` to that namespace. Its namespace CAS client
 uses the Buildbarn chart's default internal frontend Service at
 `frontend-internal.hermetiq.svc.cluster.local:8980`, with plaintext in-cluster
 gRPC and ByteStream support. Adjust the address if the Service name or
-namespace differs. The starter contains no credentials or artifact storage;
+namespace differs. Bazel records trace profiles and other outputs under the
+cache host it was given, such as `bytestream://bb.example.com/...`, so the
+client lists that host in `bytestreamUriHostAliases`; replace `bb.example.com`
+with your `--remote_cache` host. Without it, Hermetiq refuses those URIs and
+trace profiles are never parsed. The starter contains no credentials or artifact storage;
 add those settings if your installation needs them. Create the ConfigMap
 from your customized file and use its sha256
 in `bootstrap.projectSettings.configMap.sha256`.
@@ -996,7 +1098,18 @@ certificate, bucket and Secret key with your installation's values:
 | `traceProfilesEnabled` | Enable trace profile storage |
 | `compressedLogsEnabled` | Enable compressed log storage |
 | `targetGraphEnabled` | Enable target graph storage |
-| `s3` | S3-specific storage options |
+| `s3` | S3-specific storage options; see the fields below |
+
+**S3 fields** (`projects.<project-id>.artifactStorage.s3`, for `provider: s3`):
+
+| Field | Purpose |
+|---|---|
+| `region` | Region that signs requests. Empty uses the Pods' `AWS_REGION`, which EKS Pod Identity doesn't set; see `artifactStorage.s3.region` |
+| `endpoint` | Base URL of an S3-compatible store; empty means AWS |
+| `forcePathStyle` | Address the bucket as `endpoint/bucket` instead of `bucket.endpoint`, as most S3-compatible stores need |
+
+Credentials never go here; the Pods get them from their identity or from
+`artifactStorage.s3`'s access-key Secret.
 
 **Managed namespace fields** (`managedNamespaces.<namespace>`):
 
@@ -2435,6 +2548,8 @@ step covers the IdP side.
 Microsoft Entra ID needs a different set of registrations and has no Dynamic
 Client Registration; see the
 [Microsoft Entra ID guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/entra-id.md).
+For Okta, see the
+[Okta guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/okta.md).
 
 ### OIDC provider
 

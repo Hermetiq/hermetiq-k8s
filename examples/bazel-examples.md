@@ -1,7 +1,7 @@
 # bazel-examples
 
 - repository: https://github.com/bazelbuild/examples.git
-- latest tested revision: a788c24f921ec800907c056f4e5e3633c352d13e
+- latest tested revision: 51f2529d32622bc99e8fee425b8b54b39dc382c1
 
 ## Bazel Version
 
@@ -72,7 +72,19 @@ For stages 3, use the following command to build and test the project:
 bazel test //...
 ```
 
-### rust-tutorial
+From a Mac, also build and run everything for Linux x86_64 with rules_go's
+platform:
+
+```
+--platforms=@rules_go//go/toolchain:linux_amd64
+--host_platform=@rules_go//go/toolchain:linux_amd64
+--extra_execution_platforms=@rules_go//go/toolchain:linux_amd64
+```
+
+### rust-examples
+
+Run these from a Linux x86_64 client. From a Mac, the projects' LLVM
+toolchains build tools for macOS, and the Linux workers can't run them.
 
 All Bazel commands shown below assume the Hermetiq remote execution configuration above.
 
@@ -201,7 +213,7 @@ server>
 Got a request from Some([::1]:56522)
 ```
 
-#### 09-oci-containers
+#### 09-oci-container
 
 The project installs an LLVM toolchain, but doesn't register it, and the version used is incompatible with the RBE worker images, `ghcr.io/catthehacker/ubuntu:act-22.04`.
 

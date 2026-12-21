@@ -99,9 +99,8 @@ bazel run //:gazelle     # optional — regenerate BUILD files if you edit impor
 This example's `.bazelrc` is empty of deployment-specific routing. The test
 target chooses the Docker-capable worker pool with `exec_properties`, while
 `--remote_default_exec_properties` should point ordinary host/toolchain actions
-at a general worker pool. Add a
-`--config=rbe` block to your user bazelrc (`~/.bazelrc`), to this project's
-`.bazelrc`, or as inline flags. A sketch:
+at a general worker pool. Put a `--config=rbe` block in `user.bazelrc` next to
+`.bazelrc`; `.bazelrc` imports it and Git ignores it. A sketch:
 
 ```bazelrc
 build:rbe --remote_executor=grpcs://bb.helm.hermetiq.dev:443

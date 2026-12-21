@@ -124,6 +124,7 @@ tests:
 
   - it: sizeClassAnalysis wires the feedback-driven analyzer + ISCC backend
     set:
+      scheduler.configurationReloadInterval: ""
       storage.persistence.iscc.enabled: true
       scheduler.sizeClassAnalysis.enabled: true
     documentSelector:
@@ -138,6 +139,8 @@ tests:
           pattern: "initialSizeClassCache: common.initialSizeClassCache"
 
   - it: preserves the upstream scheduler configuration with feature hooks disabled
+    set:
+      scheduler.configurationReloadInterval: ""
     documentSelector:
       path: metadata.name
       value: buildbarn-config
@@ -158,6 +161,30 @@ tests:
           path: data["scheduler-routing.libsonnet"]
       - notExists:
           path: data["scheduler-coordinator-ca.pem"]
+
+  - it: renders a 30s reload interval by default
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - matchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: 'configurationReloadInterval: "30s"'
+      - exists:
+          path: data["scheduler-routing.libsonnet"]
+
+  - it: renders no reload interval with the upstream scheduler image
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    set:
+      images.scheduler.repository: ghcr.io/buildbarn/bb-scheduler
+    asserts:
+      - notMatchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: "configurationReloadInterval|scheduler-routing"
+      - notExists:
+          path: data["scheduler-routing.libsonnet"]
 
   - it: renders configurationReloadInterval when set with a fork scheduler image
     set:
@@ -198,6 +225,7 @@ tests:
 
   - it: predeclaredPlatformQueues renders a multi-size-class queue when set
     set:
+      scheduler.configurationReloadInterval: ""
       scheduler.predeclaredPlatformQueues:
         - platform:
             - name: pool
@@ -311,6 +339,8 @@ tests:
           pattern: "minimumTimestamp:"
 
   - it: defaults to a simple action router, unchanged
+    set:
+      scheduler.configurationReloadInterval: ""
     documentSelector:
       path: metadata.name
       value: buildbarn-config
@@ -332,6 +362,7 @@ tests:
       path: metadata.name
       value: buildbarn-config
     set:
+      scheduler.configurationReloadInterval: ""
       scheduler.actionRouter.mode: demultiplexing
       scheduler.actionRouter.backends:
         - instanceNamePrefix: ""
@@ -367,6 +398,7 @@ tests:
       path: metadata.name
       value: buildbarn-config
     set:
+      scheduler.configurationReloadInterval: ""
       scheduler.actionRouter.mode: custom
       scheduler.actionRouter.custom: |
         remote: { endpoint: { address: 'router:8080' } },

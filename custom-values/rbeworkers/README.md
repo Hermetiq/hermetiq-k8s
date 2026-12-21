@@ -132,6 +132,11 @@ for that platform before any workers have registered, giving KEDA queued work
 to react to. These logical queues remain available with no workers and are
 recreated when the scheduler starts.
 
+With the chart's scheduler image, adding the declaration for a new pool takes
+a `helm upgrade` but no scheduler restart: configuration reload, on by default,
+applies it within about two minutes. See
+[Change queues and routing without a restart](../../docs/scheduler-handover.md#change-queues-and-routing-without-a-restart).
+
 Without a declaration, the scheduler has no queue for the platform from the
 time it starts until a worker registers, and it removes an existing queue after
 `scheduler.platformQueueWithNoWorkersTimeout` (900 seconds by default) without

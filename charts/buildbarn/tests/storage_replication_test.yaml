@@ -23,7 +23,12 @@ tests:
     asserts:
       - equal: {path: "spec.template.spec.containers[0].readinessProbe.httpGet.path", value: /-/healthy}
       - equal: {path: spec.template.spec.terminationGracePeriodSeconds, value: 120}
-      - notExists: {path: "spec.template.spec.containers[0].env"}
+      # Only the chart's GOMEMLIMIT: no replication variables.
+      - equal:
+          path: "spec.template.spec.containers[0].env"
+          value:
+            - name: GOMEMLIMIT
+              value: "14745MiB"
 
   - it: waits for a storage pod to catch up, and leaves it time to hand over
     template: templates/statefulset-storage.yaml

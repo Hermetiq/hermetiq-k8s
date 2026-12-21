@@ -87,6 +87,12 @@ Pods reload it within about a minute, without a restart.
 
 ## License identity and state
 
+The API and publisher mount a Secret named `hermetiq-license` (or
+`license.key.existingSecret`) whenever it exists, even when the values set no
+key. A Secret left over from another installation, or copied from one, turns
+a trial install into a paid or air-gapped one, which fails if that license
+belongs elsewhere. Rename or delete it before installing with a trial.
+
 Trial and paid licenses are identified by a hash of the release Namespace's
 UID. The chart's runtime RBAC therefore always grants the `bep-nats`
 ServiceAccount `get` on that one Namespace object, in either `rbac.mode`. The

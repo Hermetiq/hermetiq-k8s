@@ -34,7 +34,9 @@ spec:
                 name: {{ include "hermetiq-core.publisherName" . }}
                 port:
                   name: grpc
-            path: /
+            # Only Bazel's build event service is public; the publisher's
+            # Completed Action Logger admits callers by network address.
+            path: /google.devtools.build.v1.PublishBuildEvent/
             pathType: Prefix
   tls:
     - hosts:

@@ -6,7 +6,7 @@ home: https://www.hermetiq.com
 icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
-version: 1.2.0
+version: 1.2.1
 appVersion: "1.2.0"
 annotations:
   artifacthub.io/license: Apache-2.0
@@ -16,24 +16,8 @@ annotations:
   artifacthub.io/changes: |
     - kind: changed
       description: "Document that an install with no license key and the trial disabled, or an image run outside Kubernetes, exits at startup"
-    - kind: added
-      description: "Add a Persistent workers row to the BB RBE Grafana dashboard: actions run in persistent workers, workers started and running, action duration and failed calls"
-    - kind: changed
-      description: "Update Hermetiq application images to v1.2.0"
-    - kind: added
-      description: "Preview: wire the API reader, publication freshness alerts, shadow comparisons and parity check for ClickHouse analytics"
-    - kind: added
-      description: "Preview: apply the ClickHouse analytics schema during database bootstrap and load finished builds every hour"
-    - kind: added
-      description: "Preview: allow configuring the ClickHouse loader's PostgreSQL work_mem and parallel workers"
-    - kind: added
-      description: "Allow configuring the finished-build settling delay for trend refresh jobs"
-    - kind: added
-      description: "Add a Grafana dashboard for Buildbarn storage that keeps two copies of every item: whether writes stored both copies, how long they take, and how missing copies are restored"
-    - kind: changed
-      description: "Build analytics indexes in a resumable background Job after schema migration, so upgrades wait only for required indexes"
-    - kind: changed
-      description: "Include query templates for queue bursts, worker stages and historical autoscaler conditions, and the leaderboard cache TTL"
+    - kind: security
+      description: "Expose only Bazel's build event service on the public BEP host, on every routing provider. The publisher's Completed Action Logger admits callers by network address, and calls through the Gateway or Ingress come from an in-cluster address that publisher.trustedCalCidrs usually covers"
 keywords:
   - hermetiq
   - MCP

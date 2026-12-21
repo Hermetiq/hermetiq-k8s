@@ -84,7 +84,7 @@
 {{- end -}}
 {{- if include "buildbarn.persistentWorkersEnabled" $ -}}
 {{- range $file := list "scheduler.jsonnet" "scheduler-routing.libsonnet" -}}
-{{- if and (index (default (dict) $.Values.configOverrides) $file) (or (eq $file "scheduler.jsonnet") $.Values.scheduler.configurationReloadInterval) -}}
+{{- if and (index (default (dict) $.Values.configOverrides) $file) (or (eq $file "scheduler.jsonnet") (include "buildbarn.schedulerReloadInterval" $)) -}}
 {{- fail (printf "persistentWorkers.enabled needs the chart's %s, but configOverrides replaces it, so no action would reach the pools. Remove the override, or leave persistentWorkers off and add the route to your file" $file) -}}
 {{- end -}}
 {{- end -}}
@@ -92,16 +92,14 @@
 {{- /* configurationReloadInterval, the handover settings and the router that
      persistentWorkers adds only exist in Hermetiq's fork of bb-remote-execution. The upstream image parses its
      configuration strictly, so it would crash-loop on them. */ -}}
-{{- with $.Values.scheduler.configurationReloadInterval -}}
+{{- $reloadInterval := include "buildbarn.schedulerReloadInterval" $ -}}
+{{- with $reloadInterval -}}
 {{- if gt (int64 (first (splitList "." (trimSuffix "s" .)))) (int64 315576000000) -}}
 {{- fail "scheduler.configurationReloadInterval exceeds the maximum protobuf duration of 315576000000 seconds" -}}
 {{- end -}}
 {{- end -}}
-{{- $schedulerRepo := include "buildbarn.rewriteImageRepository" (dict "repository" $.Values.images.scheduler.repository "registry" (default (dict) $.Values.global).imageRegistry) -}}
-{{- $upstreamSchedulerDigest := "sha256:f8ff583267708354d2550e43c3b89c358d6e0c28fa5f4216521275b431db9fa8" -}}
-{{- $schedulerDigest := trimPrefix "@" (default "" $.Values.images.scheduler.digest) -}}
-{{- if or (eq $.Values.images.scheduler.repository "ghcr.io/buildbarn/bb-scheduler") (hasSuffix "/buildbarn/bb-scheduler" $schedulerRepo) (eq $schedulerDigest $upstreamSchedulerDigest) -}}
-{{- if $.Values.scheduler.configurationReloadInterval -}}
+{{- if include "buildbarn.upstreamSchedulerImage" $ -}}
+{{- if $reloadInterval -}}
 {{- fail "scheduler.configurationReloadInterval requires a bb-scheduler image built from Hermetiq's fork of bb-remote-execution; the upstream ghcr.io/buildbarn/bb-scheduler image rejects this option and will not start. Point images.scheduler.repository (and clear images.scheduler.digest if pinned to upstream) at the fork's image, or leave scheduler.configurationReloadInterval empty." -}}
 {{- end -}}
 {{- if include "buildbarn.persistentWorkersEnabled" $ -}}
@@ -456,7 +454,7 @@
 {{- if $.Values.scheduler.handover.enabled -}}
 {{- fail "scheduler.handover.enabled is not supported with the CDC blobstore unless the fork supports CDC: disable scheduler.handover for this upgrade and remove any images.scheduler repository, tag or digest override that pins a fork image built without CDC support (that scheduler rejects the CDC configuration whether or not handover is enabled), or set scheduler.handover.cdcCompatibleFork=true with a fork image that supports CDC" -}}
 {{- end -}}
-{{- if $.Values.scheduler.configurationReloadInterval -}}
+{{- if include "buildbarn.schedulerReloadInterval" $ -}}
 {{- fail "scheduler.configurationReloadInterval is not supported with the CDC blobstore unless the fork supports CDC: leave it empty for this upgrade and remove any images.scheduler repository, tag or digest override that pins a fork image built without CDC support (that scheduler rejects the CDC configuration whether or not reload is enabled), or set scheduler.handover.cdcCompatibleFork=true with a fork image that supports CDC" -}}
 {{- end -}}
 {{- end -}}

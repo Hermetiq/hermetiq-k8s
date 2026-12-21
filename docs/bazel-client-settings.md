@@ -18,6 +18,7 @@ upload produces.
 - [Starting point](#starting-point), [Retries](#retries),
   [Timeouts and keepalives](#timeouts-and-keepalives),
   [Cache evictions](#cache-evictions)
+- [Finding a cache miss](#finding-a-cache-miss)
 - [Build event upload](#build-event-upload)
 - [CI jobs](#ci-jobs)
 - [Gateways in between](#gateways-in-between)
@@ -238,6 +239,10 @@ build:hermetiq --bes_timeout=600s
 build:hermetiq --bes_upload_mode=wait_for_upload_complete
 # Bazel 8 and earlier send no keepalive pings unless this is set.
 build:hermetiq --grpc_keepalive_time=60s
+# Send and receive cache blobs zstd-compressed.
+build:hermetiq --remote_cache_compression
+# Bazel 8 and earlier pass the client's PATH to actions unless this is set.
+build:hermetiq --incompatible_strict_action_env
 ```
 
 | Flag | Default | Starting point | What it bounds |
@@ -249,6 +254,8 @@ build:hermetiq --grpc_keepalive_time=60s
 | `--grpc_keepalive_timeout` | `20s` | default | How long a keepalive ping may go unanswered |
 | `--experimental_remote_cache_eviction_retries` | `0` in Bazel 7; `5` from 8.0 | `5` | Whole-invocation restarts after the cache loses an input or output |
 | `--bes_timeout` | `0s`, no limit | `300s`–`600s` | How long Bazel waits for the build event upload to finish |
+| `--remote_cache_compression` | off | on | Bytes sent to and from the cache. Blobs under 100 bytes stay uncompressed (`--experimental_remote_cache_compression_threshold`). Every example in [`examples/`](../examples/README.md#latest-validation) passed with it on Buildbarn chart 1.2.0 |
+| `--incompatible_strict_action_env` | off before Bazel 9.0; on from 9.0 | on | Whether actions see the client's `PATH` and `LD_LIBRARY_PATH`. With it on, two machines with different `PATH`s produce the same cache keys, so they share hits |
 
 ## Retries
 
@@ -313,6 +320,23 @@ When the cache loses an input that Bazel expected to be there, or an output of
 an earlier action, `--experimental_remote_cache_eviction_retries` lets Bazel
 restart the whole invocation instead of failing it. The restart gets a new
 invocation ID. Bazel 8 and later default to 5; on Bazel 7, set it.
+
+## Finding a cache miss
+
+When a build that should hit the cache doesn't, compare what the two builds
+asked for. Run each with an execution log:
+
+```bash
+bazel build --execution_log_compact_file=/tmp/exec1.log //your:target
+```
+
+Bazel 8 and later have this flag; the log lists every spawn with its inputs,
+environment and platform. Bazel's
+[remote caching guide](https://bazel.build/remote/cache-remote) describes
+how to compare two logs. Differences in environment variables usually mean
+`--incompatible_strict_action_env` is off on one side; differences in tool
+paths usually mean the toolchain is the client's own rather than a hermetic
+one.
 
 ## Build event upload
 

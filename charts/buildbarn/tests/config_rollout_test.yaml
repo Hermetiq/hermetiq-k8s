@@ -55,6 +55,8 @@ tests:
   # Without configurationReloadInterval the scheduler only reads its routing
   # configuration at startup, so changing it must roll the pod.
   - it: baseline scheduler checksum/config with configuration reloading disabled
+    set:
+      scheduler.configurationReloadInterval: ""
     template: templates/deployment-scheduler.yaml
     asserts:
       - equal:
@@ -71,6 +73,7 @@ tests:
   - it: rolls the scheduler when predeclaredPlatformQueues change and reloading is disabled
     template: templates/deployment-scheduler.yaml
     set:
+      scheduler.configurationReloadInterval: ""
       scheduler.predeclaredPlatformQueues:
         - platform:
             - name: cpu
@@ -131,3 +134,40 @@ tests:
       - equal:
           path: spec.template.metadata.annotations["checksum/config"]
           value: 6dc725b15999035f42e04cd34e55690be02fe7f182c5849d8fef7f93f213a5ce
+
+  # configurationReloadInterval defaults to "auto": on with Hermetiq's
+  # scheduler image (the chart default), so adding a queue for a new worker
+  # pool doesn't roll the scheduler.
+  - it: reloads by default with the chart's scheduler image
+    template: templates/deployment-scheduler.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[0].configMap.items
+          content:
+            key: scheduler-routing.libsonnet
+            path: scheduler-routing.libsonnet
+
+  - it: does not roll the default scheduler when predeclaredPlatformQueues change
+    template: templates/deployment-scheduler.yaml
+    set:
+      scheduler.predeclaredPlatformQueues:
+        - platform:
+            - name: cpu
+              value: x86_64
+          sizeClasses: [1, 2]
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["checksum/config"]
+          value: 6dc725b15999035f42e04cd34e55690be02fe7f182c5849d8fef7f93f213a5ce
+
+  - it: does not mount the routing file when reload is turned off with an empty interval
+    template: templates/deployment-scheduler.yaml
+    set:
+      scheduler.configurationReloadInterval: ""
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes[0].configMap.items
+          content:
+            key: scheduler-routing.libsonnet
+            path: scheduler-routing.libsonnet
+
