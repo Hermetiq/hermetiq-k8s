@@ -445,7 +445,28 @@ nothing but that status. To require a token for it, set
 
 To check the token, call `CheckPublishAccess`. It makes the same decision as
 an upload, with the same token checks and project roles, and uploads nothing.
-Get the token from the credential helper Bazel uses:
+The public host doesn't serve gRPC reflection, so give `grpcurl` the service
+definition. Save it as `publish_access.proto`:
+
+```proto
+syntax = "proto3";
+package hermetiq.publish.v1;
+
+service PublishAccess {
+  rpc CheckPublishAccess(CheckPublishAccessRequest) returns (CheckPublishAccessResponse);
+}
+
+message CheckPublishAccessRequest {
+  string project_id = 1;
+}
+
+message CheckPublishAccessResponse {
+  string project_id = 1;
+  string user_id = 2;
+}
+```
+
+Then call it with the token from the credential helper Bazel uses:
 
 ```bash
 TOKEN=$(echo '{"uri":"https://bep.example.com"}' \
@@ -455,7 +476,8 @@ TOKEN=$(echo '{"uri":"https://bep.example.com"}' \
            | .value[0]' \
   | sed 's/^[Bb]earer //')
 
-grpcurl -H "authorization: Bearer ${TOKEN}" \
+grpcurl -proto publish_access.proto \
+  -H "authorization: Bearer ${TOKEN}" \
   -d '{"project_id":"my-project"}' \
   bep.example.com:443 hermetiq.publish.v1.PublishAccess/CheckPublishAccess
 ```

@@ -268,8 +268,7 @@ Required for some installs:
 - [ ] With Buildbarn in the cluster: its workers' pod CIDR and the
   VictoriaMetrics query URL; see
   [Co-installing with Buildbarn](#co-installing-with-buildbarn).
-- [ ] At high build volume, above about TBD builds a day: an object-storage
-  bucket and workload identity, or
+- [ ] At high build volume: an object-storage bucket and workload identity, or
   S3 access keys in a Secret, for build logs; see
   [Progress log storage](#progress-log-storage).
 
@@ -4249,8 +4248,8 @@ To work out the numbers from your own workload, start with the
 1. **Progress logs.** By default, build stdout and stderr chunks are written
    as `BYTEA` rows into `public.progresses`. Under heavy CI concurrency,
    progress rows account for 80–90% of PostgreSQL write throughput, WAL
-   volume, and disk I/O. Above about TBD builds a day, move them to object
-   storage; see [Progress log storage](#progress-log-storage).
+   volume, and disk I/O. Move them to object storage; see
+   [Progress log storage](#progress-log-storage).
 
 2. **Partition count.** Choose `app.streamPartitionCount` before production
    traffic starts and give Buildbarn's
