@@ -6,44 +6,20 @@ home: https://www.hermetiq.com
 icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
-version: 1.1.0
-appVersion: "20261118T120531Z"
+version: 1.2.1
+appVersion: "v1.2.0-beta.1"
 annotations:
   artifacthub.io/displayName: Buildbarn Helm Chart
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
     - kind: fixed
-      description: "With grpc-cache-proxy enabled, frontend pods without active calls stop within seconds instead of after 30 minutes. Active calls still get their full grace period"
-    - kind: added
-      description: "Document how to recover storage PVCs after a confirmed node power loss and how to tune storage pod eviction with storage.tolerations."
-    - kind: added
-      description: "Opt-in storage.replication lets selected clients read a surviving copy and write during a single-shard outage. Enabling it rolls storage and requires compatible storage, scheduler, worker and runner installer images. The chart checks component overrides and applies frontend repair tuning without rolling other workloads."
-    - kind: added
-      description: "Advertise HTTP/2 on the scheduler worker Service port for external gRPC workers. The kgateway example restricts the worker method by JWT identity and source network."
-    - kind: added
-      description: "gateway.policies chooses the Gateway API implementation the chart renders policies for: envoyGateway (default), kgateway, or none. With kgateway, the route timeouts, circuit breakers and browser CORS render as kgateway TrafficPolicy and BackendConfigPolicy resources; with none, only the standard routes render"
+      description: "Every Go container the chart runs gets GOMEMLIMIT at goMemLimitPercent (default 90) of its resources.limits.memory, so the garbage collector holds the heap under the limit instead of the container being OOMKilled; Go reads its CPU limit from the cgroup but not its memory limit. An explicit GOMEMLIMIT in a component's env wins; 0 turns it off. This rolls every Buildbarn component once"
     - kind: changed
-      description: "vmPodScrapes.metricRelabelConfigs sets metric relabeling per component. By default the worker scrape drops the buildbarn_fuse_raw_file_system_* series, about a fifth of each worker Pod's series, which no dashboard, alert or Hermetiq view reads"
-    - kind: fixed
-      description: "The install notes no longer join the storage-operations link and the endpoint list on one line"
-    - kind: added
-      description: "storage, frontend, scheduler, browser, remoteAsset, portal and frontend.jwks.sync accept podAnnotations for their own Pods, merged over commonAnnotations and podAnnotations, so storage.podAnnotations can set karpenter.sh/do-not-disrupt on storage shards only"
-    - kind: added
-      description: "Experimental: persistentWorkers, off by default, routes one instance name to a separate worker pool that keeps compilers and other build tools running between remote actions, for Bazel rules that support persistent workers. It needs bb-worker and bb-runner-installer images built from Hermetiq's fork of bb-remote-execution; see docs/persistent-workers.md"
-    - kind: fixed
-      description: "Setting both commonAnnotations and podAnnotations no longer renders invalid Pod annotations"
-    - kind: added
-      description: "storage.grpcClient.keepalive and storage.grpcServers.keepaliveEnforcementPolicy, both off by default, let clients detect a silent storage node. The chart validates peer keepalive against the server policy in replicated storage-only releases. Changing client keepalive rolls storage only when replication is enabled."
-    - kind: added
-      description: "BuildbarnStorageShardDown and BuildbarnStorageShardMissing alerts fire when a storage pod stops answering or is missing"
-    - kind: added
-      description: "storage.sharding.extraConfig, keyed by component, merges extra fields into that component's storage sharding configuration, for Buildbarn images that support them; it does not restart storage pods"
-    - kind: added
-      description: "frontend.jwks.allowAnonymous and metadataExtractionExpression, configurable CAS and Action Cache read and FindMissingBlobs authorizers, and browser.backendAuth.oauth2 so bb-browser can read CAS when anonymous access is off; see docs/entra-id.md"
-    - kind: fixed
-      description: "Changing storage.replicas with helm upgrade no longer restarts every storage pod. The storage checksum is rendered with the shard count recorded on the StatefulSet (hermetiq.com/storage-checksum-shards); the first upgrade records the live replica count, so the checksum stays as it is and the upgrade restarts no storage pod. Offline renders (helm template, Argo CD) still restart storage on a shard-count change"
-    - kind: added
-      description: "scheduler.podAntiAffinity.enabled, off by default, prefers a different node for each scheduler Pod. The README describes running a standby scheduler with scheduler.handover"
+      description: "scheduler.configurationReloadInterval defaults to auto: 30s with Hermetiq's scheduler image (the chart default), so adding a queue or changing the action router no longer restarts the scheduler; off with upstream's ghcr.io/buildbarn/bb-scheduler or a fork built without CDC support. Set \"\" to turn reload off. The first upgrade to this version rolls the scheduler once. helm upgrade --reuse-values keeps 1.2.0's default of \"\", which leaves reload off; use --reset-then-reuse-values"
+    - kind: security
+      description: "browser.oauth2Proxy defaults to oauth2-proxy v7.15.6, pinned by digest, from v7.15.1. v7.15.2 to v7.15.6 fix authentication bypasses, among them skip-auth path matching and spoofed client-IP headers; the chart sets no skip-auth routes or trusted IPs, so its defaults behave as before"
+    - kind: changed
+      description: "scheduler.handover.coordinator.image defaults to Hermetiq's public bb-scheduler-coordinator v1.2.0-beta.1 image, pinned by digest, so enabling handover no longer needs an image from Hermetiq support"
 
 keywords:
   - buildbarn

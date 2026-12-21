@@ -28,9 +28,22 @@ How this README is organized:
 - [What the chart installs](#what-the-chart-installs)
 - [Install prerequisites](#install-prerequisites): checklist, PostgreSQL, NATS
   JetStream, DragonflyDB, Secrets
+  - [Checklist](#checklist)
+  - [Shared services and routing](#shared-services-and-routing)
+  - [PostgreSQL](#postgresql)
+  - [NATS JetStream](#nats-jetstream)
+  - [DragonflyDB or Redis](#dragonflydb-or-redis)
+  - [Secrets](#secrets)
 - [Configure your values file](#configure-your-values-file): what to set,
   block by block
+  - [Decide before the first install](#decide-before-the-first-install)
+  - [Co-installing with Buildbarn](#co-installing-with-buildbarn)
+  - [Inspect the packaged defaults](#inspect-the-packaged-defaults)
 - [Install](#install): pre-flight checks, the command, verification
+  - [Pre-flight checks](#pre-flight-checks)
+  - [Run the install](#run-the-install)
+  - [Verify the installation](#verify-the-installation)
+  - [Next steps](#next-steps)
 
 **Configure** (same order as `hermetiq-values.yaml`)
 
@@ -38,31 +51,104 @@ How this README is organized:
   keys; the
   [licensing guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md)
   covers the rest
+  - [Agreement and contact email](#agreement-and-contact-email)
+  - [Trial licenses](#trial-licenses)
+  - [Paid license keys](#paid-license-keys)
+  - [Air-gapped licenses](#air-gapped-licenses)
+  - [Status and expiry](#status-and-expiry)
+  - [More about licensing](#more-about-licensing)
 - [Hosts](#hosts)
 - [PostgreSQL and schema management](#postgresql-and-schema-management): bootstrap, optional declared project settings, partitions
+  - [Connection](#connection)
+  - [Bootstrap job](#bootstrap-job)
+  - [Background analytics indexes](#background-analytics-indexes)
+  - [Default project](#default-project)
+  - [Declared project settings](#declared-project-settings)
+  - [Partition policy](#partition-policy)
+  - [Maintenance CronJobs](#maintenance-cronjobs)
 - [BigQuery analytics (optional)](#bigquery-analytics-optional): analytics coverage and the [BigQuery setup guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md)
+  - [Chart steps](#chart-steps)
+  - [Partition retention with replication](#partition-retention-with-replication)
+  - [API identity](#api-identity)
+  - [Rendering checks](#rendering-checks)
+  - [Turning it off](#turning-it-off)
+  - [Freshness alerts](#freshness-alerts)
+- [ClickHouse analytics (preview)](#clickhouse-analytics-preview): the schema and the hourly load of finished builds into a ClickHouse server you run
+  - [Loading finished builds](#loading-finished-builds)
+  - [Parity, shadow reads, and serving queries](#parity-shadow-reads-and-serving-queries)
 - [Routing](#routing): providers, TLS, gateway policies for Envoy Gateway,
   kgateway and other implementations, timeouts
+  - [Providers](#providers)
+  - [TLS certificates](#tls-certificates)
+  - [Gateway policies](#gateway-policies)
+  - [Envoy Gateway policies](#envoy-gateway-policies)
+  - [kgateway](#kgateway)
+  - [Other Gateway API implementations](#other-gateway-api-implementations)
+  - [Dashboard gRPC-web forwarding](#dashboard-grpc-web-forwarding)
+  - [Route timeouts](#route-timeouts)
+  - [Client connection tuning for high-RTT clients](#client-connection-tuning-for-high-rtt-clients)
 - [Redis-compatible cache](#redis-compatible-cache)
 - [NATS ingest and stream configuration](#nats-ingest-and-stream-configuration):
   partitions, stream configuration, build event backpressure
+  - [Stream partitions](#stream-partitions)
+  - [Stream configuration](#stream-configuration)
+  - [Actions without a known invocation](#actions-without-a-known-invocation)
+  - [Build event backpressure](#build-event-backpressure)
 - [Observability](#observability): OpenTelemetry, VictoriaMetrics, dashboards
+  - [OpenTelemetry](#opentelemetry)
+  - [Metrics-backed infrastructure tools](#metrics-backed-infrastructure-tools)
+  - [Completed-action worker metadata](#completed-action-worker-metadata)
+  - [PromQL query configuration](#promql-query-configuration)
+  - [Dashboards and scrape objects](#dashboards-and-scrape-objects)
+  - [VictoriaLogs](#victorialogs)
 - [Workload identity](#workload-identity)
 - [Application settings](#application-settings)
 - [Authentication and SSO](#authentication-and-sso): OIDC, gRPC and MCP
   authentication, project access, CAL trust, sign-in
+  - [OIDC provider](#oidc-provider)
+  - [gRPC authentication](#grpc-authentication)
+  - [Independent publisher signing keys and rotation](#independent-publisher-signing-keys-and-rotation)
+  - [Project access policy](#project-access-policy)
+  - [Application images](#application-images)
+  - [External Auth0 credential helpers](#external-auth0-credential-helpers)
+  - [Browser authorization and independent JWT profiles](#browser-authorization-and-independent-jwt-profiles)
+  - [Optional SCIM provisioning](#optional-scim-provisioning)
+  - [Completed Action Logger trust](#completed-action-logger-trust)
+  - [MCP authentication](#mcp-authentication)
+  - [Admin access](#admin-access)
+  - [Optional Helm-managed administrator roster](#optional-helm-managed-administrator-roster)
+  - [Dashboard sign-in](#dashboard-sign-in)
+  - [Grafana SSO](#grafana-sso)
 - [Workload sizing, scheduling, and availability](#workload-sizing-scheduling-and-availability)
+  - [Replicas and resources](#replicas-and-resources)
+  - [Node scheduling](#node-scheduling)
+  - [Pod disruption budgets and anti-affinity](#pod-disruption-budgets-and-anti-affinity)
+  - [API gRPC response size](#api-grpc-response-size)
+  - [Additional environment variables](#additional-environment-variables)
 - [Dashboard](#dashboard): feature flags, Quickstart
+  - [Feature flags](#feature-flags)
+  - [Quickstart customization](#quickstart-customization)
 - [ServiceAccount tokens and RBAC](#serviceaccount-tokens-and-rbac)
+  - [Token mounting](#token-mounting)
+  - [RBAC rules](#rbac-rules)
 - [External configuration ConfigMaps](#external-configuration-configmaps)
+  - [Cache TTL configuration](#cache-ttl-configuration)
 
 **Optional features**
 
 - [Progress log storage](#progress-log-storage)
+  - [S3-compatible storage](#s3-compatible-storage)
+  - [Retention and sizing](#retention-and-sizing)
 - [Cache-event analytics](#cache-event-analytics)
 - [Per-action detail without remote execution](#per-action-detail-without-remote-execution)
 - [RBE Infrastructure](#rbe-infrastructure)
 - [Barn Owl AI assistant](#barn-owl-ai-assistant)
+  - [Enable Barn Owl](#enable-barn-owl)
+  - [Anthropic-compatible gateways](#anthropic-compatible-gateways)
+  - [Policy and budgets](#policy-and-budgets)
+  - [Streaming timeout](#streaming-timeout)
+  - [JEV model routing](#jev-model-routing)
+  - [Verify Barn Owl](#verify-barn-owl)
 - [Cost reporting](#cost-reporting)
 
 **Production readiness**
@@ -70,16 +156,27 @@ How this README is organized:
 - [Large-scale deployments and high-throughput ingest](#large-scale-deployments-and-high-throughput-ingest)
 - [Security hardening](#security-hardening): pod security, network policies,
   [outbound connections](#outbound-connections)
+  - [Pod and container security context](#pod-and-container-security-context)
+  - [Network policies](#network-policies)
+  - [Outbound connections](#outbound-connections)
 
 **Operate**
 
 - [Operations](#operations): logs, subscribers, partitions, NATS, Secret
   rotation, upgrades
+  - [Inspect Pods and logs](#inspect-pods-and-logs)
+  - [Pause and resume subscribers](#pause-and-resume-subscribers)
+  - [Inspect database partitions](#inspect-database-partitions)
+  - [Inspect NATS and the dead-letter queue](#inspect-nats-and-the-dead-letter-queue)
+  - [Rotate Secrets](#rotate-secrets)
+  - [Temporary image overrides](#temporary-image-overrides)
+  - [Upgrade and uninstall](#upgrade-and-uninstall)
 - [Troubleshooting](#troubleshooting)
 
 **Project**
 
 - [Local chart development](#local-chart-development)
+  - [Maintain PromQL and dashboards](#maintain-promql-and-dashboards)
 - [License](#license)
 
 ## Migration guides
@@ -104,6 +201,7 @@ For upgrades from 1.0.x to 1.1.0, follow the [PostgreSQL upgrade guide](https://
 | `database-schema-bootstrap` | Job (Helm hook) | Creates and migrates the database schema and required indexes on install and upgrade. | none |
 | `database-index-provisioning-<revision>` | Job | Builds and repairs analytics indexes after schema migration, without blocking the upgrade hook. | none |
 | `partition-maintenance`, `progresses-partition-maintenance`, `target-trends-refresh-short`, and `target-trends-refresh-long` when `targetTrendsRefresh.longSchedule` is set | CronJobs | Partition maintenance and trend refreshes. | none |
+| `olap-ship` | CronJob, only with `olap.clickhouse.enabled` | Loads finished builds into ClickHouse ([preview](#clickhouse-analytics-preview)). | none |
 
 The chart also renders the `bep-nats` ServiceAccount and its Roles, ConfigMaps
 for shared settings and Grafana dashboards, PodDisruptionBudgets, two
@@ -249,6 +347,7 @@ kubectl get storageclass
 helm repo add nats https://nats-io.github.io/k8s/helm/charts/
 helm repo update
 helm upgrade --install --namespace hermetiq nats nats/nats \
+  --version 2.15.3 \
   --values nats-values.yaml
 ```
 
@@ -289,7 +388,7 @@ Otherwise, install the standalone chart with the
 ```bash
 helm upgrade --install --namespace hermetiq dragonfly \
   oci://ghcr.io/dragonflydb/dragonfly/helm/dragonfly \
-  --version v1.40.0 \
+  --version v2.2.1 \
   --values dragonflydb-values.yaml
 ```
 
@@ -380,8 +479,10 @@ afterwards, and the fourth fails without an error:
 - The license is bound to the UID of the release Namespace, which changes if
   the namespace is deleted and recreated; see
   [License identity and state](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#license-identity-and-state).
-  Without a key, the install serves for 24 hours, so allow egress to the
-  license services or create the key Secret first; see
+  Without a key, the install depends on its trial: with
+  `license.trial.enabled: false` it does not start, and a trial that can't be
+  issued stops it after 24 hours. Allow egress to the license services or
+  create the key Secret first; see
   [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license)
   and [Outbound connections](#outbound-connections).
 - An empty `publisher.trustedCalCidrs` drops Buildbarn's action telemetry; see
@@ -429,8 +530,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.1.0
-helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.1.0
+helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.2.0
+helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.2.0
 ```
 
 ## Install
@@ -440,11 +541,12 @@ helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.1.0
 Run these before installing. Use the namespace and Service names from your own
 values where they differ from the starter.
 
-1. Look for placeholders left in the values file. Matches inside comments are
-   harmless:
+1. Look for placeholders left in the values files. Matches inside comments are
+   harmless, and so is one that a later `--values` file overrides, such as the
+   issuer and authorization lists that `hermetiq-values-entra.yaml` replaces:
 
    ```bash
-   grep -nE '<[A-Za-z-]+>|example\.com|helm\.hermetiq\.dev' hermetiq-values.yaml
+   grep -nE '<[A-Za-z-]+>|example\.com|helm\.hermetiq\.dev' hermetiq-values*.yaml
    ```
 
 2. Confirm that the Secrets and Service endpoints the starter values reference
@@ -493,7 +595,7 @@ values where they differ from the starter.
 
    ```bash
    helm template hmq oci://ghcr.io/hermetiq/hermetiq \
-     --version 1.1.0 \
+     --version 1.2.0 \
      --namespace hermetiq \
      --values hermetiq-values.yaml > /dev/null
    ```
@@ -505,7 +607,7 @@ Install the pinned OCI release:
 ```bash
 helm upgrade --install --namespace hermetiq hmq \
   oci://ghcr.io/hermetiq/hermetiq \
-  --version 1.1.0 \
+  --version 1.2.0 \
   --values hermetiq-values.yaml
 ```
 
@@ -638,8 +740,8 @@ existing license is upgraded in place under the same key, and the Pods pick
 it up at their next scheduled validation: normally within 4 hours, or up to
 24 hours if the install has already lapsed. No cluster change is needed.
 
-Setting `license.trial.enabled: false` without a key leaves the install
-unlicensed, and its Pods go unready once the unlicensed tolerance lapses; see
+With `license.trial.enabled: false` and no key, the API and publisher exit at
+startup; see
 [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license).
 
 ### Paid license keys
@@ -829,11 +931,9 @@ Inspect progress with `kubectl logs -f job/database-index-provisioning-<revision
 in the release namespace. The log identifies each partition and summarizes
 remaining work, including indexes that need manual repair.
 
-**Release prerequisite:** this template requires a bootstrap image containing
-`dbadmin provision-indexes` from cloud-native PR #1630. Before publishing the next
-chart release, pin its matching application/bootstrap release and clear or update
-any custom `bootstrapDigest` override. The existing v1.1.0 image does not contain
-the command; this maintenance change does not select an unpublished image.
+The Job runs `dbadmin provision-indexes`, which needs application images 1.2.0
+or later. If you pin `images.bepNats.bootstrapTag` or `bootstrapDigest`, update
+it to a 1.2.0 image when you upgrade.
 
 ### Default project
 
@@ -899,7 +999,11 @@ set `bootstrap.projectNamespace` to that namespace. Its namespace CAS client
 uses the Buildbarn chart's default internal frontend Service at
 `frontend-internal.hermetiq.svc.cluster.local:8980`, with plaintext in-cluster
 gRPC and ByteStream support. Adjust the address if the Service name or
-namespace differs. The starter contains no credentials or artifact storage;
+namespace differs. Bazel records trace profiles and other outputs under the
+cache host it was given, such as `bytestream://bb.example.com/...`, so the
+client lists that host in `bytestreamUriHostAliases`; replace `bb.example.com`
+with your `--remote_cache` host. Without it, Hermetiq refuses those URIs and
+trace profiles are never parsed. The starter contains no credentials or artifact storage;
 add those settings if your installation needs them. Create the ConfigMap
 from your customized file and use its sha256
 in `bootstrap.projectSettings.configMap.sha256`.
@@ -994,7 +1098,18 @@ certificate, bucket and Secret key with your installation's values:
 | `traceProfilesEnabled` | Enable trace profile storage |
 | `compressedLogsEnabled` | Enable compressed log storage |
 | `targetGraphEnabled` | Enable target graph storage |
-| `s3` | S3-specific storage options |
+| `s3` | S3-specific storage options; see the fields below |
+
+**S3 fields** (`projects.<project-id>.artifactStorage.s3`, for `provider: s3`):
+
+| Field | Purpose |
+|---|---|
+| `region` | Region that signs requests. Empty uses the Pods' `AWS_REGION`, which EKS Pod Identity doesn't set; see `artifactStorage.s3.region` |
+| `endpoint` | Base URL of an S3-compatible store; empty means AWS |
+| `forcePathStyle` | Address the bucket as `endpoint/bucket` instead of `bucket.endpoint`, as most S3-compatible stores need |
+
+Credentials never go here; the Pods get them from their identity or from
+`artifactStorage.s3`'s access-key Secret.
 
 **Managed namespace fields** (`managedNamespaces.<namespace>`):
 
@@ -1117,6 +1232,7 @@ has the partition arithmetic for long retention windows.
 | `progresses-partition-maintenance` | `progressesPartitionMaintenance` | `15 * * * *` | The same for `public.progresses` |
 | `target-trends-refresh-short` | `targetTrendsRefresh` (`shortSchedule`) | `5 * * * *` | Folds finished builds into the hourly target, critical-path and test trend rollups, and fills retained history newest first. By default a build is counted two hours after it finishes. |
 | `target-trends-refresh-long` | `targetTrendsRefresh` (`longSchedule`) | Disabled (`""`) | Optional second schedule for the same refresh; usually leave it disabled |
+| `olap-ship` | `olap.clickhouse.ship` | `15 * * * *`, only with `olap.clickhouse.enabled` | Loads finished builds into ClickHouse; see [Loading finished builds](#loading-finished-builds) |
 
 Target refresh uses a five-minute per-statement limit, a 45-minute Kubernetes
 active deadline, and no immediate failed-Job retries. The hourly schedule tries
@@ -1127,6 +1243,25 @@ Each refresh pass stops after 40 minutes and commits as it goes, so the next
 run continues where it left off. Turning `targetTrendsRefresh` off stops
 target, critical-path and test trends from updating. The CronJobs run the
 schema bootstrap image (`images.bepNats.bootstrapTag`).
+
+`targetTrendsRefresh.closedDuration` optionally passes `--closed-duration` to
+both refresh schedules. Leave it empty for older images; images supporting
+per-build folding default to `2h`. This is the delay after a build finishes
+before its targets and, where supported, critical path are counted, not the
+chart's query range. A nonempty value requires an image that supports the flag.
+
+For normal workloads, keep the delay above the abandoned-build detection
+worst case: 30 minutes of inactivity, up to 30 minutes until the next scan,
+and 30 minutes of grace without liveness data, or 90 minutes with default
+settings. Shorter delays can let abandoned builds change already published
+hours. A build is counted once; target, test or profile data arriving after
+that claim is not added later. A short delay for synthetic load tests therefore
+requires the subscribers and profile processing to drain within that delay.
+
+The totals and effective query window use whole hours. Running the refresh
+more often or shortening the delay does not make the current partial hour
+queryable. Keep the delay aligned with `olap.clickhouse.ship.closedDuration`
+when comparing the two stores.
 
 Watch their most recent Jobs. The partitioned tables have no default
 partition: the schema bootstrap Job (`dbadmin migrate`) and the maintenance
@@ -1367,6 +1502,147 @@ your operator picks it up.
 These alerts cover a refresh that stops publishing. The module's own Cloud
 Monitoring alert covers a refresh that fails; see
 [Alerting](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#alerting) in the guide.
+
+## ClickHouse analytics (preview)
+
+**Values:** `olap.clickhouse`. Off by default.
+
+ClickHouse is the long-term store for finished builds: trends, cache and remote
+execution analytics, target and test analytics, critical path, build metrics,
+failed actions, and Build History charts beyond PostgreSQL's retention. When
+enabled, the chart applies the ClickHouse schema on upgrade, runs the hourly
+`olap-ship` mover CronJob, and configures the API to probe ClickHouse
+publication freshness. Setting `olap.clickhouse.serveReads: true` routes
+supported analytics queries to ClickHouse once the mover has caught up.
+
+You run the server; the chart creates no ClickHouse resources. It needs:
+
+- ClickHouse 26.6 or later, reachable from the chart's namespace over HTTP or
+  HTTPS (port 8123 or 8443 by default).
+- A writer user (for `ensure-schema` and `olap-ship`) whose password is in a
+  Kubernetes Secret, and optionally a separate read-only user
+  (`olap.clickhouse.reader`, with `GRANT SELECT ON <database>.*`) for the API
+  Deployment and `olap-parity` Job.
+- These grants for the writer user on `<database>.*` (`hermetiq` by default),
+  plus `CREATE DATABASE` if you don't create the database yourself:
+
+  ```sql
+  GRANT CREATE TABLE, ALTER ADD COLUMN, SELECT, INSERT, ALTER DELETE, TRUNCATE
+    ON hermetiq.* TO hermetiq;
+  GRANT SELECT ON system.processes TO hermetiq;
+  CREATE ROW POLICY hermetiq_own_statements ON system.processes
+    FOR SELECT USING user = currentUser() TO hermetiq;
+  -- Optional read-only user for the API and olap-parity:
+  GRANT SELECT ON hermetiq.* TO hermetiq_reader;
+  ```
+
+  The schema Job needs `CREATE TABLE`, `ALTER ADD COLUMN` and `SELECT`. The
+  mover needs the rest, and the API / parity reader needs `SELECT` only:
+
+  | Statement | Grants it checks |
+  |---|---|
+  | `INSERT INTO` a staging table, `INSERT ... SELECT` | `INSERT`, `SELECT` |
+  | `ALTER TABLE ... ATTACH PARTITION ... FROM` and `REPLACE PARTITION ... FROM` | `INSERT` and `ALTER DELETE` on the target, `SELECT` on the staging table |
+  | `ALTER TABLE ... DELETE`, which removes a batch that failed its check | `ALTER DELETE` |
+  | `TRUNCATE TABLE` on a staging table | `TRUNCATE` |
+  | Before it attaches a partition again, whether its earlier attach is still running | `SELECT ON system.processes`; the row policy limits it to the user's own statements |
+- Application images 1.2.0 or later.
+
+```yaml
+olap:
+  clickhouse:
+    enabled: true
+    url: https://clickhouse.example.com:8443
+    database: hermetiq
+    user: hermetiq
+    password:
+      existingSecret: clickhouse-auth
+      existingSecretKey: password
+    # Recommended: separate SELECT-only user for the API and olap-parity:
+    reader:
+      user: hermetiq_reader
+      password:
+        existingSecret: clickhouse-reader-auth
+        existingSecretKey: password
+    # Only for a certificate signed by a private CA:
+    caCertificate:
+      existingSecret: clickhouse-ca
+      existingSecretKey: ca.crt
+    # Turn on after the first olap-ship pass catches up and olap-parity passes:
+    serveReads: false
+    # Optional project allowlist (empty serves all projects when BigQuery is off):
+    projects: []
+```
+
+The schema Job runs `dbadmin clickhouse ensure-schema` after the PostgreSQL
+migrations. It creates the database if it is missing, creates missing tables,
+and adds missing columns. It never drops or rewrites a table. If an existing
+table differs in a way it can't fix by adding columns, such as a column's type
+or a table's sort key, it changes nothing, names each difference and fails the
+Job, which fails the install or upgrade. Running it again with nothing to
+change is safe.
+
+`topology` accepts `single` (one self-hosted server, the default) or `cloud`
+(ClickHouse Cloud, where `MergeTree` tables are stored as `SharedMergeTree`).
+
+### Loading finished builds
+
+The `olap-ship` CronJob runs `dbadmin olap-ship` at 15 minutes past each hour
+(`olap.clickhouse.ship.schedule`). It copies each build that finished at least
+two hours earlier from PostgreSQL into ClickHouse, once.
+`olap.clickhouse.ship.closedDuration` changes that delay. A run works in
+capped batches until it has caught up or its time budget is spent, so after you
+enable ClickHouse it can take several hourly runs to load the history
+PostgreSQL retains. A run that starts while another still holds the lock logs
+that and exits, and Kubernetes never starts two at once
+(`concurrencyPolicy: Forbid`).
+
+A batch is counted in PostgreSQL and checked in ClickHouse before it counts
+as loaded. A batch whose counts disagree is removed from ClickHouse and its
+builds load again in a later batch. A failed run fails its Job
+(`backoffLimit: 0`) and the next hourly run carries on from there.
+
+Batch size adjusts itself to how many targets and tests your builds have. A
+batch whose PostgreSQL read runs past the mover's 10-minute statement timeout
+is dropped and its builds load again in batches half its size. After that,
+each batch grows or shrinks according to how long its reads took, and the
+next run starts at the last size that worked, also when an earlier run ended
+before a smaller batch loaded.
+
+The mover's own PostgreSQL session uses `work_mem = 1GB` and up to 4 parallel
+workers per query. `olap.clickhouse.ship.workMem` and
+`olap.clickhouse.ship.parallelWorkers` change them; `parallelWorkers: 0` keeps
+the server's setting. No other connection's settings change. Each parallel
+worker can use `work_mem` for every sort and up to `hash_mem_multiplier` times
+it for every hash, so one dense batch can briefly take several gigabytes of
+database memory: size the database for that alongside the API, or lower these
+values on a small one. Lower values make batches of builds with many targets
+or tests smaller and slower, but never stop loading.
+
+### Parity, shadow reads, and serving queries
+
+Before turning on `olap.clickhouse.serveReads`, you can verify the loaded data:
+
+- **Parity (`olap.clickhouse.parity.enabled: true`):** Renders a suspended
+  `olap-parity` CronJob (`dbadmin olap-parity --family all`). Trigger a run by
+  hand once `olap-ship` has caught up:
+  ```bash
+  kubectl -n hermetiq create job --from=cronjob/olap-parity olap-parity-manual-1
+  kubectl -n hermetiq logs -f job/olap-parity-manual-1
+  ```
+- **Shadow comparisons (`olap.clickhouse.shadow`):** Setting `sampleRate` (between
+  `0` and `1`) and `projects` samples settled family-1 reads on the API and
+  compares ClickHouse against PostgreSQL in the background, reporting outcomes
+  on `hermetiq_olap_shadow_comparisons_total`.
+- **Serving reads (`olap.clickhouse.serveReads: true`):** When `olap.bigquery.enabled`
+  is `false`, sets `QUERY_OLAP_PROVIDER=clickhouse` and `QUERY_OLAP_MODE=on` on
+  `grpc-api` (restricted to `olap.clickhouse.projects` if non-empty). When
+  BigQuery is also enabled, sets `QUERY_OLAP_CH_PROJECTS` so listed projects
+  route to ClickHouse while others stay on BigQuery.
+- **Freshness alerts (`olap.clickhouse.alerts.enabled: true`):** Renders the
+  `hermetiq-olap-publication` `VMRule` grouped by `(backend, family)`. While
+  `serveReads` is `false`, `OLAPPublicationNotFresh` fires at `warning` severity;
+  when `serveReads` is `true`, it fires at `critical` severity.
 
 ## Routing
 
@@ -2272,6 +2548,8 @@ step covers the IdP side.
 Microsoft Entra ID needs a different set of registrations and has no Dynamic
 Client Registration; see the
 [Microsoft Entra ID guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/entra-id.md).
+For Okta, see the
+[Okta guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/okta.md).
 
 ### OIDC provider
 
@@ -2501,7 +2779,7 @@ identity and cannot receive individual user revocation semantics.
 
 The API, publisher, schema bootstrap job, dashboard, and `grpc-auth-proxy`
 enforce the policy together, so their images must come from the same
-application release. The chart's default images are the `v1.1.0` release.
+application release. The chart's default images are the `v1.2.0` release.
 
 | Workload | Tag setting | Digest setting |
 |---|---|---|
@@ -4423,6 +4701,10 @@ instead. Two points are specific to this chart:
 - With the BigQuery analytics store, upgrade Hermetiq first, then apply the
   module from the 1.1.0 release; see
   [Upgrading from contract 1.1.0 (Hermetiq 1.0.4) to 2.1.0](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#operations).
+- From 1.2.0, analytics indexes are built after the upgrade by the
+  `database-index-provisioning-<revision>` Job; omit `--wait-for-jobs` so the
+  upgrade doesn't wait for it. See
+  [Background analytics indexes](#background-analytics-indexes).
 
 ## Troubleshooting
 
@@ -4444,7 +4726,8 @@ README describes, by symptom.
 | Builds appear, but remote-execution action data is missing | `publisher.trustedCalCidrs` is empty or does not cover the workers, so their calls are rejected with `UNAUTHENTICATED` | [Completed Action Logger trust](#completed-action-logger-trust) |
 | The application exits at startup over the contact email | `license.contactEmail` is still an `example.com` address | [Agreement and contact email](#agreement-and-contact-email) |
 | `grpc-api` and `bep-nats-pub` report 0/N ready on the `license` check, and restarted Pods crash-loop | The license lapsed, or the Pods cannot reach the license services | [Status and expiry](#status-and-expiry) |
-| `grpc-api` and `bep-nats-pub` go unready on the `license` check a day after the install, and the dashboard shows gateway errors | There is no license key, and the trial is off or cannot reach `license.saasUrl` | [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license) |
+| `grpc-api` and `bep-nats-pub` exit at startup with `Hermetiq has no license` | There is no license key, and `license.trial.enabled` is `false` | [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license) |
+| `grpc-api` and `bep-nats-pub` go unready on the `license` check a day after the install, and the dashboard shows gateway errors | There is no license key, and the trial cannot reach `license.saasUrl` | [Installs without a license](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#installs-without-a-license) |
 | The license status is `invalid` after a move to a new Namespace or cluster | The license is still held by the old installation | [Moving a license to a new namespace or cluster](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/licensing.md#moving-a-license-to-a-new-namespace-or-cluster) |
 | CI jobs exit 38 or 45 | The build event upload failed, and Bazel replaced the build's own exit code | [CI jobs](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bazel-client-settings.md#ci-jobs) |
 | A build without remote execution lists only failed actions | Store Successful Actions from BEP is off, or the Bazel flags are missing | [Per-action detail without remote execution](#per-action-detail-without-remote-execution) |

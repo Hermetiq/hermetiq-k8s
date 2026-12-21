@@ -17,6 +17,7 @@ tests:
 
   - it: rejects a pre-CDC images.storage tag and names the value and the image
     set:
+      images.storage.repository: ghcr.io/buildbarn/bb-storage
       images.storage.tag: 20260908T142448Z-db62041
     asserts:
       - failedTemplate:
@@ -26,6 +27,7 @@ tests:
 
   - it: rejects a pre-CDC images.scheduler tag
     set:
+      images.scheduler.repository: ghcr.io/buildbarn/bb-scheduler
       images.scheduler.tag: 20260908T142448Z-db62041
     asserts:
       - failedTemplate:
@@ -33,6 +35,7 @@ tests:
 
   - it: rejects a pre-CDC images.worker tag
     set:
+      images.worker.repository: ghcr.io/buildbarn/bb-worker
       images.worker.tag: 20260908T142432Z-77f7642
     asserts:
       - failedTemplate:
@@ -40,6 +43,7 @@ tests:
 
   - it: rejects a pre-CDC images.runnerInstaller tag
     set:
+      images.runnerInstaller.repository: ghcr.io/buildbarn/bb-runner-installer
       images.runnerInstaller.tag: 20260908T142432Z-77f7642
     asserts:
       - failedTemplate:
@@ -84,6 +88,7 @@ tests:
 
   - it: rejects a release image stamped 20261101, the last pre-CDC day
     set:
+      images.storage.repository: ghcr.io/buildbarn/bb-storage
       images.storage.tag: 20261101T235959Z-abcdef0
     asserts:
       - failedTemplate:
@@ -91,12 +96,14 @@ tests:
 
   - it: accepts a release image stamped 20261102, the first CDC day
     set:
+      images.storage.repository: ghcr.io/buildbarn/bb-storage
       images.storage.tag: 20261102T000000Z-abcdef0
     asserts:
       - notFailedTemplate: {}
 
   - it: rejects a release image stamped in October 2026
     set:
+      images.scheduler.repository: ghcr.io/buildbarn/bb-scheduler
       images.scheduler.tag: 20261015T101010Z-abcdef0
     asserts:
       - failedTemplate:
@@ -104,6 +111,7 @@ tests:
 
   - it: rejects a release image stamped in 2025
     set:
+      images.worker.repository: ghcr.io/buildbarn/bb-worker
       images.worker.tag: 20250704T120000Z-abcdef0
     asserts:
       - failedTemplate:
@@ -111,6 +119,7 @@ tests:
 
   - it: rejects a pre-CDC release tag that also carries a digest
     set:
+      images.storage.repository: ghcr.io/buildbarn/bb-storage
       images.storage.tag: 20260908T142448Z-db62041
       images.storage.digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
     asserts:
@@ -134,16 +143,19 @@ tests:
   # pins a fork built without CDC support; both messages have to say so.
   - it: tells operators to remove a non-CDC fork scheduler pin when refusing handover
     set:
+      scheduler.handover.cdcCompatibleFork: false
       images.scheduler.repository: us-docker.pkg.dev/example/bb-scheduler
       scheduler.handover.enabled: true
       scheduler.handover.coordinator.image.repository: us-docker.pkg.dev/example/bb-scheduler-coordinator
       scheduler.handover.coordinator.image.tag: v0.1.0
+      scheduler.handover.coordinator.image.digest: ""
     asserts:
       - failedTemplate:
           errorPattern: 'disable scheduler\.handover for this upgrade and remove any images\.scheduler repository, tag or digest override that pins a fork image built without CDC support'
 
   - it: tells operators to remove a non-CDC fork scheduler pin when refusing configuration reload
     set:
+      scheduler.handover.cdcCompatibleFork: false
       images.scheduler.repository: us-docker.pkg.dev/example/bb-scheduler
       scheduler.configurationReloadInterval: 30s
     asserts:

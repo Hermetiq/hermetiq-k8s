@@ -698,6 +698,49 @@ spec:
                         format: int32
                         minimum: 1
                         type: integer
+                      persistentWorkers:
+                        description: |-
+                          PersistentWorkers lets the pool keep compilers and other build tools
+                          running between actions (https://bazel.build/remote/persistent).
+                          Presence of the block enables the feature. Everything else about the pool
+                          works as usual: platformProperties select its actions, and
+                          instanceNamePrefix makes it private.
+
+                          Bazel adds the property "persistentWorkerKey" to the platform of actions
+                          that can use a persistent worker. Its value differs between tools, so it
+                          can't be listed in platformProperties. bb-scheduler needs a
+                          platformPropertyPresence action router that sends these actions to the
+                          platform that this pool advertises.
+
+                          Requires bb_worker and bb_runner images built from Hermetiq's fork of
+                          bb-remote-execution. The upstream ones reject the configuration.
+                        properties:
+                          maximumCount:
+                            description: |-
+                              MaximumCount caps the persistent workers a pod keeps, both busy and idle.
+                              When an action needs one that isn't running, the one that has been idle
+                              longest is stopped. Every tool needs its own, so this can't be lower than
+                              the pool's concurrency. Defaults to twice the concurrency.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          maximumMemorySizeBytes:
+                            description: |-
+                              MaximumMemorySizeBytes stops idle persistent workers, starting with the
+                              one that has been idle longest, when all of them together use more memory
+                              than this. Busy ones are never stopped, so keep it below the runner
+                              container's memory limit. Omitted by default, which sets no limit.
+                            format: int64
+                            minimum: 1
+                            type: integer
+                          sessionLeaseDuration:
+                            default: 60s
+                            description: |-
+                              SessionLeaseDuration is how long persistent workers keep running after
+                              the bb_worker that started them crashed. At least 10s.
+                            pattern: ^[0-9]+(\.[0-9]+)?s$
+                            type: string
+                        type: object
                       platformProperties:
                         items:
                           description: PlatformProperty is a Buildbarn platform property
@@ -3453,7 +3496,10 @@ spec:
                     description: |-
                       RunnerInstaller is the init container image that copies bb_runner into /bb.
                       When unset and runner installer is enabled, the operator falls back to the
-                      runnerInstallerImage key in the referenced config ConfigMap.
+                      runnerInstallerImage key in the referenced config ConfigMap. When
+                      runner.actionNetwork.mode is loopback-only it falls back to the
+                      runnerNetworkInstallerImage key instead, since that image must also
+                      provide bb_runner_network.
                     type: string
                   volumeInit:
                     type: string
@@ -10174,6 +10220,20 @@ spec:
               runner:
                 description: RunnerSpec configures the worker pod's runner container.
                 properties:
+                  actionNetwork:
+                    description: |-
+                      ActionNetwork restricts where build actions can connect. The runner and
+                      worker daemons keep the pod's normal network access.
+                    properties:
+                      mode:
+                        default: unrestricted
+                        description: Mode selects which destinations build actions
+                          can reach.
+                        enum:
+                        - unrestricted
+                        - loopback-only
+                        type: string
+                    type: object
                   args:
                     items:
                       type: string
@@ -11459,6 +11519,17 @@ spec:
                         type: integer
                     type: object
                 type: object
+                x-kubernetes-validations:
+                - message: actionNetwork.mode loopback-only cannot be combined with
+                    command or args
+                  rule: '!has(self.actionNetwork) || !has(self.actionNetwork.mode)
+                    || self.actionNetwork.mode != ''loopback-only'' || ((!has(self.command)
+                    || size(self.command) == 0) && (!has(self.args) || size(self.args)
+                    == 0))'
+                - message: actionNetwork.mode loopback-only requires installerEnabled
+                  rule: '!has(self.actionNetwork) || !has(self.actionNetwork.mode)
+                    || self.actionNetwork.mode != ''loopback-only'' || !has(self.installerEnabled)
+                    || self.installerEnabled'
               storage:
                 description: WorkerStorageSpec configures worker-local storage volumes
                   and mount paths.
@@ -16818,6 +16889,20 @@ spec:
             - config
             - images
             type: object
+            x-kubernetes-validations:
+            - message: runner.actionNetwork.mode loopback-only requires config.generated
+              rule: '!has(self.runner) || !has(self.runner.actionNetwork) || !has(self.runner.actionNetwork.mode)
+                || self.runner.actionNetwork.mode != ''loopback-only'' || has(self.config.generated)'
+            - message: runner.actionNetwork.mode loopback-only requires docker.mode
+                disabled
+              rule: '!has(self.runner) || !has(self.runner.actionNetwork) || !has(self.runner.actionNetwork.mode)
+                || self.runner.actionNetwork.mode != ''loopback-only'' || !has(self.docker)
+                || !has(self.docker.mode) || self.docker.mode == ''disabled'''
+            - message: runner.actionNetwork.mode loopback-only cannot be combined
+                with pod.hostUsers false
+              rule: '!has(self.runner) || !has(self.runner.actionNetwork) || !has(self.runner.actionNetwork.mode)
+                || self.runner.actionNetwork.mode != ''loopback-only'' || !has(self.pod)
+                || !has(self.pod.hostUsers) || self.pod.hostUsers'
           status:
             description: status defines the observed state of RbeWorker
             properties:

@@ -189,29 +189,37 @@ config:
       cacheReplacementPolicy: LEAST_RECENTLY_USED
 
 images:
+  # storage, scheduler, worker and runnerInstaller are signed builds of
+  # Hermetiq's forks of bb-storage and bb-remote-execution, from the same
+  # release. Keep the four together: storage, the scheduler and the workers have
+  # to agree on where blobs live, and the persistentWorkers, storage.replication
+  # and scheduler.handover settings need these builds. Their tags are immutable;
+  # the comments give each image's digest. The other images are upstream
+  # Buildbarn's. Upstream's ghcr.io/buildbarn images also work for these four,
+  # without those features; see "Images" in the README.
   storage:
-    repository: ghcr.io/buildbarn/bb-storage
-    tag: 20261118T120531Z-06739f2
-    digest: "" # sha256:53f9b3834b6bc565bb1160e28f82d7750e00278413f89e9ebcee8519657a03ee
+    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-storage
+    tag: v1.2.0-beta.1
+    digest: "" # sha256:9a8f43f7939c0a8969cf19d614fca9a1db9a1317b9054e6ba5a07f424ab14ffa
     pullPolicy: IfNotPresent
   scheduler:
-    repository: ghcr.io/buildbarn/bb-scheduler
-    tag: 20261113T075319Z-f22e022
-    digest: "" # sha256:f8ff583267708354d2550e43c3b89c358d6e0c28fa5f4216521275b431db9fa8
+    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler
+    tag: v1.2.0-beta.1
+    digest: "" # sha256:73189649ed2daccda8a9f9817bbc215b601f5edba4e99b46dde68846b84655bd
     pullPolicy: IfNotPresent
   # Default worker and runner-installer images published into the
   # buildbarn-worker-config ConfigMap (workerImage / runnerInstallerImage) so
   # RbeWorker CRs without explicit spec.images.worker / spec.images.runnerInstaller
   # stay lockstep-aligned with the chart's storage and scheduler protocol.
   worker:
-    repository: ghcr.io/buildbarn/bb-worker
-    tag: 20261113T075319Z-f22e022
-    digest: "" # sha256:d90166553e03c4bc46c98d3b52efb437263ba35e1cfe855bf214da313f14000e
+    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker
+    tag: v1.2.0-beta.1
+    digest: "" # sha256:b1a81805c4a17f3acc84c4b036c500c8b753a3a38e1126da92bdd581bd4d9bab
     pullPolicy: IfNotPresent
   runnerInstaller:
-    repository: ghcr.io/buildbarn/bb-runner-installer
-    tag: 20261113T075319Z-f22e022
-    digest: "" # sha256:9261efdd72fb4e24896450104e04397402856beb5515d5891711877d0b0fc05c
+    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer
+    tag: v1.2.0-beta.1
+    digest: "" # sha256:388767a04af3dd161ae632c4db3d4ae155dc925ff5ea02ff6b9c411db00e761c
     pullPolicy: IfNotPresent
   browser:
     repository: ghcr.io/buildbarn/bb-browser
@@ -228,8 +236,8 @@ images:
     pullPolicy: IfNotPresent
   oauth2Proxy:
     repository: quay.io/oauth2-proxy/oauth2-proxy
-    tag: v7.15.1
-    digest: ""
+    tag: v7.15.6
+    digest: "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
     pullPolicy: IfNotPresent
   # Hermetiq grpc-cache-proxy sidecar for the frontend (frontend.grpcCacheProxy).
   # Released public image; no imagePullSecret is required.
@@ -351,6 +359,16 @@ security:
     # Restricts the TLS 1.2 cipher suites on both halves. Empty keeps the Go
     # defaults, which is the right answer unless a policy says otherwise.
     cipherSuites: []
+
+# Go reads its CPU limit from the container's cgroup but not its memory limit,
+# so without GOMEMLIMIT the garbage collector lets the heap grow until the
+# container is OOMKilled. The chart sets GOMEMLIMIT to this percentage of each
+# Go container's resources.limits.memory: storage, frontend and its
+# grpc-cache-proxy sidecar, scheduler and its handover coordinator, browser
+# and its oauth2-proxy, remote asset and portal. A GOMEMLIMIT in a
+# component's env wins; containers without a memory limit get none. 0 turns
+# this off. Worker pools are set in their RbeWorker manifests.
+goMemLimitPercent: 90
 
 tracing:
   # Enables shared Buildbarn OTel tracing for storage, frontend, scheduler,
@@ -479,10 +497,11 @@ storage:
   #     worker: {replicationFactor: 2}
   sharding:
     extraConfig: {}
+  # Experimental: this may change in a future release.
   # Selected clients try to write each item to two pods. They can read a surviving
   # copy and write to one pod while its peer is down. Use compatible storage,
-  # scheduler, worker and runnerInstaller builds, including persistentWorkers.images
-  # when that pool is enabled. Allow roughly twice the disk for the same retention.
+  # scheduler, worker and runnerInstaller builds, also in RbeWorkers that set
+  # spec.images. Allow roughly twice the disk for the same retention.
   # Set grpcClient.keepalive so clients detect a silent node.
   #
   # Enabling it rolls storage and lowers persistent stores' minimum checkpoint
@@ -542,8 +561,6 @@ storage:
       cpu: 500m
       memory: 128Mi
   env: {}
-#    GOMEMLIMIT: 15GiB
-#    GOMAXPROCS: "7"
   # Key-location-map (KLM) capacity guard.
   #
   # Every bb-storage `local` store keeps a hash table mapping digest -> location
@@ -1408,9 +1425,6 @@ frontend:
     limits:
       cpu: "2"
       memory: 3Gi
-#  env:
-#    GOMEMLIMIT: 3GiB
-#    GOMAXPROCS: "2"
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
@@ -1539,27 +1553,30 @@ scheduler:
   #       sizeClasses: [1, 2]
   predeclaredPlatformQueues: []
   # Interval at which bb-scheduler re-reads its configuration and applies
-  # changes to predeclaredPlatformQueues and actionRouter without restarting
-  # (for example "30s" or "0.5s"). Use a positive duration in protobuf
-  # seconds notation; empty disables reloading. Zero, ms, m, and h are rejected.
+  # changes to predeclaredPlatformQueues and actionRouter without restarting.
+  # "auto" (the default) is 30s with Hermetiq's scheduler image, the chart's
+  # default, and off with upstream's ghcr.io/buildbarn/bb-scheduler, which
+  # rejects the option, or with a fork image built without CDC support
+  # (scheduler.handover.cdcCompatibleFork false). Set a positive duration in
+  # protobuf seconds notation (for example "30s" or "0.5s") to choose the
+  # interval, or "" to turn reload off. Zero, ms, m and h are rejected. An
+  # explicit interval with an upstream image fails the render.
   #
-  # REQUIRES a bb-scheduler image built from Hermetiq's fork of
-  # bb-remote-execution, including CDC contentAddressableStorage support.
-  # Also set scheduler.handover.cdcCompatibleFork=true for that verified image.
-  # The upstream ghcr.io/buildbarn/bb-scheduler image
-  # rejects the configurationReloadInterval option and will not start.
-  #
-  # When set, those two settings move out of the scheduler's checksum/config
-  # annotation: changing them updates the mounted ConfigMap in place (the
-  # kubelet refreshes it within about a minute) and the scheduler applies the
-  # change on its next reload instead of the pod rolling. A reload is applied
-  # whole or not at all; a configuration that fails to evaluate is logged,
-  # counted in buildbarn_scheduler_configuration_reloads_total{result="Failure"},
-  # and the previous configuration stays in effect. Changing the sizeClasses of
-  # an existing predeclared queue still needs a restart
-  # (kubectl rollout restart); until then it is reported by
-  # buildbarn_scheduler_predeclared_platform_queues_pending_restart.
-  configurationReloadInterval: ""
+  # With reload on, those two settings move out of the scheduler's
+  # checksum/config annotation: changing them updates the mounted ConfigMap in
+  # place (the kubelet refreshes it within about a minute) and the scheduler
+  # applies the change on its next reload instead of the pod rolling. A reload
+  # is applied whole or not at all; a configuration that fails to evaluate is
+  # logged, counted in
+  # buildbarn_scheduler_configuration_reloads_total{result="Failure"}, and the
+  # previous configuration stays in effect. Changing the sizeClasses of an
+  # existing predeclared queue still needs a restart (kubectl rollout restart);
+  # until then it is reported by
+  # buildbarn_scheduler_predeclared_platform_queues_pending_restart. Turning
+  # reload on or off is itself a scheduler setting, so that upgrade rolls the
+  # scheduler once.
+  configurationReloadInterval: auto
+  # Experimental: this may change in a future release.
   # Optional zero-downtime blue/green handover for scheduler rollouts (Phase 1).
   # Disabled by default; requires a compatible fork scheduler image and a
   # matching coordinator image. Keep opt-in images/settings in environment
@@ -1571,10 +1588,10 @@ scheduler:
   handover:
     enabled: false
     # This chart emits CDC contentAddressableStorage, including for handover
-    # and reload. Set true only after selecting a fork image that implements
-    # both CDC and the requested fork features. It also covers
-    # scheduler.configurationReloadInterval; no fork image is selected for you.
-    cdcCompatibleFork: false
+    # and reload. The default images.scheduler implements both CDC and these
+    # features. Set false if you pin a fork image that doesn't: the render then
+    # fails while handover or scheduler.configurationReloadInterval is on.
+    cdcCompatibleFork: true
     # TLS identity shared by scheduler certificates. Peer connections dial
     # Pod IPs but verify this DNS SAN, including the coordinator's local Ping.
     peerServerName: scheduler
@@ -1593,12 +1610,11 @@ scheduler:
       # renewal and handover RPCs remain available until the scheduler exits.
       leaseDurationSeconds: 10
       renewInterval: 2s
-      # Required when scheduler.handover.enabled is true; left empty by default
-      # so the disabled hook is a no-op.
+      # Hermetiq's coordinator, released with the scheduler image above.
       image:
-        repository: ""
-        tag: ""
-        digest: ""
+        repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator
+        tag: v1.2.0-beta.1
+        digest: sha256:baadae37b0465af35a2d5c89976494de9f32f825ca54cfaddd14c45b4f2e6617
         pullPolicy: IfNotPresent
       resources:
         requests:
@@ -1655,48 +1671,25 @@ scheduler:
     metricsPeers: []
 
 # Persistent workers for remote execution (opt-in). Every remote action
-# normally starts its compiler or other build tool from scratch. With this
-# enabled, a separate worker pool keeps the tools running between actions, for
-# any Bazel rules that support persistent workers.
+# normally starts its compiler or other build tool from scratch. Pools with
+# persistent workers keep the tools running between actions, for any Bazel rules
+# that support it.
 #
-# Enabling it adds a route and a queue to the scheduler, and the
-# buildbarn-persistent-worker-config ConfigMap for the pool in
-# custom-values/rbeworkers/optional/persistent-workers. Other pools, and builds
-# with other instance names, are unaffected. See docs/persistent-workers.md.
+# The pools are RbeWorkers like any other; see spec.config.generated.persistentWorkers
+# in bb-worker-operator and custom-values/rbeworkers/optional/persistent-workers.
+# This setting only makes the scheduler send them their actions: the ones that
+# can use a persistent worker go to pool=persistent-workers, and all others go
+# where they went before. Bazel marks these actions with a platform property.
+# Declare the queue of every such pool in scheduler.predeclaredPlatformQueues,
+# with instanceNamePrefix if the pool is private to a tenant.
 #
-# Experimental: these values may change in a future release.
+# It needs images built from Hermetiq's public fork,
+# github.com/Hermetiq/bb-remote-execution: images.scheduler, and the pools'
+# bb-worker and bb-runner-installer. See docs/persistent-workers.md.
+#
+# Experimental: this may change in a future release.
 persistentWorkers:
   enabled: false
-  # Builds that use this --remote_instance_name, or one below it such as
-  # persistent-workers/ci, run all their actions on the pool.
-  instanceNamePrefix: persistent-workers
-  # Actions a pod runs at once. Keep the pool's autoscaling threshold equal.
-  concurrency: 8
-  # Persistent workers a pod keeps, busy and idle together. At least concurrency.
-  # Each tool needs its own, so allow at least two per action.
-  maximumPersistentWorkers: 16
-  # Stops the persistent workers of a bb_worker that crashed. At least 10s.
-  sessionLeaseDuration: 60s
-  # FUSE writeback tuning, as in the starter pools. Needs Linux 6.2 or newer and
-  # writable /sys. Set both to null for older nodes.
-  linuxBackingDevInfoTunables:
-    max_ratio: "10"
-    strict_limit: "0"
-  # The upstream images in images.worker and images.runnerInstaller don't support
-  # persistent workers, so this pool has its own: builds of Hermetiq's public
-  # fork, github.com/Hermetiq/bb-remote-execution. Set repository and tag for
-  # both when enabled, from the same release. The release images are
-  # us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker and
-  # us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer.
-  images:
-    worker:
-      repository: ""
-      tag: ""
-      digest: ""
-    runnerInstaller:
-      repository: ""
-      tag: ""
-      digest: ""
 
 browser:
   replicas: 1

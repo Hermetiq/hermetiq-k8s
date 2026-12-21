@@ -52,6 +52,7 @@ spec:
             - secretRef:
                 name: {{ include "buildbarn.oauth2ProxySecretName" . }}
           env:
+            {{- include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.browser.oauth2Proxy.resources "env" .Values.browser.oauth2Proxy.env) | nindent 12 }}
             - name: OAUTH2_PROXY_REDIRECT_URL
               value: {{ printf "%s/oauth2/callback" (include "buildbarn.browserUrl" .) | quote }}
             - name: OAUTH2_PROXY_UPSTREAMS
@@ -114,8 +115,9 @@ spec:
           args:
             - /config/browser.jsonnet
           {{- $oauth2 := (.Values.browser.backendAuth | default dict).oauth2 | default dict }}
-          {{- if or .Values.tracing.enabled $oauth2.enabled }}
+          {{- if or .Values.tracing.enabled $oauth2.enabled (include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.browser.resources "env" dict)) }}
           env:
+            {{- include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.browser.resources "env" dict) | nindent 12 }}
             {{- if .Values.tracing.enabled }}
             {{- include "buildbarn.tracingEnv" (dict "root" . "serviceName" "bb-browser") | nindent 12 }}
             {{- end }}

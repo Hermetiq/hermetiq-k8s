@@ -1,17 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
-  "definitions": {
-    "persistentWorkerImage": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "repository": {"type": "string"},
-        "tag": {"type": "string"},
-        "digest": {"type": "string"}
-      }
-    }
-  },
   "properties": {
     "deploymentMode": {"type": "string", "enum": ["full", "storage-only"]},
     "namespaceOverride": {"type": "string"},
@@ -45,24 +34,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": {"type": "boolean"},
-        "instanceNamePrefix": {"type": "string"},
-        "concurrency": {"type": "integer", "minimum": 1},
-        "maximumPersistentWorkers": {"type": "integer", "minimum": 1},
-        "sessionLeaseDuration": {"type": "string", "pattern": "^[0-9]+([.][0-9]+)?s$"},
-        "linuxBackingDevInfoTunables": {"type": ["object", "null"], "additionalProperties": {"type": ["string", "null"]}},
-        "images": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "worker": {"$ref": "#/definitions/persistentWorkerImage"},
-            "runnerInstaller": {"$ref": "#/definitions/persistentWorkerImage"}
-          }
-        }
+        "enabled": {"type": "boolean"}
       }
     },
     "secrets": {"type": "object"},
     "hosts": {"type": "object"},
+    "goMemLimitPercent": {"type": "integer", "minimum": 0, "maximum": 100},
     "tracing": {"type": "object"},
     "security": {
       "type": "object",
@@ -270,6 +247,7 @@
                 "type": "string",
                 "anyOf": [
                   {"const": ""},
+                  {"const": "auto"},
                   {"pattern": "^[0-9]{1,12}(\\.[0-9]{1,9})?s$", "not": {"pattern": "^0+(\\.0+)?s$"}}
                 ]
               },

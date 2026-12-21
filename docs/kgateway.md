@@ -2,14 +2,14 @@
 
 Use one HTTPS Gateway for both releases. Hermetiq exposes its API, BEP publisher, dashboard and optional services through it. Buildbarn attaches its frontend gRPC and browser routes to the same listener. Each chart owns its routes and policies. The platform operator owns the controller, Gateway, certificate and DNS records.
 
-This walkthrough uses Hermetiq chart **1.1.0**, Buildbarn chart **1.1.0**, kgateway **v2.4.8** and Kubernetes Gateway API **v1.4.1**. Buildbarn chart 1.0.2 accepts the values override but still renders Envoy Gateway policies. Use a Buildbarn package that includes the kgateway templates.
+This walkthrough uses Hermetiq chart **1.2.0**, Buildbarn chart **1.2.0**, kgateway **v2.5.3** and Kubernetes Gateway API **v1.7.1**. Buildbarn chart 1.0.2 accepts the values override but still renders Envoy Gateway policies. Use a Buildbarn package that includes the kgateway templates.
 
 ## Install the controller
 
-On a cluster with an existing Gateway API installation, check the installed CRD versions and use a compatible kgateway release. The CRDs are cluster-wide and may be shared by several controllers. On a new cluster, install the standard Gateway API CRDs first. [kgateway version matrix](https://kgateway.dev/docs/envoy/2.4.x/reference/versions/) · [Upstream Helm install guide](https://kgateway.dev/docs/envoy/2.4.x/install/helm/)
+On a cluster with an existing Gateway API installation, check the installed CRD versions and use a compatible kgateway release. The CRDs are cluster-wide and may be shared by several controllers. On a new cluster, install the standard Gateway API CRDs first. [kgateway version matrix](https://kgateway.dev/docs/envoy/latest/reference/versions/) · [Upstream Helm install guide](https://kgateway.dev/docs/envoy/latest/install/helm/)
 
 ```bash
-kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.4.1/standard-install.yaml
+kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml
 kubectl wait --for=condition=Established \
   crd/httproutes.gateway.networking.k8s.io crd/grpcroutes.gateway.networking.k8s.io
 ```
@@ -18,13 +18,17 @@ If the platform already runs kgateway, start with the GatewayClass check. Otherw
 
 ```bash
 helm upgrade --install kgateway-crds oci://cr.kgateway.dev/kgateway-dev/charts/kgateway-crds \
-  --version v2.4.8 --namespace kgateway-system --create-namespace --wait
+  --version v2.5.3 --namespace kgateway-system --create-namespace --wait
 helm upgrade --install kgateway oci://cr.kgateway.dev/kgateway-dev/charts/kgateway \
-  --version v2.4.8 --namespace kgateway-system --wait
+  --version v2.5.3 --namespace kgateway-system --wait
 kubectl wait --for=condition=Accepted gatewayclass/kgateway --timeout=2m
 ```
 
 ## Create the HTTPS Gateway
+
+On Amazon EKS, first add the `GatewayParameters` from
+[The Gateway on a Network Load Balancer](eks.md#the-gateway-on-a-network-load-balancer)
+and reference it from the Gateway below.
 
 Create the application namespace as described in the [main installation guide](../README.md#create-the-namespace). Provision a TLS Secret named `gateway-tls` there using your certificate issuer. Its certificate must cover the enabled hosts, such as `*.build.example.com`. A wildcard covers one subdomain level. Put the same domain in both charts' `hosts.domainBase`, the dashboard's OIDC callback and the Buildbarn browser's allowed CORS origin.
 
@@ -66,10 +70,10 @@ Complete the [application prerequisites](../README.md#installation), including t
 
 ```bash
 helm upgrade --install hmq oci://ghcr.io/hermetiq/hermetiq \
-  --version 1.1.0 -n hermetiq -f hermetiq-values.yaml -f gateway-kgateway.yaml
+  --version 1.2.0 -n hermetiq -f hermetiq-values.yaml -f gateway-kgateway.yaml
 
 helm upgrade --install buildbarn oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.1.0 -n hermetiq -f buildbarn-values.yaml -f gateway-kgateway.yaml
+  --version 1.2.0 -n hermetiq -f buildbarn-values.yaml -f gateway-kgateway.yaml
 ```
 
 Hermetiq uses `TrafficPolicy` for request timeouts and CORS. Buildbarn also uses `BackendConfigPolicy` for the frontend circuit breakers. The BEP and remote-execution routes need an unlimited request timeout for long streams. Downstream HTTP/2 windows and connection buffers belong to a shared kgateway `ListenerPolicy` when high-latency clients need tuning. [Hermetiq policy settings](../charts/hermetiq/README.md#kgateway) · [Buildbarn policy settings](../charts/buildbarn/README.md#kgateway)

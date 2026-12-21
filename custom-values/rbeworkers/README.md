@@ -75,12 +75,14 @@ Optional components under `optional/`:
   [`examples/drake-runner-image`](../../examples/drake-runner-image/README.md)
   first.
 - `persistent-workers/` (experimental): pool that keeps compilers and other build tools
-  running between actions. It needs `persistentWorkers.enabled=true` in the
-  Buildbarn values; see
+  running between actions. It only receives actions that can use a persistent
+  worker, so keep a pool for the other actions. All tenants share it unless you
+  set `instanceNamePrefix`, as for any other pool. It needs
+  `persistentWorkers.enabled=true` and its queue in the Buildbarn values; see
   [Persistent workers](../../charts/buildbarn/docs/persistent-workers.md).
 
 Every manifest references the `buildbarn-worker-config` ConfigMap rendered by
-the Buildbarn chart, except `persistent-workers/`, which has its own. Pools that should emit completed-action events must point
+the Buildbarn chart. Pools that should emit completed-action events must point
 `spec.config.generated.completedActionLoggerAddress` at the Hermetiq publisher;
 the starter value `bep-nats-pub.hermetiq.svc.cluster.local:50091` matches
 `bbcal.address` in `custom-values/buildbarn-values.yaml`. Adjust platform
@@ -129,6 +131,11 @@ Declare every zero-capable worker platform in the Buildbarn chart's
 for that platform before any workers have registered, giving KEDA queued work
 to react to. These logical queues remain available with no workers and are
 recreated when the scheduler starts.
+
+With the chart's scheduler image, adding the declaration for a new pool takes
+a `helm upgrade` but no scheduler restart: configuration reload, on by default,
+applies it within about two minutes. See
+[Change queues and routing without a restart](../../docs/scheduler-handover.md#change-queues-and-routing-without-a-restart).
 
 Without a declaration, the scheduler has no queue for the platform from the
 time it starts until a worker registers, and it removes an existing queue after
@@ -560,22 +567,6 @@ components:
   - ../../path/to/custom-values/rbeworkers/optional/drake
   # Adds the persistent worker pool. Requires persistentWorkers.enabled=true.
   - ../../path/to/custom-values/rbeworkers/optional/persistent-workers
-```
-
-The persistent worker pool has no `spec.config.generated`, so a patch that
-replaces a field there for every `RbeWorker`, such as the first one above, fails
-on it. Move that operation to a patch of its own that skips the pool:
-
-```yaml
-  - target:
-      group: bb.hermetiq.com
-      version: v1
-      kind: RbeWorker
-      labelSelector: hermetiq.com/worker-config!=files
-    patch: |-
-      - op: replace
-        path: /spec/config/generated/completedActionLoggerAddress
-        value: bep-nats-pub.example.svc.cluster.local:50091
 ```
 
 The overlay's namespace and `RbeWorker` patch apply to component resources too,

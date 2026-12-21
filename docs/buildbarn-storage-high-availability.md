@@ -1,5 +1,8 @@
 # High availability for Buildbarn storage
 
+> **Experimental.** This feature is off by default. Its values, images and behavior
+> may change in a future release.
+
 Hermetiq's fork of bb-storage lets storage clients write each item to two
 shards and use the surviving copy while one shard is unavailable. The chart
 enables this per client. When the ring spans multiple zones and clients know

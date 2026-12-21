@@ -11,12 +11,16 @@ that:
 - **Reload.** The scheduler picks up changes to its worker queues and action
   routing without a restart.
 
-You can use either on its own. Both are off by default.
+You can use either on its own. Reload is on by default with the chart's
+scheduler image (chart 1.2.1 and later); handover is off by default.
 
-> **Images.** The default scheduler image supports neither feature. You need
-> Hermetiq's `bb-scheduler` image, and for handover its
-> `bb-scheduler-coordinator` image too. They aren't in the public registry yet;
-> ask [support@hermetiq.com](mailto:support@hermetiq.com) for access.
+> **Experimental.** Handover, including running a standby, may change in a future
+> release, as may its values and images.
+
+> **Images.** The chart's default scheduler image, Hermetiq's `bb-scheduler`,
+> supports both; upstream's does not. Handover also needs Hermetiq's
+> `bb-scheduler-coordinator` image, which the chart pulls from Hermetiq's public
+> registry by default (chart 1.2.1 and later).
 
 ## What handover covers
 
@@ -92,8 +96,16 @@ to 29 minutes. That is expected.
 
 ## Change queues and routing without a restart
 
-With `configurationReloadInterval` set, change these values and run
-`helm upgrade` as usual:
+With reload on, change these values and run `helm upgrade` as usual. In chart
+1.2.1 and later, `scheduler.configurationReloadInterval` defaults to `auto`:
+every 30 seconds with Hermetiq's scheduler image (the chart's default), and off
+with upstream's `ghcr.io/buildbarn/bb-scheduler`, which doesn't support it. Set
+an interval such as `10s` to choose it, or `""` to turn reload off. With chart
+1.2.0, set it yourself; turning it on or off rolls the scheduler once.
+
+So adding a worker pool only needs its queue added to
+`scheduler.predeclaredPlatformQueues` and a `helm upgrade`: the scheduler picks
+the queue up within about two minutes, without a restart.
 
 | Change | Applied without a restart |
 | --- | --- |
@@ -111,10 +123,20 @@ queue survives.
 
 **A rejected change is silent to Helm.** If the new queues or routing are
 invalid, none of the change is applied and the previous settings stay in
-effect, but `helm upgrade` still succeeds. Check for it:
+effect, but `helm upgrade` still succeeds. The scheduler logs only rejected
+reloads, so this prints nothing while reloads succeed:
 
 ```bash
 kubectl -n NAMESPACE logs -l app=scheduler -c scheduler --since=5m | grep -i reload
+```
+
+To see successful reloads, read the leader's metrics:
+
+```bash
+for pod in $(kubectl -n NAMESPACE get pods -l app=scheduler -o name); do
+  kubectl get --raw "/api/v1/namespaces/NAMESPACE/pods/${pod#pod/}:9980/proxy/metrics" |
+    grep -E '^buildbarn_scheduler_(configuration_reloads_total|predeclared_platform_queues_pending_restart)'
+done
 ```
 
 Fix a rejected change soon. The running scheduler is unaffected, but one that

@@ -19,14 +19,11 @@ CHART="charts/buildbarn/Chart.yaml"
 CRANE_VERSION="${CRANE_VERSION:-0.20.2}"
 YQ_VERSION="${YQ_VERSION:-4.44.3}"
 
-# values.yaml tag path | upstream ghcr repo
+# values.yaml tag path | upstream ghcr repo. The storage, scheduler, worker and
+# runnerInstaller images are Hermetiq's releases, which are updated by hand.
 images=(
-  "images.storage.tag|ghcr.io/buildbarn/bb-storage"
-  "images.scheduler.tag|ghcr.io/buildbarn/bb-scheduler"
   "images.browser.tag|ghcr.io/buildbarn/bb-browser"
   "images.remoteAsset.tag|ghcr.io/buildbarn/bb-remote-asset"
-  "images.worker.tag|ghcr.io/buildbarn/bb-worker"
-  "images.runnerInstaller.tag|ghcr.io/buildbarn/bb-runner-installer"
   "images.portal.tag|ghcr.io/buildbarn/bb-portal"
   "frontend.jwks.sync.image.tag|ghcr.io/buildbarn/sync-jwks-to-configmap"
 )

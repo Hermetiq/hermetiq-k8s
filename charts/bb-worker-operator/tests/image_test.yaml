@@ -2,21 +2,22 @@ suite: operator image reference
 templates:
   - templates/deployment.yaml
 tests:
-  # The default is the signed v1.0.1 image index recorded in that release's
+  # The default is the signed v1.1.1 image index recorded in that release's
   # release-images.json, pulled by digest.
-  - it: pulls the signed v1.0.1 image by digest by default
+  - it: pulls the signed v1.1.1 image by digest by default
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker-operator:v1.0.1@sha256:432bd565692e779874473c21af4908d497a9cbf1283ea79fbb23e69562b6336f
+          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker-operator:v1.1.1@sha256:100199cd6e9961d89a253b991d75808058589893d2b70418ca39ee3982fdff75
 
   - it: keeps the pinned digest even when a different tag is set
     set:
       image.tag: v0.3.13
+      image.digest: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: ':v0\.3\.13@sha256:432bd565692e779874473c21af4908d497a9cbf1283ea79fbb23e69562b6336f$'
+          pattern: ':v0\.3\.13@sha256:b{64}$'
 
   - it: pulls by tag when the digest is cleared with null
     set:
@@ -24,7 +25,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker-operator:v1.0.1
+          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker-operator:v1.1.1
 
   - it: accepts a digest written with a leading @
     set:
@@ -32,15 +33,16 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: ':v1\.0\.1@sha256:a{64}$'
+          pattern: ':v1\.1\.1@sha256:a{64}$'
 
   - it: keeps the pinned digest behind a registry mirror
     set:
       global.imageRegistry: mirror.example.com
+      image.digest: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: '^mirror\.example\.com/.*bb-worker-operator:v1\.0\.1@sha256:432bd565692e779874473c21af4908d497a9cbf1283ea79fbb23e69562b6336f$'
+          pattern: '^mirror\.example\.com/.*bb-worker-operator:v1\.1\.1@sha256:b{64}$'
 
   - it: carries no capability annotation
     asserts:
