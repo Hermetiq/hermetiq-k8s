@@ -16,6 +16,8 @@ annotations:
   artifacthub.io/changes: |
     - kind: security
       description: "Expose only Bazel's build event service on the public BEP host, on every routing provider. The publisher's Completed Action Logger admits callers by network address, and calls through the Gateway or Ingress come from an in-cluster address that publisher.trustedCalCidrs usually covers"
+    - kind: added
+      description: "Show how much database disk one build takes, in total and by table, on the BEP Ingest Performance Grafana dashboard"
 keywords:
   - hermetiq
   - MCP
