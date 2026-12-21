@@ -6,6 +6,7 @@ package bep
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -133,10 +134,13 @@ type Failure struct {
 
 const maxStepOutput = 4 << 10
 
-// Message describes the failure for a person.
+// terminalCodes are the colors and other formatting that compilers print.
+var terminalCodes = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]")
+
+// Message describes the failure for a person, without terminal formatting.
 func (f *Failure) Message() string {
 	msg := fmt.Sprintf("%s failed (exit %d)", f.Desc, f.Status)
-	if out := strings.TrimSpace(f.Output); out != "" {
+	if out := strings.TrimSpace(terminalCodes.ReplaceAllString(f.Output, "")); out != "" {
 		msg += "\n" + truncate(out, maxStepOutput)
 	} else if f.Err != "" {
 		msg += "\n" + truncate(f.Err, maxStepOutput)

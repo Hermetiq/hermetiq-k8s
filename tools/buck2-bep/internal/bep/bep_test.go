@@ -502,6 +502,13 @@ func TestBuildProfilePhaseEventsStayWithinActionSpan(t *testing.T) {
 	}
 }
 
+func TestFailureMessageHasNoTerminalCodes(t *testing.T) {
+	f := &Failure{Desc: "//a:b (rustc)", Status: 1, Output: "\x1b[1m\x1b[91merror[E0308]\x1b[0m\x1b[1m: mismatched types\x1b[0m\n"}
+	if got, want := f.Message(), "//a:b (rustc) failed (exit 1)\nerror[E0308]: mismatched types"; got != want {
+		t.Errorf("message = %q, want %q", got, want)
+	}
+}
+
 func TestTruncateKeepsCharactersWhole(t *testing.T) {
 	s := strings.Repeat("a", 9) + "‘quoted’"
 	got := truncate(s, 10) // byte 10 is inside the 3-byte ‘
