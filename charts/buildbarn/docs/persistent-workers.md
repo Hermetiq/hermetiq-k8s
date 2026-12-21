@@ -154,10 +154,13 @@ Add the queue to the ones you already have. `images.worker` and
 upstream images, set the fork's in `spec.images` of the persistent worker pool
 instead.
 
-This changes the scheduler's configuration, so the upgrade restarts the
-scheduler. Pick a quiet moment; see
-[Scheduler restarts](../README.md#scheduler-restarts). Changing the worker images
-also replaces the pods of the pools that use them.
+With configuration reload on (the default with the chart's scheduler image,
+chart 1.2.1 and later), the scheduler picks up the new route and queue without
+a restart; see
+[Change queues and routing without a restart](../../../docs/scheduler-handover.md#change-queues-and-routing-without-a-restart).
+With reload off, the upgrade restarts the scheduler, so pick a quiet moment;
+see [Scheduler restarts](../README.md#scheduler-restarts). Changing the worker
+images also replaces the pods of the pools that use them.
 
 `helm upgrade --reuse-values` leaves out settings that your installed chart
 version didn't have. Pass your values file with `-f`, or use

@@ -19,13 +19,19 @@ docker build --platform linux/amd64 -t <registry>/buildbarn-sysbox-runner:latest
 docker push <registry>/buildbarn-sysbox-runner:latest
 ```
 
-The Dockerfile copies `bb_runner` out of Buildbarn's runner-installer image at
-build time. Override `RUNNER_INSTALLER_IMAGE` if the image used by your
-`RbeWorker` pools changes:
+The Dockerfile copies `bb_runner` out of a runner-installer image at build time,
+by default the one the Buildbarn chart 1.2.0 workers use (Hermetiq's
+`bb-runner-installer:v1.2.0-beta.1`). `bb_runner` must come from the same
+release as your workers: an older one can't read their run requests, and every
+action fails with `Failed to run command: Insufficient number of command
+arguments`. Rebuild the image whenever you upgrade the workers, with the
+`runnerInstallerImage` from your `buildbarn-worker-config` ConfigMap:
 
 ```bash
+kubectl -n hermetiq get configmap buildbarn-worker-config \
+  -o jsonpath='{.data.runnerInstallerImage}'
 docker build --platform linux/amd64 \
-  --build-arg RUNNER_INSTALLER_IMAGE=ghcr.io/buildbarn/bb-runner-installer:<tag> \
+  --build-arg RUNNER_INSTALLER_IMAGE=<runnerInstallerImage> \
   -t <registry>/buildbarn-sysbox-runner:latest \
   examples/sysbox-runner-image
 ```

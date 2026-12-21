@@ -36,9 +36,10 @@ spec:
           imagePullPolicy: {{ .Values.images.remoteAsset.pullPolicy }}
           args:
             - /config/asset.jsonnet
-          {{- if .Values.tracing.enabled }}
+          {{- if or .Values.tracing.enabled (include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.remoteAsset.resources "env" dict)) }}
           env:
             {{- include "buildbarn.tracingEnv" (dict "root" . "serviceName" "bb-remote-asset") | nindent 12 }}
+            {{- include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.remoteAsset.resources "env" dict) | nindent 12 }}
           {{- end }}
           ports:
             - containerPort: 9980

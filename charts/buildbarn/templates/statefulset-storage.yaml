@@ -78,7 +78,7 @@ spec:
           imagePullPolicy: {{ .Values.images.storage.pullPolicy }}
           args:
             - /config/storage.jsonnet
-          {{- if or .Values.tracing.enabled .Values.storage.env (include "buildbarn.replicationEnabled" .) }}
+          {{- if or .Values.tracing.enabled .Values.storage.env (include "buildbarn.replicationEnabled" .) (include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.storage.resources "env" .Values.storage.env)) }}
           env:
             {{- if include "buildbarn.replicationEnabled" . }}
             - name: POD_NAME
@@ -93,6 +93,7 @@ spec:
             {{- end }}
             {{- end }}
             {{- include "buildbarn.tracingEnv" (dict "root" . "serviceName" "bb-storage") | nindent 12 }}
+            {{- include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.storage.resources "env" .Values.storage.env) | nindent 12 }}
             {{- range $name, $value := .Values.storage.env }}
             - name: {{ $name }}
               value: {{ tpl (toString $value) $ | quote }}

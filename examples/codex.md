@@ -3,6 +3,23 @@
 - repository: https://github.com/openai/codex
 - latest tested revision: db5781a08872873a4df82fbb4b3dc6ffd98b5d15
 
+## Runner Image
+
+Codex's `//:rbe` platform asks for
+`docker.io/mbolin491/codex-bazel@sha256:0a8e56…`, which is no longer on Docker
+Hub. Hermetiq publishes a rebuild of Codex's own
+`.github/workflows/Dockerfile.bazel` (Codex `8a559e7938`) with Node.js 22.22.0
+added, the version in `codex-rs/node-version.txt`; Codex's CI installs Node
+for its JavaScript tests:
+
+```text
+us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/codex-bazel:8a559e7938-node22.22.0@sha256:49bc00a9b1cfe39b273daddfdba121b7f3f044cbb73f9036b27f46aa5e8ae95c
+```
+
+[`custom-values/rbeworkers/worker-codex.yaml`](../custom-values/rbeworkers/worker-codex.yaml)
+runs it while still advertising the platform property Codex asks for, so
+Codex needs no change.
+
 ## Bazel Version
 
 The project is configured to use Bazel version 9.0.0.
@@ -44,7 +61,14 @@ Replace the following placeholders with your Hermetiq account data.
 --config=remote
 --jobs=200
 --remote_executor=grpcs://bb.<your-domain>
+
+--test_env=CODEX_JS_REPL_NODE_PATH=/usr/local/bin/node
 ```
+
+Keep `--remote_executor` after `--config=remote`: Codex's `remote` config
+points it at BuildBuddy, and the later value wins.
+`CODEX_JS_REPL_NODE_PATH` points Codex's JavaScript tests at the runner
+image's Node.js, as Codex's CI does.
 
 ### Build Targets
 
@@ -53,6 +77,18 @@ The following command should succeed provided that the configuration above is ap
 ```
 bazel test //...
 ```
+
+### Known Test Failures
+
+At the tested revision, 110 of the 112 test targets pass:
+
+- `//codex-rs/connectors:connectors-unit-tests` fails in
+  `list_all_connectors_uses_shared_cache` ("cache should have been used") on
+  any cluster: the test shares a process-wide cache with the other tests in
+  its binary. Later Codex revisions removed it.
+- `//codex-rs/app-server:app-server-all-test` can time out
+  ("deadline has elapsed") while the whole suite runs at `--jobs=200`, and
+  passes when run again.
 
 ## macOS Workers
 

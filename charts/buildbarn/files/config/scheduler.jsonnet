@@ -1,5 +1,6 @@
 local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "scheduler") }};
-{{- if .Values.scheduler.configurationReloadInterval }}
+{{- $reloadInterval := include "buildbarn.schedulerReloadInterval" . }}
+{{- if $reloadInterval }}
 local routing = import 'scheduler-routing.libsonnet';
 {{- end }}
 {{- if .Values.scheduler.handover.enabled }}
@@ -71,10 +72,10 @@ local podHost = if std.length(std.findSubstr(':', podIP)) > 0 then '[' + podIP +
   modifyDrainsAuthorizer: { allow: {} },
   killOperationsAuthorizer: { allow: {} },
   synchronizeAuthorizer: { allow: {} },
-  {{- if .Values.scheduler.configurationReloadInterval }}
-  configurationReloadInterval: {{ .Values.scheduler.configurationReloadInterval | quote }},
+  {{- if $reloadInterval }}
+  configurationReloadInterval: {{ $reloadInterval | quote }},
   {{- else }}
   {{ include "buildbarn.schedulerRouting" . }}
   {{- end }}
   platformQueueWithNoWorkersTimeout: {{ .Values.scheduler.platformQueueWithNoWorkersTimeout | quote }},
-}{{ if .Values.scheduler.configurationReloadInterval }} + routing{{ end }}
+}{{ if $reloadInterval }} + routing{{ end }}

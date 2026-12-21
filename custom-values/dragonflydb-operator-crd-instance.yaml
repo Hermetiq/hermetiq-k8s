@@ -8,13 +8,13 @@ metadata:
     app.kubernetes.io/instance: dragonfly
 spec:
   replicas: 1
-  image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.38.0
+  image: docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.1
   imagePullPolicy: IfNotPresent
 
   args:
     - --cache_mode=true
     - --dbnum=4
-    - --logtostdout=true
+    - --logtostderr=true # v2 removed --logtostdout
     - --proactor_threads=4
 
   authentication:

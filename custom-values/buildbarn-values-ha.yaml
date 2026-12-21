@@ -1,0 +1,66 @@
+# High availability for Buildbarn: storage that survives losing a pod or node,
+# and scheduler upgrades that don't interrupt builds. Both features are
+# experimental and run Hermetiq's builds of Buildbarn (the chart's default
+# images). Layer this on top of your usual Buildbarn values:
+#
+#   helm upgrade buildbarn ... -f buildbarn-values.yaml -f buildbarn-values-ha.yaml
+#
+# On a new install, apply it as is. On a running install, turning these on
+# takes more than one upgrade:
+#   - The upgrade that turns handover on replaces a scheduler that can't pass
+#     on its queue. Do it while no builds are running
+#     (docs/scheduler-handover.md, "Turn it on").
+#   - Roll out storage.grpcServers.keepaliveEnforcementPolicy alone first,
+#     then the rest once every storage pod runs it; clients that ping a pod
+#     still on the default policy lose their connections
+#     (charts/buildbarn/README.md, "Detecting a failed storage node").
+#   - Turning replication on keeps existing items on one copy until builds use
+#     them (charts/buildbarn/README.md, "High availability for storage").
+#
+# Background: docs/buildbarn-storage-high-availability.md and
+# docs/scheduler-handover.md.
+#
+# Placement matters as much as these values. Run storage on nodes that are not
+# reclaimed together: never on Spot or preemptible nodes, where a whole pool
+# can disappear at once and take both copies of an item with it.
+
+storage:
+  # Every item is kept on two shards. Keep your shard count (storage.replicas,
+  # three by default, which is the smallest useful count); the shards' pod
+  # anti-affinity needs that many eligible nodes.
+  replication:
+    enabled: true
+  # The two copies of an item go to pods in different zones when the nodes
+  # span zones. In one zone they still go to two different pods.
+  failureDomain:
+    source: podLabel
+  # Lets clients notice a storage node that is gone instead of waiting on its
+  # TCP connections (charts/buildbarn/README.md, "Failed nodes").
+  grpcServers:
+    keepaliveEnforcementPolicy: {minTime: 5s, permitWithoutStream: true}
+  grpcClient:
+    keepalive: {time: 10s, timeout: 5s, permitWithoutStream: true}
+
+scheduler:
+  # A new scheduler takes over queued and running operations from the old one.
+  replicas: 2
+  podAntiAffinity:
+    enabled: true
+  podDisruptionBudget:
+    enabled: true
+  # Apply changes to predeclaredPlatformQueues and actionRouter without
+  # restarting the scheduler (a new queue for a new worker pool, for example).
+  # Other scheduler settings, and an existing queue's size classes, still roll it.
+  # Chart 1.2.1 and later do this by default with the chart's scheduler image;
+  # chart 1.2.0 needs it set.
+  configurationReloadInterval: 30s
+  handover:
+    enabled: true
+    cdcCompatibleFork: true
+    # Required with chart 1.2.0, which has no default coordinator image; later
+    # charts default to this image and the block can be removed.
+    coordinator:
+      image:
+        repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator
+        tag: v1.2.0-beta.1
+        digest: sha256:baadae37b0465af35a2d5c89976494de9f32f825ca54cfaddd14c45b4f2e6617
