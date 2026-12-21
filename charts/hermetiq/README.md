@@ -4477,52 +4477,25 @@ the lock, and the next run retries the drop.
 
 #### Bytes per build
 
-A week after go-live, measure how much disk each build takes, table by table.
-The query adds up the partitions of the last seven complete days, including
-their indexes, and divides by the builds that started in the hours those
-partitions cover:
+The DB Partition Health row of the BEP Ingest Performance dashboard shows how
+much disk one build takes:
 
-```sql
-WITH win AS (
-  SELECT date_trunc('day', now()) - interval '7 days' AS lo,
-         date_trunc('day', now()) AS hi
-),
-parts AS (
-  SELECT c.parent_table, p.oid,
-         substring(pg_get_expr(p.relpartbound, p.oid)
-                   FROM 'FROM \(''([^'']+)''\)')::timestamptz AS lo,
-         substring(pg_get_expr(p.relpartbound, p.oid)
-                   FROM 'TO \(''([^'']+)''\)')::timestamptz AS hi
-  FROM public.part_config c
-  JOIN pg_inherits i ON i.inhparent = to_regclass(c.parent_table)
-  JOIN pg_class p ON p.oid = i.inhrelid
-  WHERE pg_get_expr(p.relpartbound, p.oid) <> 'DEFAULT'
-),
-per_table AS (
-  SELECT parts.parent_table, sum(pg_total_relation_size(parts.oid)) AS bytes,
-         min(parts.lo) AS lo, max(parts.hi) AS hi
-  FROM parts, win
-  WHERE parts.lo >= win.lo AND parts.hi <= win.hi
-  GROUP BY parts.parent_table
-),
-hourly AS (
-  SELECT date_trunc('hour', start_time) AS h, count(*) AS n
-  FROM public.invocations, win
-  WHERE start_time >= win.lo AND start_time < win.hi
-  GROUP BY 1
-)
-SELECT t.parent_table,
-       pg_size_pretty(t.bytes) AS size,
-       pg_size_pretty(round(t.bytes / NULLIF(
-         (SELECT sum(n) FROM hourly WHERE h >= t.lo AND h < t.hi), 0))) AS per_build
-FROM per_table t
-ORDER BY t.bytes DESC;
-```
+- **Database Disk per Build** adds up every partitioned table. Use it in the
+  sizing guide's [database disk formula](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/sizing-guide.md#hermetiq-ingest-and-database).
+- **Database Disk per Build by Table** shows which tables take the most, so
+  you can see what shorter retention or build logs in object storage would
+  save.
 
-Add up `per_build` and use it in the sizing guide's database disk formula. A
-table with no rows in the window doesn't appear. The query reads only
-catalog sizes and one week of `public.invocations`; run it on a replica if
-you have one.
+Hermetiq measures this once a day from the last week's closed
+partitions, including their indexes, and counts each Bazel invocation as a
+build. Read the panels a week after go-live, when a full week of builds is in
+the average. They stay empty until a table has a closed partition with builds
+in it.
+
+If you use another metrics backend, divide
+`hermetiq_db_partition_recent_bytes` by
+`hermetiq_db_partition_recent_invocations` for each `parent_table`, and add up
+the results.
 
 ### Inspect NATS and the dead-letter queue
 
