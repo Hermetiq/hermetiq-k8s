@@ -17,8 +17,8 @@
 {{- if .Values.partitionMaintenance.enabled }}
 {{/* No --retention-days here: run-maintenance reads retention from
      public.part_config, and dbadmin logs a WARNING and ignores the flag.
-     bootstrap.retentionDays only seeds retention on first bootstrap; change it
-     later with an UPDATE on public.part_config. */ -}}
+     The bootstrap Job writes it there: bootstrap.retentionDays on first
+     bootstrap only, bootstrap.retentionPerTable on every install and upgrade. */ -}}
 {{ include "hermetiq-core.dbadminCronJob" (dict "root" . "name" (include "hermetiq-core.partitionMaintenanceName" .) "schedule" .Values.partitionMaintenance.schedule "workload" .Values.partitionMaintenance "args" (concat (list "run-maintenance") $cdcGuard)) }}
 ---
 {{- end }}

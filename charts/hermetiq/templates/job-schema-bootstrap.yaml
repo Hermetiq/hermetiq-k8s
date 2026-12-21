@@ -103,6 +103,9 @@ spec:
               status=0
               output=$(/app/dbadmin migrate-bootstrap \
                 --retention-days={{ .Values.bootstrap.retentionDays }} \
+                {{- range $table, $days := .Values.bootstrap.retentionPerTable }}
+                --retention-table={{ $table }}={{ int $days }} \
+                {{- end }}
                 --premake={{ .Values.bootstrap.premake }} \
                 --partition-interval={{ .Values.bootstrap.partitionInterval | quote }} \
               {{- if .Values.bootstrap.projectName }}
