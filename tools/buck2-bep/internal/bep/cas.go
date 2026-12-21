@@ -66,7 +66,7 @@ func uploadBlob(ctx context.Context, t CASTarget, credentialHelper string, data 
 	defer cancel()
 
 	if credentialHelper != "" && !t.Insecure {
-		headers, _, helperErr := runCredentialHelper(ctx, credentialHelper, "https://"+t.Address)
+		headers, _, helperErr := RunCredentialHelper(ctx, credentialHelper, "https://"+t.Address)
 		if helperErr != nil {
 			return "", fmt.Errorf("credential helper: %w", helperErr)
 		}

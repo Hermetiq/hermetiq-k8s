@@ -32,9 +32,10 @@ engine_address = <your Buildbarn address>:443
 action_cache_address = <your Buildbarn address>:443
 cas_address = <your Buildbarn address>:443
 instance_name = <project ID>
+http_headers = x-hermetiq-m2m-access-token: $HERMETIQ_TOKEN
 ```
 
-Buck2 also accepts a single `address` instead of the three addresses.
+Buck2 also accepts a single `address` instead of the three addresses. Write addresses without `grpcs://`; `tls = true`, the default, encrypts the connection.
 
 Then put `buck2-bep` and its flags in front of the build command, followed by `--`:
 
@@ -50,13 +51,11 @@ It reports `build`, `test`, `run`, `install` and `bxl`.
 
 For `buck2 run`, the build is reported first and the program starts after that, as with `bazel run`. The program replaces `buck2-bep`, so it can use the terminal, and its exit code is the one you get. Its output isn't sent to Hermetiq.
 
-The credential helper is only for `buck2-bep` itself. Buck2 doesn't support one, and takes its credentials from `http_headers` in `[buck2_re_client]`.
-
 | Flag | Meaning |
 | --- | --- |
 | `--bes_backend` | Hermetiq's BEP endpoint: `grpcs://host:port` (TLS) or `grpc://host:port` (plaintext). Empty runs the build without reporting. |
 | `--project` | Hermetiq project ID. `instance_name` in `[buck2_re_client]` must be the same ID. |
-| `--credential_helper` | Bazel-style credential helper for Hermetiq and the uploads to the CAS. Its headers are sent only over TLS, and refreshed when they expire. |
+| `--credential_helper` | Bazel-style credential helper for Hermetiq, the uploads to the CAS, and Buck2's own remote requests (see [Logging in](#logging-in)). Its headers are sent only over TLS, and refreshed when they expire. |
 | `--metadata KEY=VALUE` | Build metadata, like Bazel's `--build_metadata`. Repeatable. |
 | `--bes_header NAME=VALUE` | Extra request header. Repeatable. |
 | `--all_actions` | Report every action, not only failed ones. Hermetiq keeps successful actions only for projects that enable it. |
@@ -64,6 +63,21 @@ The credential helper is only for `buck2-bep` itself. Buck2 doesn't support one,
 | `--results_url` | Printed with the invocation ID appended, as a link to the build. |
 | `--flush_timeout` | How long to wait for Hermetiq after the build finishes (default 60s). |
 | `--user` | Sent as `x-forwarded-user`, for endpoints that trust a forwarded identity. |
+
+### Logging in
+
+With `--credential_helper`, `buck2-bep` logs in both itself and Buck2 with a [Bazel credential helper](https://github.com/EngFlow/credential-helper-spec).
+
+Buck2 can't run a credential helper. It sends the headers in `http_headers`, and replaces each `$VAR` in them with that variable from the environment its daemon started with. The daemon keeps that value for as long as it runs. So `buck2-bep`:
+
+1. Runs the helper for the remote execution address, and sets each variable that `http_headers` uses to the value of the helper's header of the same name. A value can have text around the variable, such as `Authorization: Bearer $TOKEN`.
+2. Restarts Buck2's daemon with those variables, unless the running daemon is one it started with a token that is still valid for at least 15 minutes. It doesn't restart a daemon that is running other commands.
+
+A token is valid until the helper's `expires` time, or else the `exp` claim of a JWT, or else for 30 minutes, as in Bazel. `buck2-bep` keeps a file for each daemon it started, with only that time in it, in the user's cache directory. It never writes the token.
+
+Other `buck2` commands use the same daemon, and its token, until the daemon stops. `buck2 clean` and `buck2 kill` stop it, so run the next build through `buck2-bep`. A build that outlasts its token fails, because Buck2 can't get a new one while it runs.
+
+Buck2 doesn't expand `${VAR}`, and ignores `http_headers` given with `-c`. The headers go only to remote addresses with `tls = true`, and the program that `buck2 run` starts doesn't get the variables.
 
 ## What it reports
 

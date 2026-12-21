@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-// helperCacheDuration is how long headers without an "expires" field are
+// HelperCacheDuration is how long headers without an "expires" field are
 // reused, matching Bazel's --credential_helper_cache_duration default.
-const helperCacheDuration = 30 * time.Minute
+const HelperCacheDuration = 30 * time.Minute
 
 // helperRefreshSlack renews headers this long before they expire, so a call
 // that starts just before expiry doesn't arrive with a stale token.
@@ -57,7 +57,7 @@ func (c *helperCredentials) GetRequestMetadata(ctx context.Context, _ ...string)
 	if c.headers != nil && c.now().Before(c.expires.Add(-helperRefreshSlack)) {
 		return c.headers, nil
 	}
-	headers, expires, err := runCredentialHelper(ctx, c.helper, c.uri)
+	headers, expires, err := RunCredentialHelper(ctx, c.helper, c.uri)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +68,7 @@ func (c *helperCredentials) GetRequestMetadata(ctx context.Context, _ ...string)
 		}
 	}
 	if expires.IsZero() {
-		expires = c.now().Add(helperCacheDuration)
+		expires = c.now().Add(HelperCacheDuration)
 	}
 	c.headers, c.expires = md, expires
 	return md, nil
@@ -76,10 +76,10 @@ func (c *helperCredentials) GetRequestMetadata(ctx context.Context, _ ...string)
 
 func (c *helperCredentials) RequireTransportSecurity() bool { return true }
 
-// runCredentialHelper runs a Bazel credential helper
+// RunCredentialHelper runs a Bazel credential helper
 // (https://github.com/EngFlow/credential-helper-spec), the same protocol
 // Bazel uses, for uri. expires is zero when the helper doesn't say.
-func runCredentialHelper(ctx context.Context, helper, uri string) (headers map[string][]string, expires time.Time, err error) {
+func RunCredentialHelper(ctx context.Context, helper, uri string) (headers map[string][]string, expires time.Time, err error) {
 	req, err := json.Marshal(map[string]string{"uri": uri})
 	if err != nil {
 		return nil, time.Time{}, err

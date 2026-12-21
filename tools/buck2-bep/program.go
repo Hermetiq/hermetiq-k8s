@@ -18,6 +18,9 @@ import (
 type program struct {
 	file  string // written by Buck2
 	chdir string
+	// unset holds variables that the wrapper gave Buck2 and the program
+	// mustn't get, such as a token.
+	unset []string
 }
 
 // deferProgram returns c changed to write its program to a file. prog is nil if
@@ -63,6 +66,9 @@ func (p *program) exec(id string) error {
 		env = map[string]string{}
 	}
 	env["BUCK_RUN_BUILD_ID"] = id
+	for _, name := range p.unset {
+		delete(env, name)
+	}
 	environ := make([]string, 0, len(env))
 	for k, v := range env {
 		environ = append(environ, k+"="+v)

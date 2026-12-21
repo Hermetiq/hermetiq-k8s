@@ -18,6 +18,7 @@ import (
 	"flag"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,6 +45,19 @@ func main() {
 	os.Exit(run(opts))
 }
 
+// added returns the names of the variables in env that the wrapper's own
+// environment doesn't have.
+func added(env []string) []string {
+	var names []string
+	for _, e := range env {
+		name, _, _ := strings.Cut(e, "=")
+		if _, ok := os.LookupEnv(name); !ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 func run(opts *bep.Options) int {
 	ctx := context.Background()
 	// Another wrapper, such as a CI script, may have chosen the ID already.
@@ -67,17 +81,21 @@ func run(opts *bep.Options) int {
 		Flags:      redact(cmd.flags),
 		Targets:    cmd.targets,
 	}
-	b := &buck2Build{id: id, cmd: buildCmd}
-	if opts.BESBackend != "" {
+	b := &buck2Build{id: id, cmd: buildCmd, daemons: defaultDaemonRecords()}
+	var login []string
+	if opts.BESBackend != "" || opts.CredentialHelper != "" {
 		cwd, _ := os.Getwd()
 		inv.CollectEnvironment(ctx, projectRoot(cwd), opts.Metadata)
 		b.query(ctx, inv)
 		if p := opts.ProjectID; p != "" && b.remote.instance != p && inv.RemoteExecutor != "" {
 			log.Printf("[buck2_re_client] instance_name is %q, not the project ID %q. Hermetiq can't match this build's remote actions to it.", b.remote.instance, p)
 		}
+		login = b.login(ctx, opts.CredentialHelper)
 	}
-	exitCode := bep.Run(ctx, opts, b, inv, buildCmd.args, []string{invocationIDEnv + "=" + id})
+	env := append([]string{invocationIDEnv + "=" + id}, login...)
+	exitCode := bep.Run(ctx, opts, b, inv, buildCmd.args, env)
 	if prog != nil {
+		prog.unset = added(login)
 		return prog.finish(id, exitCode)
 	}
 	return exitCode

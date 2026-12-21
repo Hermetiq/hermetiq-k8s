@@ -23,12 +23,16 @@ type buck2Build struct {
 	rootCell    string
 	eventLog    string
 	buildReport string
+	daemons     daemonRecords
 }
 
 // remoteConfig is the part of [buck2_re_client] the wrapper needs.
 type remoteConfig struct {
 	engine, cache, cas, instance string
 	tls                          bool
+	// headerNames and headerVars come from http_headers, without its values.
+	headerNames []string
+	headerVars  []headerVar
 }
 
 // projectRoot finds the project the way Buck2 does: the outermost directory
@@ -56,19 +60,20 @@ func (b *buck2Build) query(ctx context.Context, inv *bep.Invocation) {
 	defer cancel()
 
 	inv.ToolVersion = "buck2"
-	if out, err := b.buck2(ctx, "--version"); err == nil {
+	if out, err := b.buck2(ctx, nil, "--version"); err == nil {
 		inv.ToolVersion = toolVersion(string(out))
 	}
 
-	// Ask for these keys only: the section can hold credentials.
-	keys := []string{"address", "engine_address", "action_cache_address", "cas_address", "instance_name", "tls"}
+	// Ask for these keys only: the section can hold credentials. Of
+	// http_headers, only the header names and variables are kept.
+	keys := []string{"address", "engine_address", "action_cache_address", "cas_address", "instance_name", "tls", "http_headers"}
 	args := []string{"audit", "config", "--json"}
 	args = append(args, b.cmd.config...)
 	for _, k := range keys {
 		args = append(args, "buck2_re_client."+k)
 	}
 	config := map[string]string{}
-	if out, err := b.buck2(ctx, args...); err != nil {
+	if out, err := b.buck2(ctx, nil, args...); err != nil {
 		log.Printf("can't read the Buck2 configuration: %v", err)
 	} else if err := json.Unmarshal(out, &config); err != nil {
 		log.Printf("can't read the Buck2 configuration: %v", err)
@@ -81,6 +86,7 @@ func (b *buck2Build) query(ctx context.Context, inv *bep.Invocation) {
 		instance: value("instance_name"),
 		tls:      !strings.EqualFold(value("tls"), "false"),
 	}
+	b.remote.headerNames, b.remote.headerVars = parseHTTPHeaders(config["buck2_re_client.http_headers"])
 	if !b.cmd.has("--local-only") {
 		inv.RemoteExecutor = b.remote.engine
 	}
@@ -90,7 +96,7 @@ func (b *buck2Build) query(ctx context.Context, inv *bep.Invocation) {
 
 	cells := map[string]string{}
 	args = append([]string{"audit", "cell", "--json"}, b.cmd.config...)
-	if out, err := b.buck2(ctx, args...); err == nil && json.Unmarshal(out, &cells) == nil {
+	if out, err := b.buck2(ctx, nil, args...); err == nil && json.Unmarshal(out, &cells) == nil {
 		for name, path := range cells {
 			if path == inv.WorkspaceDir {
 				b.rootCell = name
@@ -99,11 +105,13 @@ func (b *buck2Build) query(ctx context.Context, inv *bep.Invocation) {
 	}
 }
 
-func (b *buck2Build) buck2(ctx context.Context, args ...string) ([]byte, error) {
+// buck2 runs the user's buck2 with args, and env added to the environment.
+func (b *buck2Build) buck2(ctx context.Context, env []string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, b.cmd.args[0], args...) //nolint:gosec // G204: the user's own buck2
 	cmd.WaitDelay = time.Second
 	// This command must not use the ID that is meant for the build.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, invocationIDEnv+"=") })
+	cmd.Env = append(cmd.Env, env...)
 	return cmd.Output()
 }
 
