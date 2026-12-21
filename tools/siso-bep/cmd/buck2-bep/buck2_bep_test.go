@@ -185,6 +185,33 @@ func TestWhatRanAfterTheBuild(t *testing.T) {
 	}
 }
 
+func TestRemoteServices(t *testing.T) {
+	const separate = `{"buck2_re_client.engine_address":"re:1","buck2_re_client.action_cache_address":"ac:1","buck2_re_client.cas_address":"cas:1"}`
+	const shared = `{"buck2_re_client.address":"all:1"}`
+	for _, tt := range []struct{ config, flag, executor, cache, cas string }{
+		{separate, "", "re:1", "ac:1", "cas:1"},
+		{shared, "", "all:1", "all:1", "all:1"},
+		{shared, "--local-only", "", "all:1", "all:1"},
+		{shared, "--no-remote-cache", "all:1", "", "all:1"},
+		{"{}", "", "", "", ""},
+	} {
+		buck2 := filepath.Join(t.TempDir(), "buck2")
+		script := "#!/bin/sh\n[ \"$1 $2\" = 'audit config' ] && echo '" + tt.config + "'\n"
+		if err := os.WriteFile(buck2, []byte(script), 0o700); err != nil { //nolint:gosec // G306: it has to be executable
+			t.Fatal(err)
+		}
+		args := []string{buck2, "build", "//a:b"}
+		if tt.flag != "" {
+			args = append(args, tt.flag)
+		}
+		b, inv := &buck2Build{cmd: parseCommand(args)}, &bep.Invocation{}
+		b.query(t.Context(), inv)
+		if inv.RemoteExecutor != tt.executor || inv.RemoteCache != tt.cache || b.remote.cas != tt.cas {
+			t.Errorf("%s %s: executor %q, cache %q, CAS %q", tt.config, tt.flag, inv.RemoteExecutor, inv.RemoteCache, b.remote.cas)
+		}
+	}
+}
+
 func TestParseCommand(t *testing.T) {
 	c := parseCommand(strings.Fields("buck2 --isolation-dir x build -c a.b=c --config-file=f //a:b -j 4 --keep-going //c/... -- --not-ours"))
 	if c.subcommand != "build" {

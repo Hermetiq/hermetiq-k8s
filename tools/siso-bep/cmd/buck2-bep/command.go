@@ -79,6 +79,9 @@ func (c *command) flag(name string) string {
 	return ""
 }
 
+// has reports whether a flag without a value was given.
+func (c *command) has(name string) bool { return slices.Contains(c.flags, name) }
+
 // insert adds flags right after the subcommand. Later arguments can belong to
 // the program that buck2 run starts.
 func (c *command) insert(flags ...string) []string {

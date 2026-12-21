@@ -40,8 +40,10 @@ type Invocation struct {
 	Flags       []string // the tool's flags, with values joined as --name=value
 	Targets     []string
 
-	// RemoteExecutor is the REAPI address, or empty for a local build.
+	// RemoteExecutor and RemoteCache are the REAPI addresses, or empty if the
+	// build doesn't use them.
 	RemoteExecutor string
+	RemoteCache    string
 	Platform       string // "linux_amd64"
 	CPU            string
 
@@ -76,7 +78,8 @@ type Build struct {
 	Analysis time.Duration
 	// Targets are targets to report besides the ones that have steps.
 	Targets []*Target
-	// CAS is where the profile is uploaded, or nil.
+	Tests   []*Test
+	// CAS is where the profile and test logs are uploaded, or nil.
 	CAS *CASTarget
 	// ProfileSource says what the profile was made from, for someone reading it.
 	ProfileSource string

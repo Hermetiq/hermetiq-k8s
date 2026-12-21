@@ -53,8 +53,9 @@ type logLine struct {
 			SpanEnd *struct {
 				Duration micros `json:"duration_us"`
 				Data     struct {
-					ActionExecution *actionEnd `json:"ActionExecution"`
-					Command         *struct{}  `json:"Command"`
+					ActionExecution *actionEnd  `json:"ActionExecution"`
+					Command         *struct{}   `json:"Command"`
+					TestRun         *testRunEnd `json:"TestRun"`
 					ExecutorStage   *struct {
 						CacheQuery *struct {
 							RemoteLookup micros `json:"remote_lookup_us"`
@@ -69,6 +70,7 @@ type logLine struct {
 							SpanIDs []uint64 `json:"span_ids"`
 						} `json:"critical_path2"`
 					} `json:"BuildGraphInfo"`
+					TestResult *testCase `json:"TestResult"`
 				} `json:"data"`
 			} `json:"Instant"`
 		} `json:"data"`
@@ -114,6 +116,8 @@ type configuredLabel struct {
 	Label targetLabel `json:"label"`
 }
 
+func (l *configuredLabel) String() string { return l.Label.Package + ":" + l.Label.Name }
+
 type actionEnd struct {
 	Key struct {
 		Owner struct {
@@ -148,39 +152,70 @@ type actionEnd struct {
 	} `json:"error"`
 }
 
-// commandReport is one attempt to run the action's command.
+// commandReport is one attempt to run the command of an action or a test.
 type commandReport struct {
-	Details struct {
-		ExitCode    *int64 `json:"signed_exit_code"`
-		Stdout      string `json:"stdout"`
-		Stderr      string `json:"stderr"`
-		CommandKind *struct {
-			Command struct {
-				LocalCommand *struct {
-					Argv []string `json:"argv"`
-				} `json:"LocalCommand"`
-				RemoteCommand *struct {
-					Worker *struct {
-						Upload micros `json:"output_upload_us"`
-					} `json:"re_worker"`
-				} `json:"RemoteCommand"`
-			} `json:"command"`
-		} `json:"command_kind"`
-		Metadata *struct {
-			Execution     micros  `json:"execution_time_us"`
-			Inputs        micros  `json:"input_materialization_duration_us"`
-			Queue         *micros `json:"queue_duration_us"`
-			ClientAttempt *struct {
-				StartTime timestamp `json:"start_time"`
-			} `json:"client_attempt"`
-		} `json:"metadata"`
-	} `json:"details"`
+	Details commandDetails `json:"details"`
+	// Status has one field that is set.
 	Status struct {
-		Error *struct {
+		Success       *struct{} `json:"Success"`
+		Failure       *struct{} `json:"Failure"`
+		WorkerFailure *struct{} `json:"WorkerFailure"`
+		Timeout       *struct{} `json:"Timeout"`
+		Cancelled     *struct{} `json:"Cancelled"`
+		Error         *struct {
 			Stage string `json:"stage"`
 			Error string `json:"error"`
 		} `json:"Error"`
 	} `json:"status"`
+}
+
+type commandDetails struct {
+	ExitCode    *int64 `json:"signed_exit_code"`
+	Stdout      string `json:"stdout"`
+	Stderr      string `json:"stderr"`
+	CommandKind *struct {
+		Command struct {
+			LocalCommand *struct {
+				Argv []string `json:"argv"`
+			} `json:"LocalCommand"`
+			WorkerCommand *struct{} `json:"WorkerCommand"`
+			RemoteCommand *struct {
+				CacheHit bool `json:"cache_hit"`
+				Worker   *struct {
+					Upload micros `json:"output_upload_us"`
+				} `json:"re_worker"`
+			} `json:"RemoteCommand"`
+		} `json:"command"`
+	} `json:"command_kind"`
+	Metadata *struct {
+		Wall          micros  `json:"wall_time_us"`
+		Execution     micros  `json:"execution_time_us"`
+		Inputs        micros  `json:"input_materialization_duration_us"`
+		Queue         *micros `json:"queue_duration_us"`
+		ClientAttempt *struct {
+			StartTime timestamp `json:"start_time"`
+		} `json:"client_attempt"`
+	} `json:"metadata"`
+}
+
+// phases are the parts of the time a command took. Only a remote command has
+// more than the execution itself.
+func (d *commandDetails) phases() (queue, fetch, exec, upload time.Duration) {
+	md, k := d.Metadata, d.CommandKind
+	if md == nil {
+		return 0, 0, 0, 0
+	}
+	exec = md.Execution.duration()
+	if k == nil || k.Command.RemoteCommand == nil {
+		return 0, 0, exec, 0
+	}
+	if md.Queue != nil {
+		queue = md.Queue.duration()
+	}
+	if w := k.Command.RemoteCommand.Worker; w != nil {
+		upload = w.Upload.duration()
+	}
+	return queue, md.Inputs.duration(), exec, upload
 }
 
 // ActionExecutionKind in data.proto.
@@ -214,7 +249,7 @@ func (a *actionEnd) owner() string {
 	o := a.Key.Owner
 	for _, l := range []*configuredLabel{o.TargetLabel, o.TestTargetLabel, o.LocalResourceSetup} {
 		if l != nil {
-			return l.Label.Package + ":" + l.Label.Name
+			return l.String()
 		}
 	}
 	switch {
@@ -243,12 +278,15 @@ type eventLog struct {
 	errors       []string
 	runnable     bool     // "buck2 run" had a program to start
 	testFailures []string // "2 tests failed: ..."
+	testRuns     []*testRunEnd
+	testCases    []*testCase
 }
 
 // wanted are the events that are used. Other lines are most of the log, and
 // skipping them before parsing makes reading a large log much faster.
 var wanted = [][]byte{
 	[]byte(`"ActionExecution"`), []byte(`"ExecutorStage"`), []byte(`"BuildGraphInfo"`), []byte(`"Command"`), []byte(`{"Result"`),
+	[]byte(`"TestRun"`), []byte(`"TestResult"`),
 }
 
 func readEventLog(path string) (*eventLog, error) {
@@ -351,6 +389,10 @@ func (log *eventLog) add(l *logLine, cacheQueries map[uint64]uint64) {
 			s.end, s.action = at, d.ActionExecution
 			log.order = append(log.order, ev.SpanID)
 		}
+		if r := d.TestRun; r != nil && r.Suite.TargetLabel != nil {
+			r.end, r.took = at, ev.Data.SpanEnd.Duration.duration()
+			log.testRuns = append(log.testRuns, r)
+		}
 		if action, ok := cacheQueries[ev.SpanID]; ok {
 			delete(cacheQueries, ev.SpanID)
 			took := ev.Data.SpanEnd.Duration
@@ -361,6 +403,11 @@ func (log *eventLog) add(l *logLine, cacheQueries map[uint64]uint64) {
 			if s := log.spans[action]; s != nil {
 				s.cacheCheck += max(took.duration(), time.Microsecond)
 			}
+		}
+	case ev.Data.Instant != nil && ev.Data.Instant.Data.TestResult != nil:
+		if c := ev.Data.Instant.Data.TestResult; c.TargetLabel != nil {
+			c.at = at
+			log.testCases = append(log.testCases, c)
 		}
 	case ev.Data.Instant != nil && ev.Data.Instant.Data.BuildGraphInfo != nil:
 		log.criticalPath = nil
@@ -375,10 +422,14 @@ func (log *eventLog) build(rootCell string) *bep.Build {
 	b := &bep.Build{Wall: log.end.Sub(log.start), ProfileSource: "from the Buck2 event log"}
 	bySpan := map[uint64]*bep.Step{}
 	for _, id := range log.order {
+		if a := log.spans[id].action; a.RuleType != "" {
+			log.kinds[a.owner()] = a.RuleType
+		}
 		s := log.step(log.spans[id], rootCell)
 		bySpan[id] = s
 		b.Steps = append(b.Steps, s)
 	}
+	b.Tests = log.tests(rootCell)
 	slices.SortStableFunc(b.Steps, func(x, y *bep.Step) int { return cmp.Compare(x.Begin, y.Begin) })
 	if len(b.Steps) > 0 {
 		b.Analysis = b.Steps[0].Begin
@@ -404,7 +455,7 @@ func (log *eventLog) step(sp *span, rootCell string) *bep.Step {
 		Label:      bazelLabel(label, rootCell),
 		Mnemonic:   cmp.Or(a.Name.Category, "action"),
 		Name:       a.Name.Identifier,
-		Kind:       cmp.Or(a.RuleType, "target") + " rule",
+		Kind:       cmp.Or(a.RuleType, "buck2") + " rule",
 		Begin:      sp.start.Sub(log.start),
 		End:        sp.end.Sub(log.start),
 		Runner:     a.runner(),
@@ -438,13 +489,7 @@ func (log *eventLog) addCommand(s *bep.Step, sp *span, c *commandReport) {
 		}
 		s.CPU = md.Execution.duration()
 		if s.Runner == bep.RunnerRemote {
-			s.Exec, s.Fetch = md.Execution.duration(), md.Inputs.duration()
-			if md.Queue != nil {
-				s.Queue = md.Queue.duration()
-			}
-			if k := d.CommandKind; k != nil && k.Command.RemoteCommand != nil && k.Command.RemoteCommand.Worker != nil {
-				s.Upload = k.Command.RemoteCommand.Worker.Upload.duration()
-			}
+			s.Queue, s.Fetch, s.Exec, s.Upload = d.phases()
 		}
 	}
 	if !s.Failed {

@@ -189,9 +189,19 @@ func (r *reporter) finishBuild(ctx context.Context, inv *Invocation, result Resu
 		result.TestsFailed = report.TestsFailed
 	}
 	if b := report.Build; b != nil {
+		uploadCtx, uploadCancel := context.WithTimeout(ctx, max(r.opts.FlushTimeout/2, time.Millisecond))
+		defer uploadCancel()
+		logURIs := r.uploadTestLogs(uploadCtx, b)
 		for _, t := range summarizeTargets(report.Start, b) {
 			r.send(targetConfiguredEvent(t, inv.Tool), t.first)
 			r.send(targetCompletedEvent(t, inv.Tool), t.last)
+			for i, test := range t.tests {
+				//nolint:gosec // G115: a count of test runs
+				r.send(testResultEvent(report.Start, test, inv.Tool, int32(i+1), logURIs[test]), report.Start.Add(test.End))
+			}
+			if len(t.tests) > 0 {
+				r.send(testSummaryEvent(report.Start, t, inv.Tool, logURIs), finishedAt)
+			}
 		}
 		for _, s := range b.Steps {
 			if s.Failed || r.opts.AllActions {
@@ -200,9 +210,7 @@ func (r *reporter) finishBuild(ctx context.Context, inv *Invocation, result Resu
 			}
 		}
 		r.send(buildMetricsEvent(report.Start, b), finishedAt)
-		profileCtx, profileCancel := context.WithTimeout(ctx, max(r.opts.FlushTimeout/2, time.Millisecond))
-		profileURI := r.uploadProfile(profileCtx, inv, report.Start, b)
-		profileCancel()
+		profileURI := r.uploadProfile(uploadCtx, inv, report.Start, b)
 		r.send(buildToolLogsEvent(b, profileURI), finishedAt)
 	}
 	r.send(finishedEvent(finishedAt, inv.Tool, result, report.Failures), finishedAt)

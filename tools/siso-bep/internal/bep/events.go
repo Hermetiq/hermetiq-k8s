@@ -44,11 +44,10 @@ func commandLineEvent(inv *Invocation) *bes.BuildEvent {
 		name, value, _ := strings.Cut(strings.TrimLeft(f, "-"), "=")
 		options = append(options, &bazel.Option{CombinedForm: f, OptionName: name, OptionValue: value})
 	}
-	if addr := inv.RemoteExecutor; addr != "" {
-		options = append(options,
-			&bazel.Option{CombinedForm: "--remote_executor=" + addr, OptionName: "remote_executor", OptionValue: addr},
-			&bazel.Option{CombinedForm: "--remote_cache=" + addr, OptionName: "remote_cache", OptionValue: addr},
-		)
+	for _, o := range []struct{ name, addr string }{{"remote_executor", inv.RemoteExecutor}, {"remote_cache", inv.RemoteCache}} {
+		if o.addr != "" {
+			options = append(options, &bazel.Option{CombinedForm: "--" + o.name + "=" + o.addr, OptionName: o.name, OptionValue: o.addr})
+		}
 	}
 	chunks := func(c ...string) *bazel.CommandLineSection_ChunkList {
 		return &bazel.CommandLineSection_ChunkList{ChunkList: &bazel.ChunkList{Chunk: c}}
@@ -144,6 +143,7 @@ type targetSummary struct {
 	failed  int
 	steps   int
 	failure string
+	tests   []*Test
 }
 
 func (s *Step) times(buildStart time.Time) (begin, end time.Time) {
@@ -200,6 +200,18 @@ func summarizeTargets(start time.Time, b *Build) []*targetSummary {
 			t.failed, t.failure = 1, extra.Failure
 		}
 	}
+	for _, test := range b.Tests {
+		t := byLabel[test.Label]
+		if t == nil {
+			// Nothing had to be built for it.
+			at := start.Add(test.Begin)
+			t = &targetSummary{label: test.Label, first: at, last: at}
+			byLabel[test.Label] = t
+			order = append(order, test.Label)
+		}
+		t.kind = test.Kind
+		t.tests = append(t.tests, test)
+	}
 	out := make([]*targetSummary, 0, len(order))
 	for _, label := range order {
 		out = append(out, byLabel[label])
@@ -234,8 +246,9 @@ func targetCompletedEvent(t *targetSummary, configuration string) *bes.BuildEven
 		completed.FailureDetail = &bazel.FailureDetail{Message: msg}
 	}
 	return &bes.BuildEvent{
-		Id:      targetCompletedID(t.label, configuration),
-		Payload: &bes.BuildEvent_Completed{Completed: completed},
+		Id:       targetCompletedID(t.label, configuration),
+		Children: testChildren(t, configuration),
+		Payload:  &bes.BuildEvent_Completed{Completed: completed},
 	}
 }
 
@@ -326,6 +339,9 @@ func buildMetricsEvent(start time.Time, b *Build) *bes.BuildEvent {
 		}
 	}
 	for _, t := range b.Targets {
+		targets[t.Label] = true
+	}
+	for _, t := range b.Tests {
 		targets[t.Label] = true
 	}
 	mnemonics := make([]string, 0, len(byMnemonic))

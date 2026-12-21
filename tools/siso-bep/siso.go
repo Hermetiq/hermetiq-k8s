@@ -74,6 +74,7 @@ func (b *sisoBuild) Describe(out *bep.Invocation) bool {
 	out.Flags = b.sisoFlags()
 	out.Targets = b.targets()
 	out.RemoteExecutor = b.reapiAddress()
+	out.RemoteCache = out.RemoteExecutor
 	out.Platform = b.platformName()
 	out.CPU = b.cpu()
 	return b.siso != nil

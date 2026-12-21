@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"log"
@@ -26,8 +27,8 @@ type buck2Build struct {
 
 // remoteConfig is the part of [buck2_re_client] the wrapper needs.
 type remoteConfig struct {
-	engine, cas, instance string
-	tls                   bool
+	engine, cache, cas, instance string
+	tls                          bool
 }
 
 // projectRoot finds the project the way Buck2 does: the outermost directory
@@ -60,7 +61,7 @@ func (b *buck2Build) query(ctx context.Context, inv *bep.Invocation) {
 	}
 
 	// Ask for these keys only: the section can hold credentials.
-	keys := []string{"engine_address", "cas_address", "instance_name", "tls"}
+	keys := []string{"address", "engine_address", "action_cache_address", "cas_address", "instance_name", "tls"}
 	args := []string{"audit", "config", "--json"}
 	args = append(args, b.cmd.config...)
 	for _, k := range keys {
@@ -74,12 +75,18 @@ func (b *buck2Build) query(ctx context.Context, inv *bep.Invocation) {
 	}
 	value := func(k string) string { return os.ExpandEnv(config["buck2_re_client."+k]) }
 	b.remote = remoteConfig{
-		engine:   value("engine_address"),
-		cas:      value("cas_address"),
+		engine:   cmp.Or(value("engine_address"), value("address")),
+		cache:    cmp.Or(value("action_cache_address"), value("address")),
+		cas:      cmp.Or(value("cas_address"), value("address")),
 		instance: value("instance_name"),
 		tls:      !strings.EqualFold(value("tls"), "false"),
 	}
-	inv.RemoteExecutor = b.remote.engine
+	if !b.cmd.has("--local-only") {
+		inv.RemoteExecutor = b.remote.engine
+	}
+	if !b.cmd.has("--no-remote-cache") {
+		inv.RemoteCache = b.remote.cache
+	}
 
 	cells := map[string]string{}
 	args = append([]string{"audit", "cell", "--json"}, b.cmd.config...)
