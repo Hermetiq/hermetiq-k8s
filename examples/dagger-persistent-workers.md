@@ -13,6 +13,28 @@ experimental in the Buildbarn chart and may change in a future release.
 The project is configured to use Bazel version 8.5.0. If you are using
 Bazelisk, it picks that version from `.bazelversion`.
 
+## Client
+
+From a Linux x86_64 machine, no change is needed. The project registers no
+execution platform, so from a Mac Bazel resolves the JDK and Java tools for
+macOS and sends them to the Linux workers, which fail with `exec format
+error`. To build from a Mac, add a hermetic LLVM toolchain to `MODULE.bazel`,
+which the Java rules need for Linux:
+
+```starlark
+bazel_dep(name = "llvm", version = "0.6.0")
+register_toolchains("@llvm//toolchain:all")
+```
+
+and build for its Linux x86_64 platform by adding these to the
+`hermetiq.bazelrc` below:
+
+```bazelrc
+build:hermetiq --platforms=@llvm//platforms:linux_x86_64
+build:hermetiq --host_platform=@llvm//platforms:linux_x86_64
+build:hermetiq --extra_execution_platforms=@llvm//platforms:linux_x86_64
+```
+
 ## Build Image
 
 No custom image is needed. The build downloads its own JDK, and runs in the

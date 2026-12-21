@@ -45,7 +45,10 @@ spec:
         maximumFilePoolSizeBytes: 25769803776 # 24 GiB
     rolloutOnChange: true
   images:
-    runner: docker.io/mbolin491/codex-bazel@sha256:0a8e56bfaa3b2e5279db0d3bb2d62b44ba5e5d63a37d97eb8790f49da570af70
+    # docker.io/mbolin491/codex-bazel is gone from Docker Hub. This is Hermetiq's
+    # rebuild of Codex's Dockerfile.bazel with Node.js (examples/codex.md); the
+    # platform property above still names the image Codex asks for.
+    runner: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/codex-bazel:8a559e7938-node22.22.0@sha256:49bc00a9b1cfe39b273daddfdba121b7f3f044cbb73f9036b27f46aa5e8ae95c
     volumeInit: busybox:1.31.1-uclibc
   pod:
     nodeSelector:

@@ -13,12 +13,15 @@ spec:
     {{- include "hermetiq-core.parentRefs" . | nindent 4 }}
   hostnames:
     - {{ include "hermetiq-core.bepGrpcHost" . | quote }}
+  # Only Bazel's build event service is public. The publisher's Completed
+  # Action Logger admits callers by network address, and every caller routed
+  # here arrives from the Gateway's in-cluster address.
   rules:
     {{- if $httpRouteOnly }}
     - matches:
         - path:
             type: PathPrefix
-            value: /
+            value: /google.devtools.build.v1.PublishBuildEvent/
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -28,7 +31,11 @@ spec:
         - name: {{ include "hermetiq-core.publisherName" . }}
           port: 50091
     {{- else }}
-    - filters:
+    - matches:
+        - method:
+            type: Exact
+            service: google.devtools.build.v1.PublishBuildEvent
+      filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
             remove:

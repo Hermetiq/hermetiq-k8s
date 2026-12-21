@@ -236,8 +236,8 @@ images:
     pullPolicy: IfNotPresent
   oauth2Proxy:
     repository: quay.io/oauth2-proxy/oauth2-proxy
-    tag: v7.15.1
-    digest: ""
+    tag: v7.15.6
+    digest: "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
     pullPolicy: IfNotPresent
   # Hermetiq grpc-cache-proxy sidecar for the frontend (frontend.grpcCacheProxy).
   # Released public image; no imagePullSecret is required.
@@ -359,6 +359,16 @@ security:
     # Restricts the TLS 1.2 cipher suites on both halves. Empty keeps the Go
     # defaults, which is the right answer unless a policy says otherwise.
     cipherSuites: []
+
+# Go reads its CPU limit from the container's cgroup but not its memory limit,
+# so without GOMEMLIMIT the garbage collector lets the heap grow until the
+# container is OOMKilled. The chart sets GOMEMLIMIT to this percentage of each
+# Go container's resources.limits.memory: storage, frontend and its
+# grpc-cache-proxy sidecar, scheduler and its handover coordinator, browser
+# and its oauth2-proxy, remote asset and portal. A GOMEMLIMIT in a
+# component's env wins; containers without a memory limit get none. 0 turns
+# this off. Worker pools are set in their RbeWorker manifests.
+goMemLimitPercent: 90
 
 tracing:
   # Enables shared Buildbarn OTel tracing for storage, frontend, scheduler,
@@ -551,8 +561,6 @@ storage:
       cpu: 500m
       memory: 128Mi
   env: {}
-#    GOMEMLIMIT: 15GiB
-#    GOMAXPROCS: "7"
   # Key-location-map (KLM) capacity guard.
   #
   # Every bb-storage `local` store keeps a hash table mapping digest -> location
@@ -1417,9 +1425,6 @@ frontend:
     limits:
       cpu: "2"
       memory: 3Gi
-#  env:
-#    GOMEMLIMIT: 3GiB
-#    GOMAXPROCS: "2"
   # Set nodeSelector or tolerations here to override top-level k8sNodeScheduling.
   nodeSelector: null
   tolerations: null
@@ -1548,27 +1553,29 @@ scheduler:
   #       sizeClasses: [1, 2]
   predeclaredPlatformQueues: []
   # Interval at which bb-scheduler re-reads its configuration and applies
-  # changes to predeclaredPlatformQueues and actionRouter without restarting
-  # (for example "30s" or "0.5s"). Use a positive duration in protobuf
-  # seconds notation; empty disables reloading. Zero, ms, m, and h are rejected.
+  # changes to predeclaredPlatformQueues and actionRouter without restarting.
+  # "auto" (the default) is 30s with Hermetiq's scheduler image, the chart's
+  # default, and off with upstream's ghcr.io/buildbarn/bb-scheduler, which
+  # rejects the option, or with a fork image built without CDC support
+  # (scheduler.handover.cdcCompatibleFork false). Set a positive duration in
+  # protobuf seconds notation (for example "30s" or "0.5s") to choose the
+  # interval, or "" to turn reload off. Zero, ms, m and h are rejected. An
+  # explicit interval with an upstream image fails the render.
   #
-  # REQUIRES a bb-scheduler image built from Hermetiq's fork of
-  # bb-remote-execution, including CDC contentAddressableStorage support, such
-  # as the default one (see scheduler.handover.cdcCompatibleFork).
-  # The upstream ghcr.io/buildbarn/bb-scheduler image
-  # rejects the configurationReloadInterval option and will not start.
-  #
-  # When set, those two settings move out of the scheduler's checksum/config
-  # annotation: changing them updates the mounted ConfigMap in place (the
-  # kubelet refreshes it within about a minute) and the scheduler applies the
-  # change on its next reload instead of the pod rolling. A reload is applied
-  # whole or not at all; a configuration that fails to evaluate is logged,
-  # counted in buildbarn_scheduler_configuration_reloads_total{result="Failure"},
-  # and the previous configuration stays in effect. Changing the sizeClasses of
-  # an existing predeclared queue still needs a restart
-  # (kubectl rollout restart); until then it is reported by
-  # buildbarn_scheduler_predeclared_platform_queues_pending_restart.
-  configurationReloadInterval: ""
+  # With reload on, those two settings move out of the scheduler's
+  # checksum/config annotation: changing them updates the mounted ConfigMap in
+  # place (the kubelet refreshes it within about a minute) and the scheduler
+  # applies the change on its next reload instead of the pod rolling. A reload
+  # is applied whole or not at all; a configuration that fails to evaluate is
+  # logged, counted in
+  # buildbarn_scheduler_configuration_reloads_total{result="Failure"}, and the
+  # previous configuration stays in effect. Changing the sizeClasses of an
+  # existing predeclared queue still needs a restart (kubectl rollout restart);
+  # until then it is reported by
+  # buildbarn_scheduler_predeclared_platform_queues_pending_restart. Turning
+  # reload on or off is itself a scheduler setting, so that upgrade rolls the
+  # scheduler once.
+  configurationReloadInterval: auto
   # Experimental: this may change in a future release.
   # Optional zero-downtime blue/green handover for scheduler rollouts (Phase 1).
   # Disabled by default; requires a compatible fork scheduler image and a

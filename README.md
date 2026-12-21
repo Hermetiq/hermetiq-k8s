@@ -19,7 +19,16 @@ development, review, and pre-release testing.
 The examples are tailored for GKE, but the Helm charts work on any conformant
 Kubernetes 1.32+ cluster. EKS, AKS, and other environments need equivalent
 PostgreSQL, storage, workload identity, Gateway/Ingress, DNS, and TLS
-configuration.
+configuration. For Amazon EKS, follow [Install on Amazon EKS](docs/eks.md)
+alongside this guide.
+
+**Installing with an AI assistant.** This repository includes install skills
+for [GKE](.claude/skills/on-prem-gke-install/SKILL.md) and
+[Amazon EKS](.claude/skills/on-prem-eks-install/SKILL.md). Claude Code loads
+them automatically when you run it in your clone; with another assistant, point
+it at the skill file. Check out the Hermetiq chart's release tag from the
+[Supported chart bundle](#supported-chart-bundle) (`hermetiq-v<version>`, from
+`hermetiq-v1.2.1`) so the skills, guides and starter values match the charts.
 
 ## Contents
 
@@ -260,8 +269,8 @@ This guide uses the following chart bundle:
 
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
-| Hermetiq |       `1.2.0` |             `1.2.0` |
-| Buildbarn |       `1.2.0` |     `v1.2.0-beta.1` |
+| Hermetiq |       `1.2.1` |             `1.2.0` |
+| Buildbarn |       `1.2.1` |     `v1.2.0-beta.1` |
 | BB Worker Operator |       `1.1.0` |            `v1.1.1` |
 
 Buildbarn `v1.2.0-beta.1` is built from Hermetiq's forks of
@@ -339,6 +348,8 @@ routing controller or manage public DNS. They attach application routes to the
 platform you choose, so use the Gateway, Contour, or Ingress setup your cluster
 already supports. For kgateway, follow the [kgateway installation guide](docs/kgateway.md)
 to create the HTTPS Gateway, configure both releases, and verify traffic before pointing DNS at it.
+On EKS, put the Gateway behind a Network Load Balancer as described in
+[The Gateway on a Network Load Balancer](docs/eks.md#the-gateway-on-a-network-load-balancer).
 
 Before installing the application charts, make sure the external hostnames
 resolve to your controller and have valid TLS certificates. Set
@@ -380,7 +391,9 @@ Use your organization's OIDC provider (such as Auth0, Okta, or Microsoft Entra
 ID) when available. For Microsoft Entra ID, follow
 [Microsoft Entra ID](docs/entra-id.md): it covers the dashboard, builds, CI,
 Buildbarn and MCP clients, and replaces the two-application setup below. Its
-Buildbarn settings require chart 1.2.0 or later. For a
+Buildbarn settings require chart 1.2.0 or later. For Okta, follow
+[Okta](docs/okta.md): it covers the dashboard and builds; MCP is not yet
+covered. For a
 test or evaluation deployment when a corporate IdP is not ready yet, create a
 free Auth0 developer tenant and follow the
 [Auth0 setup runbook](docs/mcp-auth0-runbook.md).
@@ -426,11 +439,12 @@ helm repo update
 
 helm upgrade --install --namespace hermetiq vmks \
   vm/victoria-metrics-k8s-stack \
+  --version 0.100.2 \
   --values victoriametrics-values.yaml
 
 helm upgrade --install --namespace hermetiq otel \
   open-telemetry/opentelemetry-collector \
-  --version 0.174.0 \
+  --version 0.185.0 \
   --values otel-collector-values.yaml
 ```
 
@@ -448,7 +462,7 @@ workers and, when enabled in Buildbarn values, the frontend:
 ```bash
 helm repo add kedacore https://kedacore.github.io/charts
 helm repo update
-helm upgrade --install --namespace hermetiq keda kedacore/keda
+helm upgrade --install --namespace hermetiq keda kedacore/keda --version 2.21.2
 ```
 
 Check the shared services installed so far. Confirm their Helm releases appear

@@ -1,4 +1,4 @@
-# Starter overrides. Full chart defaults: helm show values nats/nats
+# Starter overrides. Full chart defaults: helm show values nats/nats --version 2.15.3
 config:
   cluster:
     enabled: true

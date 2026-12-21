@@ -1,0 +1,59 @@
+# Okta for Hermetiq: dashboard sign-in and build events. Layer this on top of
+# your usual Hermetiq values:
+#
+#   helm upgrade hmq ... -f hermetiq-values.yaml -f hermetiq-values-okta.yaml
+#
+# Replace the <...> placeholders. docs/okta.md explains the Okta applications
+# and groups these values come from.
+#
+# Tokens come from Okta's org authorization server: issuer
+# https://<org>.okta.com, keys at /oauth2/v1/keys. Its ID tokens carry the
+# application's client ID as the audience and, with a groups claim on the
+# application, the user's group names.
+
+oidc:
+  issuerUrl: https://<org>.okta.com
+  # Okta doesn't serve <issuer>/.well-known/jwks.json.
+  jwksUrl: https://<org>.okta.com/oauth2/v1/keys
+
+dashboard:
+  oauth2Proxy:
+    # The oauth2-proxy-client Secret holds the Hermetiq web application's client
+    # ID and secret; the API accepts ID tokens issued to that client ID.
+    codeChallengeMethod: S256
+    oidcGroupsClaim: groups
+    # The org authorization server adds the application's groups claim only
+    # when the groups scope is requested.
+    scope: openid email profile groups offline_access
+    # Admit members of these Okta groups (names). Roles come from the
+    # authorization block below.
+    emailDomains: ["*"]
+    allowedGroups: ["<hermetiq-admins-group>", "<hermetiq-builders-group>"]
+
+api:
+  jwt:
+    groupsClaim: groups
+  # The org authorization server issues no MCP-audience tokens and Okta's
+  # Dynamic Client Registration needs an API token, so MCP clients can't sign
+  # in. docs/okta.md says what MCP needs. Keep MCP authentication on:
+  # mcpAuthDisabled: true would not turn MCP off. It serves every caller that
+  # can reach the API on port 5150, any Pod in the cluster, as an
+  # administrator without a token.
+  mcpAuthDisabled: false
+
+publisher:
+  jwks:
+    # Bazel sends the ID token of the Okta native application it signs in with.
+    audience: <bazel-client-id>
+    groupsClaim: groups
+
+authorization:
+  # Nobody gets access without a group binding.
+  defaultAccess: none
+  administratorGroups:
+    - {issuer: "https://<org>.okta.com", group: "<hermetiq-admins-group>", source: jwt}
+  groupBindings:
+    - projectId: "<project-id>"
+      issuer: https://<org>.okta.com
+      group: <hermetiq-builders-group>
+      roles: [builder]

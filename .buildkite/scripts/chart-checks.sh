@@ -67,6 +67,8 @@ bash .buildkite/scripts/chart-metadata-checks.sh "${CHART}"
 
 echo "+++ :test_tube: chart image digest inventory"
 /usr/bin/python3 -m unittest discover -s .buildkite/tests -p 'test_chart_image_digests.py'
+echo "+++ :books: every section is in its guide's Contents"
+/usr/bin/python3 -m unittest discover -s .buildkite/tests -p 'test_markdown_contents.py'
 
 echo "+++ :test_tube: helm-unittest"
 if [ -d "${DIR}/tests" ]; then

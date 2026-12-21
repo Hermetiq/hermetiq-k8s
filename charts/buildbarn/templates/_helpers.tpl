@@ -1631,3 +1631,74 @@ non-blank character is #.
 {{- define "buildbarn.cdc.stripComments" -}}
 {{- regexReplaceAll "(?m)^[ \\t]*#.*$" (regexReplaceAll "(?m)//.*$" (regexReplaceAll "(?s)/\\*.*?\\*/" (toString .) "") "") "" -}}
 {{- end -}}
+
+{{/*
+"true" when images.scheduler is upstream Buildbarn's bb-scheduler rather than
+Hermetiq's fork. Upstream's parses its configuration strictly, so it rejects
+the fork-only options: configuration reload, handover and the persistent
+worker router.
+*/}}
+{{- define "buildbarn.upstreamSchedulerImage" -}}
+{{- $repo := include "buildbarn.rewriteImageRepository" (dict "repository" .Values.images.scheduler.repository "registry" (default (dict) .Values.global).imageRegistry) -}}
+{{- $digest := trimPrefix "@" (default "" .Values.images.scheduler.digest) -}}
+{{- if or (eq .Values.images.scheduler.repository "ghcr.io/buildbarn/bb-scheduler") (hasSuffix "/buildbarn/bb-scheduler" $repo) (eq $digest "sha256:f8ff583267708354d2550e43c3b89c358d6e0c28fa5f4216521275b431db9fa8") -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+The scheduler's configuration reload interval, or "" when reload is off.
+scheduler.configurationReloadInterval "auto" (the default) is 30s with
+Hermetiq's scheduler image, which supports reload, and off with upstream's
+or with a fork image built without CDC support (handover.cdcCompatibleFork
+false). Any other value is used as given; "" turns reload off.
+*/}}
+{{- define "buildbarn.schedulerReloadInterval" -}}
+{{- $interval := toString (default "" .Values.scheduler.configurationReloadInterval) -}}
+{{- if eq $interval "auto" -}}
+{{- if and (not (include "buildbarn.upstreamSchedulerImage" .)) .Values.scheduler.handover.cdcCompatibleFork -}}30s{{- end -}}
+{{- else -}}
+{{- $interval -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+A Kubernetes memory quantity ("3Gi", "512Mi", "2G", "1073741824") in bytes,
+or "" when it isn't one.
+*/}}
+{{- define "buildbarn.quantityBytes" -}}
+{{- $q := toString . -}}
+{{- $match := regexFind "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|Pi|k|K|M|G|T|P)?$" $q -}}
+{{- if $match -}}
+{{- $number := regexFind "^[0-9]+(\\.[0-9]+)?" $q -}}
+{{- $unit := trimPrefix $number $q -}}
+{{- $scale := dict "" 1.0 "Ki" 1024.0 "Mi" 1048576.0 "Gi" 1073741824.0 "Ti" 1099511627776.0 "Pi" 1125899906842624.0 "k" 1000.0 "K" 1000.0 "M" 1000000.0 "G" 1000000000.0 "T" 1000000000000.0 "P" 1000000000000000.0 -}}
+{{- printf "%.0f" (mulf (float64 $number) (index $scale $unit)) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+A GOMEMLIMIT env entry for a Go container: goMemLimitPercent of the
+container's resources.limits.memory, in MiB. Go reads its CPU limit from the
+container's cgroup but not its memory limit, so without this the garbage
+collector doesn't hold the heap under the limit and the container is
+OOMKilled first. Empty when goMemLimitPercent is 0, the container has no
+memory limit, or its env already sets GOMEMLIMIT (a map or a list of
+name/value entries). Call with (dict "root" $ "resources" ... "env" ...).
+*/}}
+{{- define "buildbarn.goMemLimitEnv" -}}
+{{- $percent := int (default 0 .root.Values.goMemLimitPercent) -}}
+{{- $limit := ((.resources | default dict).limits | default dict).memory -}}
+{{- $explicit := false -}}
+{{- if kindIs "map" .env -}}
+{{- $explicit = hasKey .env "GOMEMLIMIT" -}}
+{{- else if kindIs "slice" .env -}}
+{{- range .env -}}{{- if eq (toString .name) "GOMEMLIMIT" -}}{{- $explicit = true -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- if and (gt $percent 0) $limit (not $explicit) -}}
+{{- $bytes := include "buildbarn.quantityBytes" $limit -}}
+{{- if $bytes -}}
+{{- $mib := div (mul (int64 $bytes) $percent) (mul 100 1048576) -}}
+- name: GOMEMLIMIT
+  value: {{ printf "%dMiB" $mib | quote }}
+{{- end -}}
+{{- end -}}
+{{- end -}}

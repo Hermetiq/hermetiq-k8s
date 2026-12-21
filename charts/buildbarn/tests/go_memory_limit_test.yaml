@@ -1,0 +1,88 @@
+suite: Go memory limit
+templates:
+  - templates/deployment-frontend.yaml
+  - templates/statefulset-storage.yaml
+  - templates/deployment-scheduler.yaml
+  - templates/deployment-browser.yaml
+values:
+  - ../ci-values/ci.yaml
+tests:
+  # Go reads its CPU limit from the cgroup but not its memory limit.
+  - it: sets GOMEMLIMIT to 90% of the frontend's memory limit
+    template: templates/deployment-frontend.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[?(@.name == "frontend")].env
+          content: {name: GOMEMLIMIT, value: "2764MiB"}
+
+  - it: follows a changed memory limit, in decimal units too
+    template: templates/statefulset-storage.yaml
+    set:
+      storage.resources.limits.memory: 2G
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: GOMEMLIMIT, value: "1716MiB"}
+
+  - it: uses goMemLimitPercent
+    template: templates/deployment-scheduler.yaml
+    set:
+      goMemLimitPercent: 50
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: GOMEMLIMIT, value: "256MiB"}
+
+  - it: leaves an explicit GOMEMLIMIT alone
+    template: templates/deployment-frontend.yaml
+    set:
+      frontend.env:
+        GOMEMLIMIT: 2000MiB
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[?(@.name == "frontend")].env
+          content: {name: GOMEMLIMIT, value: "2000MiB"}
+      - lengthEqual:
+          path: spec.template.spec.containers[?(@.name == "frontend")].env
+          count: 1
+
+  - it: sets none without a memory limit
+    template: templates/deployment-scheduler.yaml
+    set:
+      scheduler.resources.limits.memory: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env
+
+  - it: sets none when goMemLimitPercent is 0
+    template: templates/deployment-frontend.yaml
+    set:
+      goMemLimitPercent: 0
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "frontend")].env
+
+  - it: sets it for the grpc-cache-proxy sidecar
+    template: templates/deployment-frontend.yaml
+    set:
+      frontend.grpcCacheProxy.enabled: true
+      frontend.grpcCacheProxy.natsUrl: nats://nats:4222
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[?(@.name == "grpc-cache-proxy")].env
+          content: {name: GOMEMLIMIT, value: "1843MiB"}
+
+  - it: leaves an explicit GOMEMLIMIT in oauth2-proxy's env list alone
+    template: templates/deployment-browser.yaml
+    set:
+      browser.oauth2Proxy.enabled: true
+      browser.oauth2Proxy.env:
+        - name: GOMEMLIMIT
+          value: 100MiB
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[?(@.name == "oauth2-proxy")].env
+          content: {name: GOMEMLIMIT, value: 100MiB}
+      - notContains:
+          path: spec.template.spec.containers[?(@.name == "oauth2-proxy")].env
+          content: {name: GOMEMLIMIT, value: "921MiB"}

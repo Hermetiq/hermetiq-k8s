@@ -41,6 +41,7 @@ spec:
             - /config/portal.jsonnet
           env:
             {{- include "buildbarn.tracingEnv" (dict "root" . "serviceName" "bb-portal") | nindent 12 }}
+            {{- include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.portal.resources "env" dict) | nindent 12 }}
             - name: DB_CONNECTION_STRING
               value: "postgresql://$(DB_USER):$(DB_PASSWORD)@$(DB_HOSTNAME):$(DB_PORT)/$(DB_NAME)"
           envFrom:
