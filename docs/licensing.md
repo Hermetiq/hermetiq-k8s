@@ -32,9 +32,9 @@ ends:
   on the `license` readiness check, so their Services have no endpoints.
 - Bazel's build event uploads fail, and the dashboard's API requests fail.
   With chart 1.x, the dashboard calls the API through its own origin, so the
-  browser sees gateway errors such as HTTP 502. The dashboard then says that
-  no trial license could be obtained, or, if it never saw the license status,
-  that the API is not responding.
+  browser sees gateway errors such as HTTP 502. The dashboard then gives the
+  last deadline it saw and says the current license status is unavailable,
+  or, if it never saw the license status, that the API is not responding.
 - Subscribers and the dashboard keep running, and no data is deleted.
 
 `kubectl port-forward` to the `grpc-api` Deployment still reaches the status
