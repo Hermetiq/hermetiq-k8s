@@ -240,14 +240,18 @@ def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_
             rendered_json = json.loads(
                 _jsonnet.evaluate_file(str(tmpdir / filename), ext_vars=file_vars)
             )
+            checked = without_replication(rendered_json) if strip_replication else rendered_json
             if filename == "scheduler.jsonnet" and scheduler_registry is not None:
                 reg = scheduler_registry
-            elif filename == "scheduler.jsonnet" and "configurationReloadInterval" in rendered_json:
+            elif filename == "scheduler.jsonnet" and "configurationReloadInterval" in checked:
                 # Reload is on by default with the chart's (fork) scheduler
-                # image, so the fork's schema applies; the upstream schema is
-                # checked by the reload-off case below.
-                reg = fork_registry
-            validate_message(fqn, without_replication(rendered_json) if strip_replication else rendered_json, reg, f"{label}:{filename}")
+                # image, and it is the only fork field these cases may render.
+                # Check the whole config against the fork's schema, then the
+                # rest against upstream's: with reload off the upstream image
+                # gets the same config, and it rejects any other fork field.
+                validate_message(fqn, checked, fork_registry, f"{label}:{filename} (fork)")
+                checked = {k: v for k, v in checked.items() if k != "configurationReloadInterval"}
+            validate_message(fqn, checked, reg, f"{label}:{filename}")
             validated[filename] = rendered_json
         required = set(expected_files or ("storage.jsonnet", "frontend.jsonnet", "scheduler.jsonnet", "browser.jsonnet"))
         missing = required - set(validated)
