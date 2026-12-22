@@ -3364,7 +3364,9 @@ Off by default. Dedicated worker pools can keep compilers and other build tools
 running between remote actions instead of starting one for each. It works with
 any Bazel rules that support persistent workers. Enabling it makes the scheduler
 send the actions that can use one to `pool=persistent-workers`; every other action
-goes to your other pools. The pools themselves are `RbeWorker`s, shared by all
+goes to your other pools. `persistentWorkers.pools` gives a container image, or any
+other platform, [a persistent worker pool of its own](docs/persistent-workers.md#give-a-container-image-its-own-pool);
+it needs a later scheduler image than v1.2.0-beta.1. The pools themselves are `RbeWorker`s, shared by all
 tenants or private to one. It needs `bb-scheduler`, `bb-worker` and
 `bb-runner-installer` images built from
 [Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),

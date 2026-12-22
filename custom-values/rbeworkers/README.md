@@ -77,7 +77,8 @@ Optional components under `optional/`:
 - `persistent-workers/` (experimental): pool that keeps compilers and other build tools
   running between actions. It only receives actions that can use a persistent
   worker, so keep a pool for the other actions. All tenants share it unless you
-  set `instanceNamePrefix`, as for any other pool. It needs
+  set `instanceNamePrefix`, as for any other pool. All images share it too, unless
+  you [give an image its own](../../charts/buildbarn/docs/persistent-workers.md#give-a-container-image-its-own-pool). It needs
   `persistentWorkers.enabled=true` and its queue in the Buildbarn values; see
   [Persistent workers](../../charts/buildbarn/docs/persistent-workers.md).
 

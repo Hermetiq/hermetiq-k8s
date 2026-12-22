@@ -47,8 +47,10 @@ reload, handover listeners, and coordinator configuration. Its license is in
 
 `scheduler_routing_fork.proto` is the unmodified routing configuration source that
 it imports, from
-[commit `93c004e7c7bd919aaa594cfaff342c6dbc0590ce`](https://github.com/Hermetiq/bb-remote-execution/blob/93c004e7c7bd919aaa594cfaff342c6dbc0590ce/pkg/proto/configuration/scheduler/scheduler.proto).
-It adds the routers and keys that `persistentWorkers` uses.
+[commit `ca88c10b47ac8cd8721432690ecd71a21a571552`](https://github.com/Hermetiq/bb-remote-execution/blob/ca88c10b47ac8cd8721432690ecd71a21a571552/pkg/proto/configuration/scheduler/scheduler.proto).
+It adds the routers and keys that `persistentWorkers` uses. v1.2.0-beta.1 is older
+and has no `stripping` extractor, so the chart refuses `persistentWorkers.pools`
+with that image instead of relying on this fixture.
 
 `scheduler_fork_descriptors.pb` compiles both sources against the other imports
 from the pinned CDC descriptor above. This keeps the fork feature contract separate from

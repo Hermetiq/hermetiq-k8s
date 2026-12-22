@@ -72,8 +72,8 @@ import hashlib
 EXPECTED_DESCRIPTOR_SHA256 = {
     "buildbarn_descriptors.pb": "3c7760bcddbc0516efdfc33f667a5e2c2382e461dac91713d87bfdeeaab60aa0",
     "buildbarn_descriptors_cdc.pb": "e08e0b969d71f8dd41f52063de2e252a9ac77c85a5e3681d62109ab20f73b5b4",
-    "scheduler_fork_descriptors.pb": "0622289892303c5cb14f80375b593db8942535dfb6f8e81947cdcb8634d21815",
-    "scheduler_routing_fork.proto": "74b7ca4eabc3a94157ff809e27db482c9ff1f55c15b147105c1726d8cc1e148b",
+    "scheduler_fork_descriptors.pb": "924058dab98b5d09bf360baa953ab34ee1111c97ee80fc2bc602946e6e932d9d",
+    "scheduler_routing_fork.proto": "3c0261d6e5c58e21bd0c76ca4df887418a2b84422e297c21ff4501b8221127bf",
     "bb_scheduler_fork.proto": "aa2512178031613eb7eeaa4830b90b4d56aabfae6566a1a35913124c5dd43faf",
 }
 for name, expected in EXPECTED_DESCRIPTOR_SHA256.items():
@@ -653,6 +653,29 @@ scheduler = render_and_validate(
 expect_invalid(
     "persistent-workers-on-stock-scheduler", "buildbarn.configuration.bb_scheduler.ApplicationConfiguration",
     scheduler, "platformPropertyPresence",
+)
+
+# Pools for a container image compare the platform without the properties that
+# Bazel adds, which takes a later fork scheduler than v1.2.0-beta.1.
+image_platform = [{"name": "container-image", "value": "docker://registry.example.com/build/ubuntu:24.04"}]
+per_image = render_and_validate(
+    "persistent-worker-pools-scheduler",
+    value_files=[ci_values],
+    inline_overrides={
+        "images": {"scheduler": {"repository": "example.com/bb-scheduler", "tag": "test"}},
+        "persistentWorkers": {"enabled": True, "pools": [
+            {"platform": image_platform, "pool": "persistent-workers-ubuntu24-04"},
+            {"instanceNamePrefix": "tenant", "platform": image_platform, "pool": "tenant-persistent"},
+        ]},
+        "scheduler": {"predeclaredPlatformQueues": persistent_queues},
+    },
+    scheduler_registry=fork_registry,
+)["scheduler.jsonnet"]
+router = per_image["actionRouter"]["platformPropertyPresence"]["presentActionRouter"]["demultiplexing"]
+assert router["defaultActionRouter"] == scheduler["actionRouter"]["platformPropertyPresence"]["presentActionRouter"]
+expect_invalid(
+    "stripping-without-base", "buildbarn.configuration.scheduler.PlatformKeyExtractorConfiguration",
+    {"stripping": {"propertyName": "persistentWorkerKey"}}, "propertyName", registry=fork_registry,
 )
 
 # The published pool has to advertise what the scheduler sends it.

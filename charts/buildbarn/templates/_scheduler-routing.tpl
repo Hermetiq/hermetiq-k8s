@@ -2,28 +2,52 @@
 {{- define "buildbarn.schedulerRouting" -}}
   actionRouter: {
     {{- if include "buildbarn.persistentWorkersEnabled" . }}
+    {{- $pools := include "buildbarn.persistentWorkerPools" . | fromJsonArray }}
     {{- /* Bazel adds persistentWorkerKey, a hash of the tool, to the platform
          of exactly those actions that can use a persistent worker. Only these
-         go to pool=persistent-workers. As for any other platform, the queue
-         with the longest matching instance name prefix then gets the action: a
-         tenant's private pool if it has one, the shared pool otherwise.
+         go to a persistent worker pool: the one persistentWorkers.pools lists
+         for the rest of their platform, else pool=persistent-workers. As for
+         any other platform, the queue with the longest matching instance name
+         prefix then gets the action: a tenant's private pool if it has one,
+         the shared pool otherwise.
          persistentWorkerProtocol is what targets that need
          the JSON protocol set with Bazel 9 and earlier. It ends up on all of
          their actions, and no other pool announces it. */}}
     platformPropertyPresence: {
       platformPropertyNames: ['persistentWorkerKey', 'persistentWorkerProtocol'],
+      {{- if $pools }}
       presentActionRouter: {
-        simple: {
-          platformKeyExtractor: { static: { properties: [{ name: 'pool', value: 'persistent-workers' }] } },
-          // Prefer a pod that already runs the tool for this tenant.
-          invocationKeyExtractors: [
-            { platformPropertyName: 'persistentWorkerKey' },
-            { correlatedInvocationsId: {} },
-            { toolInvocationId: {} },
+        demultiplexing: {
+          // No pool can announce these two, so compare the other properties.
+          platformKeyExtractor: {
+            stripping: {
+              propertyNames: ['persistentWorkerKey', 'persistentWorkerProtocol'],
+              base: { action: {} },
+            },
+          },
+          backends: [
+            {{- range $pools }}
+            {
+              instanceNamePrefix: {{ .instanceNamePrefix | default "" | quote }},
+              platform: {
+                {{ include "buildbarn.platformProperties" .platform | indent 16 | trim }}
+              },
+              actionRouter: {
+                {{ include "buildbarn.persistentWorkerPoolRouter" (dict "root" $ "pool" .pool) | indent 16 | trim }}
+              },
+            },
+            {{- end }}
           ],
-          {{ include "buildbarn.schedulerSizeClassAnalyzer" . | indent 10 | trim }}
+          defaultActionRouter: {
+            {{ include "buildbarn.persistentWorkerPoolRouter" (dict "root" . "pool" "persistent-workers") | indent 12 | trim }}
+          },
         },
       },
+      {{- else }}
+      presentActionRouter: {
+        {{ include "buildbarn.persistentWorkerPoolRouter" (dict "root" . "pool" "persistent-workers") | indent 8 | trim }}
+      },
+      {{- end }}
       // Every other action: scheduler.actionRouter, unchanged.
       absentActionRouter: {
         {{ include "buildbarn.schedulerActionRouter" . | indent 4 | trim }}
@@ -51,7 +75,7 @@
       backgroundLearningOperationPriority: {{ include "buildbarn.schedulerBackgroundLearningSetting" (dict "root" $ "queue" . "name" "backgroundLearningOperationPriority" "default" 0) }},
       {{- end }}
       {{- end }}
-      {{- if and (include "buildbarn.persistentWorkersEnabled" $) (eq (toJson .platform) (toJson (list (dict "name" "pool" "value" "persistent-workers")))) }}
+      {{- if include "buildbarn.isPersistentWorkerQueue" (dict "root" $ "platform" .platform) }}
       // Let slots keep using the same tool while actions are queued.
       workerInvocationStickinessLimits: ['300s'],
       {{- end }}
@@ -59,6 +83,38 @@
     {{- end }}
   ],
   {{- end }}
+{{- end -}}
+
+{{/* Send actions to one persistent worker pool.
+     Call with (dict "root" $ "pool" <value of the pool property>). */}}
+{{- define "buildbarn.persistentWorkerPoolRouter" -}}
+simple: {
+  platformKeyExtractor: { static: { properties: [{ name: 'pool', value: '{{ .pool }}' }] } },
+  // Prefer a pod that already runs the tool for this tenant.
+  invocationKeyExtractors: [
+    { platformPropertyName: 'persistentWorkerKey' },
+    { correlatedInvocationsId: {} },
+    { toolInvocationId: {} },
+  ],
+  {{ include "buildbarn.schedulerSizeClassAnalyzer" .root | indent 2 | trim }}
+},
+{{- end -}}
+
+{{/* "true" when a predeclared queue's platform is that of a persistent worker
+     pool: the shared one, or one of persistentWorkers.pools. */}}
+{{- define "buildbarn.isPersistentWorkerQueue" -}}
+{{- if include "buildbarn.persistentWorkersEnabled" .root -}}
+{{- $names := list "persistent-workers" -}}
+{{- range include "buildbarn.persistentWorkerPools" .root | fromJsonArray -}}
+{{- $names = append $names .pool -}}
+{{- end -}}
+{{- $platform := default (list) .platform -}}
+{{- if eq (len $platform) 1 -}}
+{{- with first $platform -}}
+{{- if and (eq .name "pool") (has .value $names) -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
