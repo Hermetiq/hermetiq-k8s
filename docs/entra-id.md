@@ -216,3 +216,4 @@ other.
 | Every developer token refused | The `idtyp` optional claim lacks `include_user_token` |
 | `403 insufficient_scope` from MCP | The token is valid but lacks `mcp.access` |
 | Remote execution `PERMISSION_DENIED` | The caller has `Remote.Execute` but not `Cache.Write` |
+| Build event upload refused | The status message ends with the reason; see [When the publisher refuses the token](bazel-client-settings.md#when-the-publisher-refuses-the-token) |

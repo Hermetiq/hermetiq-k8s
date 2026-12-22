@@ -1220,6 +1220,9 @@ later, update `public.part_config`. Do not change `partition_interval` in
 place, because a different interval requires rebuilding the affected
 partition set.
 
+`bootstrap.retentionDays` is what sets the database's disk: see Database
+disk in the
+[sizing guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/sizing-guide.md#hermetiq-ingest-and-database).
 Size these for your expected ingest before the first install.
 [Large-scale deployments](#large-scale-deployments-and-high-throughput-ingest)
 has the partition arithmetic for long retention windows.
@@ -4584,6 +4587,28 @@ kubectl -n hermetiq create job \
 A `*_default` table that is still present after a maintenance run could not
 be dropped within its lock timeout. The Job log shows the sessions that held
 the lock, and the next run retries the drop.
+
+#### Bytes per build
+
+The DB Partition Health row of the BEP Ingest Performance dashboard shows how
+much disk one build takes:
+
+- **Database Disk per Build** adds up every partitioned table. Use it in the
+  sizing guide's [database disk formula](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/sizing-guide.md#hermetiq-ingest-and-database).
+- **Database Disk per Build by Table** shows which tables take the most, so
+  you can see what shorter retention or build logs in object storage would
+  save.
+
+Hermetiq measures this once a day from the last week's closed
+partitions, including their indexes, and counts each Bazel invocation as a
+build. Read the panels a week after go-live, when a full week of builds is in
+the average. They stay empty until a table has a closed partition with builds
+in it.
+
+If you use another metrics backend, divide
+`hermetiq_db_partition_recent_bytes` by
+`hermetiq_db_partition_recent_invocations` for each `parent_table`, and add up
+the results.
 
 ### Inspect NATS and the dead-letter queue
 
