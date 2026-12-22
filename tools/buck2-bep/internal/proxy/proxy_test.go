@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/http2"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -32,6 +33,9 @@ type upstream struct {
 	addr  string
 	caPEM string
 
+	// hold blocks calls to a method ending in /Hold until it is closed.
+	hold chan struct{}
+
 	mu    sync.Mutex
 	calls []metadata.MD
 }
@@ -42,7 +46,9 @@ func (u *upstream) seen() []metadata.MD {
 	return append([]metadata.MD(nil), u.calls...)
 }
 
-func startUpstream(t *testing.T) *upstream {
+// upstreamCert returns a server certificate for 127.0.0.1 and the file
+// holding the CA that issued it.
+func upstreamCert(t *testing.T) (tls.Certificate, string) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
@@ -60,7 +66,13 @@ func startUpstream(t *testing.T) *upstream {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := &upstream{caPEM: filepath.Join(dir, CACertFile)}
+	return pair, filepath.Join(dir, CACertFile)
+}
+
+func startUpstream(t *testing.T) *upstream {
+	t.Helper()
+	pair, caPEM := upstreamCert(t)
+	u := &upstream{caPEM: caPEM, hold: make(chan struct{})}
 	srv := grpc.NewServer(
 		grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12})),
 		grpc.ForceServerCodecV2(rawCodec{}),
@@ -75,6 +87,13 @@ func startUpstream(t *testing.T) *upstream {
 			if strings.HasSuffix(method, "/Missing") {
 				ss.SetTrailer(metadata.Pairs("x-detail", "gone"))
 				return status.Error(codes.NotFound, "no such blob")
+			}
+			if strings.HasSuffix(method, "/Hold") {
+				select {
+				case <-u.hold:
+				case <-ss.Context().Done():
+				}
+				return nil
 			}
 			_ = ss.SendHeader(metadata.Pairs("x-upstream", "yes"))
 			for {
@@ -515,5 +534,108 @@ func TestListenRefusesATakenPort(t *testing.T) {
 	defer func() { _ = l.Close() }()
 	if _, err := Listen(&Config{Listen: l.Addr().String()}, log.New(io.Discard, "", 0)); err == nil {
 		t.Fatal("listened on a taken port")
+	}
+}
+
+func TestLimitsCallsPerConnection(t *testing.T) {
+	t.Parallel()
+	u := startUpstream(t)
+	r := startProxy(t, u, time.Hour, false)
+	conn := buck2Client(t, r, filepath.Join(r.dir, ClientFile))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Upstream accepts every call, so only the proxy can hold some back.
+	const calls = maxStreamsPerConn + 50
+	for range calls {
+		go func() {
+			s, err := conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true, ClientStreams: true}, "/test.Svc/Hold")
+			if err == nil {
+				_ = s.SendMsg(msg([]byte("x")))
+			}
+		}()
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for len(u.seen()) < maxStreamsPerConn && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if got := len(u.seen()); got != maxStreamsPerConn {
+		t.Fatalf("upstream got %d of %d calls at once, want %d", got, calls, maxStreamsPerConn)
+	}
+	close(u.hold)
+	deadline = time.Now().Add(10 * time.Second)
+	for len(u.seen()) < calls && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := len(u.seen()); got != calls {
+		t.Fatalf("upstream got %d calls once the first finished, want %d", got, calls)
+	}
+}
+
+// TestPingsAnIdleUpstream changes upstreamKeepalive, so it doesn't run in
+// parallel.
+func TestPingsAnIdleUpstream(t *testing.T) {
+	saved := upstreamKeepalive
+	t.Cleanup(func() { upstreamKeepalive = saved })
+	upstreamKeepalive.Time = 10 * time.Second // gRPC's minimum
+
+	pair, caPEM := upstreamCert(t)
+	l, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{pair}, NextProtos: []string{"h2"}, MinVersion: tls.VersionTLS12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	pinged := make(chan struct{}, 1)
+	// A bare HTTP/2 server that answers SETTINGS and PING, and nothing else.
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		preface := make([]byte, len(http2.ClientPreface))
+		if _, err := io.ReadFull(c, preface); err != nil {
+			return
+		}
+		fr := http2.NewFramer(c, c)
+		_ = fr.WriteSettings()
+		for {
+			f, err := fr.ReadFrame()
+			if err != nil {
+				return
+			}
+			switch f := f.(type) {
+			case *http2.SettingsFrame:
+				if !f.IsAck() {
+					_ = fr.WriteSettingsAck()
+				}
+			case *http2.PingFrame:
+				if !f.IsAck() {
+					_ = fr.WritePing(true, f.Data)
+					select {
+					case pinged <- struct{}{}:
+					default:
+					}
+				}
+			}
+		}
+	}()
+
+	base := t.TempDir()
+	helper, _ := writeHelper(t, base, time.Hour, false)
+	if err := os.Chmod(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p, err := New(&Config{Upstream: "grpcs://" + l.Addr().String(), CredentialHelper: helper, UpstreamCA: caPEM, Connections: 1, MaxMessageBytes: DefaultMaxMessageBytes}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	p.conns[0].Connect()
+	select {
+	case <-pinged:
+	case <-time.After(upstreamKeepalive.Time + 10*time.Second):
+		t.Fatal("the proxy never pinged its idle upstream connection")
 	}
 }

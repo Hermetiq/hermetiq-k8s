@@ -31,6 +31,22 @@ var forwardedHeaders = []string{
 	"build.bazel.remote.execution.v2.requestmetadata-bin",
 }
 
+// upstreamKeepalive matches what Buck2 itself uses on a direct connection:
+// a ping every 30 seconds, idle or not. Without it, an idle connection can be
+// dropped by a NAT or load balancer, and the next calls on it fail.
+var upstreamKeepalive = keepalive.ClientParameters{
+	Time:                30 * time.Second,
+	Timeout:             10 * time.Second,
+	PermitWithoutStream: true,
+}
+
+// maxStreamsPerConn limits each of Buck2's connections to the proxy to the
+// number of calls Hermetiq's load balancer allows on one connection, so Buck2
+// can't start more calls through the proxy than it could directly. The proxy
+// holds each forwarded message until upstream takes it, so this also bounds
+// its memory.
+const maxStreamsPerConn = 100
+
 // frame is one gRPC message, passed on without decoding it.
 type frame struct{ data mem.BufferSlice }
 
@@ -98,6 +114,7 @@ func New(cfg *Config, logger *log.Logger) (*Proxy, error) {
 			grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)),
 			grpc.WithPerRPCCredentials(creds),
 			grpc.WithUserAgent("buck2-bep-proxy"),
+			grpc.WithKeepaliveParams(upstreamKeepalive),
 			grpc.WithDefaultCallOptions(
 				grpc.ForceCodecV2(rawCodec{}),
 				grpc.MaxCallRecvMsgSize(cfg.MaxMessageBytes),
@@ -128,6 +145,7 @@ func (p *Proxy) Server(tlsCfg *tls.Config) *grpc.Server {
 		grpc.UnknownServiceHandler(p.handle),
 		grpc.MaxRecvMsgSize(p.cfg.MaxMessageBytes),
 		grpc.MaxSendMsgSize(p.cfg.MaxMessageBytes),
+		grpc.MaxConcurrentStreams(maxStreamsPerConn),
 		// Buck2's client may ping an idle connection; don't close it for that.
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 5 * time.Second, PermitWithoutStream: true}),
 	)

@@ -118,6 +118,9 @@ The proxy:
 - keeps tokens in memory, and never logs headers, tokens or message contents. It logs failed calls, without their contents;
 - runs the helper for one call at a time, waits longer after each failure before running it again, and discards the helper's stderr;
 - refuses to start if anyone else can change its configuration, its directory or the helper, or read its keys, as ssh does.
+- allows 100 calls at a time on each of Buck2's connections, as Hermetiq's load balancer does, and pings Buildbarn every 30 seconds, as Buck2 does. Calls beyond that wait in Buck2, not in the proxy's memory, and idle connections don't go stale.
+
+The proxy holds each message until Buildbarn takes it, so a large upload costs memory: about 600 MB while Buck2 uploaded 1 GiB at once over a slow uplink. It gives the memory back within a few minutes of going idle.
 
 Running `init` again renews the two certificates, which last a year, and keeps the CA, so Buck2's configuration stays the same. Restart the proxy and run `buck2 kill` afterwards. The proxy warns 30 days before they expire.
 
