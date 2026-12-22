@@ -25,11 +25,17 @@ The new encoding invalidates old contents even for an already-persistent ISCC.
 ## Contents
 
 - [What changes in 1.0.0](#what-changes-in-100)
+  - [Storage format and claims](#storage-format-and-claims)
+  - [Images and configuration text](#images-and-configuration-text)
+  - [Other components](#other-components)
 - [Upgrading configurations to CDC](#upgrading-configurations-to-cdc)
   - [What the upgrade checks cover](#what-the-upgrade-checks-cover)
 - [Migrate to persistent indexes](#migrate-to-persistent-indexes)
 - [Raw block stores](#raw-block-stores)
 - [Optional blue-green storage with chart 1.0.1](#optional-blue-green-storage-with-chart-101)
+  - [Stage the green storage release](#stage-the-green-storage-release)
+  - [Optionally prewarm a bounded working set through APIs](#optionally-prewarm-a-bounded-working-set-through-apis)
+  - [Cut over during the quiet window](#cut-over-during-the-quiet-window)
 - [Storage format cutover and rollback](#storage-format-cutover-and-rollback)
   - [What build clients see](#what-build-clients-see)
 - [Cut-over procedure for an existing Local SSD pool](#cut-over-procedure-for-an-existing-local-ssd-pool)

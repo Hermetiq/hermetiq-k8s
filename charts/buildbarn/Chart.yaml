@@ -6,43 +6,26 @@ home: https://www.hermetiq.com
 icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
-version: 1.0.2
-appVersion: "20261118T120531Z"
+version: 1.2.1
+appVersion: "v1.2.0-beta.1"
 annotations:
   artifacthub.io/displayName: Buildbarn Helm Chart
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
     - kind: changed
-      description: "Refresh upstream storage, scheduler, worker, runner-installer, remote-asset, portal and JWKS sync images to the December 2026 candidate set; worker and runner binaries must move together, and preflight rejects dated image pairs across the runner protocol transition. Qualify with the companion Hermetiq schema update before release (docs/buildbarn-december-upgrade.md)"
-    - kind: added
-      description: "gateway.policies chooses the Gateway API implementation the chart renders policies for: envoyGateway (default), kgateway, or none. With kgateway, the route timeouts, circuit breakers and browser CORS render as kgateway TrafficPolicy and BackendConfigPolicy resources; with none, only the standard routes render"
+      description: "Prepare December upstream schema and remote-asset/portal images; retain coordinated Hermetiq fork defaults for storage and execution, and reject incompatible dated worker/runner overrides. See docs/buildbarn-december-upgrade.md"
+    - kind: fixed
+      description: "Every Go container the chart runs gets GOMEMLIMIT at goMemLimitPercent (default 90) of its resources.limits.memory, so the garbage collector holds the heap under the limit instead of the container being OOMKilled; Go reads its CPU limit from the cgroup but not its memory limit. An explicit GOMEMLIMIT in a component's env wins; 0 turns it off. This rolls every Buildbarn component once"
     - kind: changed
-      description: "vmPodScrapes.metricRelabelConfigs sets metric relabeling per component. By default the worker scrape drops the buildbarn_fuse_raw_file_system_* series, about a fifth of each worker Pod's series, which no dashboard, alert or Hermetiq view reads"
-    - kind: fixed
-      description: "The install notes no longer join the storage-operations link and the endpoint list on one line"
-    - kind: added
-      description: "storage, frontend, scheduler, browser, remoteAsset, portal and frontend.jwks.sync accept podAnnotations for their own Pods, merged over commonAnnotations and podAnnotations, so storage.podAnnotations can set karpenter.sh/do-not-disrupt on storage shards only"
-    - kind: fixed
-      description: "Setting both commonAnnotations and podAnnotations no longer renders invalid Pod annotations"
-    - kind: added
-      description: "storage.grpcClient.keepalive and storage.grpcServers.keepaliveEnforcementPolicy, both off by default, let storage clients notice a storage node that stops answering within seconds; the chart refuses a client ping interval that is not longer than the storage server allows, and the client setting does not restart storage pods"
-    - kind: added
-      description: "BuildbarnStorageShardDown and BuildbarnStorageShardMissing alerts fire when a storage pod stops answering or is missing"
-    - kind: added
-      description: "storage.sharding.extraConfig, keyed by component, merges extra fields into that component's storage sharding configuration, for Buildbarn images that support them; it does not restart storage pods"
-    - kind: added
-      description: "frontend.jwks.allowAnonymous and metadataExtractionExpression, configurable CAS and Action Cache read and FindMissingBlobs authorizers, and browser.backendAuth.oauth2 so bb-browser can read CAS when anonymous access is off; see docs/entra-id.md"
-    - kind: fixed
-      description: "Frontend rollouts retain active RPCs with graceful gRPC shutdown, ordered proxy/backend draining and configurable shutdown budgets; install this fix while clients are idle because old pods retain their previous shutdown behavior"
+      description: "scheduler.configurationReloadInterval defaults to auto: 30s with Hermetiq's scheduler image (the chart default), so adding a queue or changing the action router no longer restarts the scheduler; off with upstream's ghcr.io/buildbarn/bb-scheduler or a fork built without CDC support. Set \"\" to turn reload off. The first upgrade to this version rolls the scheduler once. helm upgrade --reuse-values keeps 1.2.0's default of \"\", which leaves reload off; use --reset-then-reuse-values"
+    - kind: security
+      description: "browser.oauth2Proxy defaults to oauth2-proxy v7.15.6, pinned by digest, from v7.15.1. v7.15.2 to v7.15.6 fix authentication bypasses, among them skip-auth path matching and spoofed client-IP headers; the chart sets no skip-auth routes or trusted IPs, so its defaults behave as before"
     - kind: changed
-      description: "The grpc-cache-proxy sidecar uses v1.0.2; its digest is resolved and pinned when the chart is published"
-    - kind: added
-      description: "Document workload sizing and size the Ubuntu worker example for the chunk cache"
-    - kind: fixed
-      description: "Changing storage.replicas with helm upgrade no longer restarts every storage pod. The storage checksum is rendered with the shard count recorded on the StatefulSet (hermetiq.com/storage-checksum-shards); the first upgrade records the live replica count, so the checksum stays as it is and the upgrade restarts no storage pod. Offline renders (helm template, Argo CD) still restart storage on a shard-count change"
+      description: "scheduler.handover.coordinator.image defaults to Hermetiq's public bb-scheduler-coordinator v1.2.0-beta.1 image, pinned by digest, so enabling handover no longer needs an image from Hermetiq support"
 
 keywords:
   - buildbarn
+  - kgateway
   - buildbarn-helm-chart
   - helm-chart
   - bazel

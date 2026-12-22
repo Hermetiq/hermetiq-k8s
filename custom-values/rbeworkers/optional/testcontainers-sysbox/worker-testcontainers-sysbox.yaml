@@ -46,7 +46,8 @@ spec:
       hostUsers: false
   images:
     # Must include Docker Engine/CLI and start dockerd before execing bb_runner.
-    runner: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/buildbarn-sysbox-runner:0.1.0
+    # 0.2.0 carries the chart 1.2.0 workers' bb_runner (examples/sysbox-runner-image).
+    runner: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/buildbarn-sysbox-runner:0.2.0@sha256:b1b03f2b2c9601259993d40e92c92919e837dc50781a27c3128c5461d0928d23
     volumeInit: busybox:1.31.1-uclibc
   pod:
     nodeSelector:

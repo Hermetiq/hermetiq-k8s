@@ -54,3 +54,18 @@ tests:
       - notMatchRegex:
           path: data["hermetiq-demo.json"]
           pattern: __HERMETIQ_(PROJECT_ID|NAMESPACE)__
+
+  - it: packages the persistent workers row in the BB RBE dashboard
+    documentSelector:
+      path: metadata.name
+      value: hermetiq-grafana-dashboard-bb-rbe
+    asserts:
+      - matchRegex:
+          path: data["bb-rbe.json"]
+          pattern: '"title": "Persistent workers"'
+      - matchRegex:
+          path: data["bb-rbe.json"]
+          pattern: 'buildbarn\.runner\.PersistentRunner'
+      - notMatchRegex:
+          path: data["bb-rbe.json"]
+          pattern: __HERMETIQ_(METRICS|LOGS)_DATASOURCE_UID__|P4169E866C3094E38

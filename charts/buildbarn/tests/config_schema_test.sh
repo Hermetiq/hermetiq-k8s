@@ -72,7 +72,8 @@ import hashlib
 EXPECTED_DESCRIPTOR_SHA256 = {
     "buildbarn_descriptors.pb": "3c7760bcddbc0516efdfc33f667a5e2c2382e461dac91713d87bfdeeaab60aa0",
     "buildbarn_descriptors_cdc.pb": "018c628b314d4354d55bab6e8939410f0ea22a450656c592a59e3ac46b82ab40",
-    "scheduler_fork_descriptors.pb": "38f76925c258d39e56a48766f3d1fb3f9c9c282126e356cf75ebd1efd4c8bc39",
+    "scheduler_fork_descriptors.pb": "80f9e3fe1ad23719720f73e232d71cac2297225d8d8c7e06b17cf7c2cad5a8b0",
+    "scheduler_routing_fork.proto": "74b7ca4eabc3a94157ff809e27db482c9ff1f55c15b147105c1726d8cc1e148b",
     "bb_scheduler_fork.proto": "aa2512178031613eb7eeaa4830b90b4d56aabfae6566a1a35913124c5dd43faf",
 }
 for name, expected in EXPECTED_DESCRIPTOR_SHA256.items():
@@ -175,7 +176,19 @@ expect_invalid(
 print("PASS protobuf negative controls")
 
 
-def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_registry=None, expected_files=None, config_map="buildbarn-config"):
+# The upstream descriptors have no storage replication fields; strip them
+# before validating a config that uses them. Their values are asserted
+# separately (see the replication checks below).
+def without_replication(value, top=True):
+    if isinstance(value, dict):
+        fork_fields = ("replication", "failureDomain") + (("peers",) if top else ())
+        return {k: without_replication(v, False) for k, v in value.items() if k not in fork_fields}
+    if isinstance(value, list):
+        return [without_replication(v, False) for v in value]
+    return value
+
+
+def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_registry=None, expected_files=None, config_map="buildbarn-config", strip_replication=False):
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir = pathlib.Path(tmpdir)
         cmd = ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn"]
@@ -186,13 +199,24 @@ def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_
             override_path.write_text(yaml.safe_dump(inline_overrides))
             cmd.extend(["-f", str(override_path)])
         output = subprocess.check_output(cmd, text=True)
+        objects = [obj for obj in yaml.safe_load_all(output) if obj]
         config_data = next(
             obj["data"]
-            for obj in yaml.safe_load_all(output)
-            if obj
-            and obj.get("kind") == "ConfigMap"
+            for obj in objects
+            if obj.get("kind") == "ConfigMap"
             and obj.get("metadata", {}).get("name") == config_map
         )
+        # FAILURE_DOMAIN reaches storage.jsonnet only through the storage
+        # StatefulSet's environment, so supply it only there and only when the
+        # rendered Pod gets it; any other config that read it would fail at
+        # startup.
+        storage_env = {
+            env.get("name")
+            for obj in objects
+            if obj.get("kind") == "StatefulSet"
+            for container in obj["spec"]["template"]["spec"].get("containers", [])
+            for env in container.get("env") or []
+        }
         for name, content in config_data.items():
             (tmpdir / name).write_text(content)
 
@@ -210,12 +234,24 @@ def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_
         for filename, (fqn, reg) in CONFIG_SPECS.items():
             if filename not in config_data:
                 continue
+            file_vars = ext_vars
+            if filename == "storage.jsonnet" and "FAILURE_DOMAIN" in storage_env:
+                file_vars = {**ext_vars, "FAILURE_DOMAIN": "zone-a"}
             rendered_json = json.loads(
-                _jsonnet.evaluate_file(str(tmpdir / filename), ext_vars=ext_vars)
+                _jsonnet.evaluate_file(str(tmpdir / filename), ext_vars=file_vars)
             )
+            checked = without_replication(rendered_json) if strip_replication else rendered_json
             if filename == "scheduler.jsonnet" and scheduler_registry is not None:
                 reg = scheduler_registry
-            validate_message(fqn, rendered_json, reg, f"{label}:{filename}")
+            elif filename == "scheduler.jsonnet" and "configurationReloadInterval" in checked:
+                # Reload is on by default with the chart's (fork) scheduler
+                # image, and it is the only fork field these cases may render.
+                # Check the whole config against the fork's schema, then the
+                # rest against upstream's: with reload off the upstream image
+                # gets the same config, and it rejects any other fork field.
+                validate_message(fqn, checked, fork_registry, f"{label}:{filename} (fork)")
+                checked = {k: v for k, v in checked.items() if k != "configurationReloadInterval"}
+            validate_message(fqn, checked, reg, f"{label}:{filename}")
             validated[filename] = rendered_json
         required = set(expected_files or ("storage.jsonnet", "frontend.jsonnet", "scheduler.jsonnet", "browser.jsonnet"))
         missing = required - set(validated)
@@ -228,6 +264,9 @@ ci_values = chart / "ci-values" / "ci.yaml"
 
 # 1. Default values (with ci-values image repository fixtures)
 defaults = render_and_validate("defaults", value_files=[ci_values])
+assert defaults["scheduler.jsonnet"].get("configurationReloadInterval") == "30s", "reload is on by default with the chart's scheduler image"
+reload_off = render_and_validate("defaults-reload-off", value_files=[ci_values], inline_overrides={"scheduler": {"configurationReloadInterval": ""}})
+assert "configurationReloadInterval" not in reload_off["scheduler.jsonnet"]
 assert all(server.get("stopGracefully") is True for server in defaults["frontend.jsonnet"]["grpcServers"])
 for name in ("initialSizeClassCache", "fileSystemAccessCache"):
     assert "persistent" in defaults["storage.jsonnet"][name]["backend"]["local"], name
@@ -475,9 +514,45 @@ render_and_validate(
 custom_files = sorted((repo_root / "custom-values").glob("buildbarn-values*.yaml"))
 assert custom_files, "expected at least one custom-values/buildbarn-values*.yaml file"
 for cf in custom_files:
-    render_and_validate(cf.name, value_files=[cf])
+    # An overlay such as buildbarn-values-ha.yaml turns on fork-only features:
+    # handover needs the fork scheduler schema, and replication fields are
+    # stripped before checking against the upstream descriptors.
+    cv = yaml.safe_load(cf.read_text()) or {}
+    replication = bool(((cv.get("storage") or {}).get("replication") or {}).get("enabled"))
+    handover = bool(((cv.get("scheduler") or {}).get("handover") or {}).get("enabled"))
+    render_and_validate(
+        cf.name,
+        value_files=[cf],
+        scheduler_registry=fork_registry if handover else None,
+        strip_replication=replication,
+    )
 base_values = repo_root / "custom-values" / "buildbarn-values.yaml"
 ssd_overlay = repo_root / "custom-values" / "buildbarn-values-local-ssd-block.yaml"
+ha_overlay = repo_root / "custom-values" / "buildbarn-values-ha.yaml"
+if base_values.exists() and ha_overlay.exists():
+    # The HA overlay goes last on an existing install; it must keep the
+    # operator's shard count rather than reset it.
+    with tempfile.TemporaryDirectory() as tmpdir:
+        ten_shards = pathlib.Path(tmpdir) / "ten-shards.yaml"
+        ten_shards.write_text(yaml.safe_dump({"storage": {"replicas": 10}}))
+        layered = [base_values, ten_shards, ha_overlay]
+        ten = render_and_validate(
+            "overlay-buildbarn-values+ten-shards+ha", value_files=layered,
+            scheduler_registry=fork_registry, strip_replication=True,
+        )
+        cmd = ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn"]
+        for vf in layered:
+            cmd.extend(["-f", str(vf)])
+        rendered = subprocess.check_output(cmd, text=True)
+    storage_replicas = [
+        obj["spec"]["replicas"] for obj in yaml.safe_load_all(rendered)
+        if obj and obj.get("kind") == "StatefulSet" and obj["metadata"]["name"] == "storage"
+    ]
+    assert storage_replicas == [10], storage_replicas
+    assert "failureDomain" in ten["storage.jsonnet"], "the HA overlay enables replication with a failure domain"
+    shards = {m for m in json.dumps(ten["frontend.jsonnet"]).split('"') if m.startswith("storage-") and ".storage" in m}
+    assert len(shards) == 10, sorted(shards)
+    print("PASS HA overlay keeps ten shards")
 if base_values.exists() and ssd_overlay.exists():
     render_and_validate("overlay-buildbarn-values+local-ssd-block", value_files=[base_values, ssd_overlay])
 
@@ -517,6 +592,39 @@ for reload_enabled, handover_enabled in [(True, False), (False, True), (True, Tr
         label + "-not-upstream", "buildbarn.configuration.bb_scheduler.ApplicationConfiguration",
         scheduler, "configurationReloadInterval" if reload_enabled else "coordinator",
     )
+
+persistent_platform = [{"name": "pool", "value": "persistent-workers"}]
+persistent_queues = [
+    {"platform": persistent_platform, "sizeClasses": [0]},
+    {"instanceNamePrefix": "tenant", "platform": persistent_platform, "sizeClasses": [0]},
+]
+# Only the fork's scheduler can tell which actions use a persistent worker.
+scheduler = render_and_validate(
+    "persistent-workers-scheduler",
+    value_files=[ci_values],
+    inline_overrides={
+        "images": {"scheduler": {"repository": "example.com/bb-scheduler"}},
+        "persistentWorkers": {"enabled": True},
+        "scheduler": {"predeclaredPlatformQueues": persistent_queues},
+    },
+    scheduler_registry=fork_registry,
+)["scheduler.jsonnet"]
+expect_invalid(
+    "persistent-workers-on-stock-scheduler", "buildbarn.configuration.bb_scheduler.ApplicationConfiguration",
+    scheduler, "platformPropertyPresence",
+)
+
+# The published pool has to advertise what the scheduler sends it.
+pool = yaml.safe_load((
+    repo_root / "custom-values/rbeworkers/optional/persistent-workers/worker-persistent.yaml"
+).read_text())["spec"]
+generated = pool["config"]["generated"]
+route = scheduler["actionRouter"]["platformPropertyPresence"]["presentActionRouter"]["simple"]
+assert route["platformKeyExtractor"]["static"]["properties"] == generated["platformProperties"] == persistent_platform
+assert "persistentWorkers" in generated and "instanceNamePrefix" not in generated
+assert "query" not in pool["autoscaling"]["prometheus"], "the operator generates the query for the pool's queue"
+assert pool["autoscaling"]["prometheus"]["threshold"] == str(generated["concurrency"])
+print("PASS persistent worker pool matches the scheduler's route")
 
 # 11. Storage keepalive: the client keepalive on every shard client and the
 # enforcement policy on the storage listener must parse.
@@ -638,6 +746,137 @@ with_clients = {"storage": {
 assert storage_checksum({}) != storage_checksum(server_only), "the server keepalive policy must restart storage"
 assert storage_checksum(server_only) == storage_checksum(with_clients), "client-only settings must not restart storage"
 print("PASS storage-checksum: server policy restarts storage, client settings do not")
+
+# 14. storage.replication: the listed components, and only those, keep two
+# copies; frontends alone repair; every shard is asked for its failure domain
+# with the client settings of its own backend; and storage pods get their peers.
+# Without the fork's fields, every file still matches the stock schema. The
+# fork's own binaries check the fields themselves; this fixture cannot.
+fork_images = {"images": {
+    name: {"repository": f"registry.example/fork/{image}", "tag": "20261215T142201Z-68a2ce6"}
+    for name, image in (("storage", "bb-storage"), ("scheduler", "bb-scheduler"), ("worker", "bb-worker"), ("runnerInstaller", "bb-runner-installer"))
+}}
+# Reload, on by default with a fork scheduler, is another fork-only field;
+# turn it off so only the replication fields differ from the stock schema.
+replicated = {**fork_images, "scheduler": {"configurationReloadInterval": ""}, "storage": {
+    "replicas": 4,
+    "replication": {"enabled": True},
+    "grpcServers": {"keepaliveEnforcementPolicy": policy},
+    "grpcClient": {"keepalive": keepalive},
+}}
+
+
+def render_replicated(overrides, pod_name="storage-2"):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmpdir = pathlib.Path(tmpdir)
+        (tmpdir / "overrides.yaml").write_text(yaml.safe_dump(overrides))
+        output = subprocess.check_output(
+            ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn", "-f", str(ci_values), "-f", str(tmpdir / "overrides.yaml")],
+            text=True,
+        )
+        evaluated = {}
+        for obj in yaml.safe_load_all(output):
+            if not obj or obj.get("kind") != "ConfigMap" or obj["metadata"]["name"] not in ("buildbarn-config", "buildbarn-worker-config"):
+                continue
+            directory = tmpdir / obj["metadata"]["name"]
+            directory.mkdir()
+            for name, content in obj["data"].items():
+                (directory / name).write_text(content)
+            for name in obj["data"]:
+                if name in CONFIG_SPECS or obj["metadata"]["name"] == "buildbarn-worker-config" and name == "common.libsonnet":
+                    evaluated["worker" if name == "common.libsonnet" else name] = json.loads(_jsonnet.evaluate_file(
+                        str(directory / name),
+                        ext_vars={
+                            "POD_NAME": pod_name, "FAILURE_DOMAIN": "zone-a", "POD_IP": "10.0.0.1",
+                            "POD_NAMESPACE": "buildbarn", "K8S_LOCAL_NODE_IP": "10.0.0.2", "SERVICE_NAME": "bb-service",
+                            "DB_CONNECTION_STRING": "postgres://buildbarn:secret@postgres:5432/buildbarn",
+                            "BROWSER_OAUTH2_CLIENT_SECRET": "secret",
+                        },
+                    ))
+        return evaluated
+
+
+configs = render_replicated(replicated)
+addresses = {str(i): f"storage-{i}.storage.buildbarn:8981" for i in range(4)}
+for name, repairs in (("frontend.jsonnet", True), ("scheduler.jsonnet", False), ("worker", False)):
+    blocks = list(sharding_blocks(configs[name]))
+    assert blocks, name
+    for block in blocks:
+        assert block["replication"]["backendTimeout"] == "5s", (name, block)
+        assert block["replication"].get("repair") == (
+            {"maximumQueueSize": 100000, "concurrency": 16, "maximumConcurrencyPerShard": 4} if repairs else None
+        ), (name, block)
+        for key, shard in block["shards"].items():
+            assert shard["failureDomain"] == {"grpc": shard["backend"]["grpc"]["client"]}, (name, key, shard)
+            assert shard["backend"]["grpc"]["client"] == {"address": addresses[key], "keepalive": keepalive}, (name, key, shard)
+assert "chunkCache" in configs["worker"]["blobstore"]["contentAddressableStorage"], "worker chunk cache lost behind replication"
+for block in sharding_blocks(configs["browser.jsonnet"]):
+    assert "replication" not in block and all("failureDomain" not in shard for shard in block["shards"].values()), block
+
+storage = configs["storage.jsonnet"]
+assert storage["failureDomain"] == "zone-a"
+assert storage["peers"] == {
+    "self": "2",
+    "shards": {key: {"address": address, "keepalive": keepalive} for key, address in addresses.items()},
+}, storage["peers"]
+assert render_replicated(replicated, "storage-12")["storage.jsonnet"]["peers"]["self"] == "12"
+for name, store in storage_stores(configs).items():
+    assert store["persistent"]["minimumEpochInterval"] == "60s", (name, store)
+for name, store in storage_stores(defaults).items():
+    assert store["persistent"]["minimumEpochInterval"] == "300s", (name, store)
+for name in ("storage.jsonnet", "frontend.jsonnet", "scheduler.jsonnet", "browser.jsonnet"):
+    fqn, registry = CONFIG_SPECS[name]
+    validate_message(fqn, without_replication(configs[name]), registry, f"replication:{name}")
+    if name != "browser.jsonnet":
+        try:
+            validate_message(fqn, configs[name], registry, f"replication-not-upstream:{name}")
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError(f"{name}: the stock schema accepted the replication settings")
+
+undomained = render_replicated({**replicated, "storage": {**replicated["storage"], "failureDomain": {"source": "none"}}})
+assert "failureDomain" not in undomained["storage.jsonnet"] and "peers" in undomained["storage.jsonnet"]
+for block in sharding_blocks(undomained["frontend.jsonnet"]):
+    assert "replication" in block and all("failureDomain" not in shard for shard in block["shards"].values()), block
+
+# Turning replication on restarts storage once. Which components use it, and
+# their limits, then don't.
+checksum = storage_checksum(replicated)
+assert checksum != storage_checksum({**fork_images, "storage": {k: v for k, v in replicated["storage"].items() if k != "replication"}})
+without_peer_keepalive = {k: v for k, v in replicated["storage"].items() if k != "grpcClient"}
+for mode in ("full", "storage-only"):
+    ring = {**replicated, "deploymentMode": mode}
+    assert storage_checksum(ring) != storage_checksum({**ring, "storage": without_peer_keepalive}), (
+        f"changing peer keepalive must restart {mode} storage"
+    )
+for change in ({"components": ["frontend"]}, {"backendTimeout": "2s"}, {"repair": None}):
+    changed = {**replicated, "storage": {**replicated["storage"], "replication": {"enabled": True, **change}}}
+    assert storage_checksum(changed) == checksum, change
+print("PASS storage-replication: two copies in the listed components, peers in storage")
+
+# Repair settings belong to the frontend. All other workloads, including the
+# worker pool ConfigMap watched by the operator, must stay identical.
+def render_repair_settings(repair):
+    values = {
+        **replicated,
+        "persistentWorkers": {"enabled": True},
+        "storage": {**replicated["storage"], "replication": {"enabled": True, "repair": repair}},
+    }
+    output = subprocess.check_output(
+        ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn", "-f", str(ci_values), "-f", "-"],
+        input=yaml.safe_dump(values), text=True,
+    )
+    return {(obj["kind"], obj["metadata"]["name"]): obj for obj in yaml.safe_load_all(output) if obj}
+
+
+before = render_repair_settings(None)
+after = render_repair_settings({"concurrency": 8, "maximumQueueSize": 1000, "maximumConcurrencyPerShard": 2})
+main_config = ("ConfigMap", "buildbarn-config")
+assert set(before) == set(after)
+assert {key for key in before if before[key] != after[key]} == {main_config, ("Deployment", "frontend")}
+assert {name for name, value in before[main_config]["data"].items() if after[main_config]["data"][name] != value} == {"frontend.jsonnet"}
+print("PASS storage-replication: changing frontend repair rolls only the frontend")
 
 print("All Buildbarn Jsonnet configurations validated against protobuf descriptors.")
 PY

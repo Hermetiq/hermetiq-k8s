@@ -138,7 +138,7 @@
     },
     "olap": {
       "type": "object",
-      "description": "Optional BigQuery analytics store, provisioned by the OpenTofu module in iac/gcp-analytics.",
+      "description": "Optional analytics stores: BigQuery, provisioned by the OpenTofu module in iac/gcp-analytics, and ClickHouse (preview), whose schema dbadmin applies.",
       "additionalProperties": false,
       "properties": {
         "bigquery": {
@@ -192,6 +192,265 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                }
+              }
+            }
+          }
+        },
+        "clickhouse": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            },
+            "database": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "user": {
+              "type": "string"
+            },
+            "password": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "existingSecret": {
+                  "type": "string"
+                },
+                "existingSecretKey": {
+                  "type": "string"
+                }
+              }
+            },
+            "reader": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "user": {
+                  "type": "string"
+                },
+                "password": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "existingSecret": {
+                      "type": "string"
+                    },
+                    "existingSecretKey": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "topology": {
+              "type": "string",
+              "enum": [
+                "single",
+                "cloud"
+              ]
+            },
+            "caCertificate": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "existingSecret": {
+                  "type": "string"
+                },
+                "existingSecretKey": {
+                  "type": "string"
+                }
+              }
+            },
+            "serveReads": {
+              "type": "boolean"
+            },
+            "projects": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "shadow": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sampleRate": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "projects": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "maxWindow": {
+                  "type": "string",
+                  "pattern": "^$|^([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h|d))+$"
+                }
+              }
+            },
+            "alerts": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "groupBy": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z_][a-zA-Z0-9_.]*$",
+                    "not": {
+                      "enum": [
+                        "backend",
+                        "family",
+                        "status"
+                      ]
+                    }
+                  }
+                },
+                "namespaceOverride": {
+                  "type": "string"
+                },
+                "labels": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "ship": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "schedule": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "closedDuration": {
+                  "type": "string",
+                  "pattern": "^$|^([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+$"
+                },
+                "workMem": {
+                  "type": "string",
+                  "pattern": "^$|^[1-9][0-9]*(kB|MB|GB|TB)$"
+                },
+                "parallelWorkers": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1024
+                },
+                "automountServiceAccountToken": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "startingDeadlineSeconds": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "activeDeadlineSeconds": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "backoffLimit": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "resources": {
+                  "type": "object"
+                },
+                "nodeSelector": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "tolerations": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "parity": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "suspend": {
+                  "type": "boolean"
+                },
+                "schedule": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "family": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "invocations",
+                    "tests",
+                    "targets",
+                    "cache",
+                    "remote_actions",
+                    "build_details",
+                    "timeseries"
+                  ]
+                },
+                "automountServiceAccountToken": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "startingDeadlineSeconds": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "activeDeadlineSeconds": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "backoffLimit": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "resources": {
+                  "type": "object"
+                },
+                "nodeSelector": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "tolerations": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 }
               }
             }
@@ -808,6 +1067,14 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "closedDuration": {
+          "type": "string",
+          "description": "Optional positive Go duration after a build finishes before it is counted. Empty omits the flag for older images; supporting images default to 2h.",
+          "pattern": "^$|^([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+$",
+          "not": {
+            "pattern": "^(0+(\\.0+)?(ns|us|ms|s|m|h))+$"
+          }
         },
         "shortSchedule": {
           "type": "string"
@@ -2012,6 +2279,51 @@
               }
             }
           }
+        }
+      }
+    },
+    "indexProvisioning": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "backoffLimit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "activeDeadlineSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ttlSecondsAfterFinished": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "env": {
+          "type": "object"
+        },
+        "automountServiceAccountToken": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "resources": {
+          "type": "object"
+        },
+        "nodeSelector": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "tolerations": {
+          "type": [
+            "array",
+            "null"
+          ]
         }
       }
     }

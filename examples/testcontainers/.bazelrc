@@ -18,3 +18,6 @@
 # build:rbe --tls_client_key=...
 #
 # Then: `bazel test --config=rbe //...`
+
+# Your endpoint, credentials and --config=rbe block (git-ignored).
+try-import %workspace%/user.bazelrc

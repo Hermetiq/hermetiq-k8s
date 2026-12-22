@@ -23,6 +23,7 @@
   "getInvocationTimeseries": "30s",
   "getTrendsAgg": "2m",
   "getProjectActivity": "2m",
+  "getLeaderboard": "2m",
   "getFailedActions": "2m",
   "getFlakyActions": "2m",
   "getInvocationTrends": "1m",

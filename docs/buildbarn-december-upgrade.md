@@ -1,7 +1,10 @@
 # Qualifying the December 2026 Buildbarn images
 
-This candidate updates the upstream Buildbarn images and the chart's configuration
-schema fixture. Qualification spans three PRs: this chart change,
+This candidate updates the upstream remote-asset and portal images and the chart's
+configuration schema fixture. The chart keeps main's coordinated Hermetiq fork
+images for storage, scheduler, worker and runner-installer. Those defaults support
+storage HA, scheduler handover and persistent workers; replacing them with the
+older upstream candidate would remove that functionality. Qualification spans three PRs: this chart change,
 [cloud-native #1566](https://github.com/Hermetiq/cloud-native/pull/1566), and
 [buildbarn-forms #151](https://github.com/Hermetiq/buildbarn-forms/pull/151).
 The backend descriptor and forms schema must match so the Config Editor can
@@ -13,10 +16,15 @@ Do not publish or deploy this change as an independent Buildbarn image bump.
 
 | Components | Upstream release |
 | --- | --- |
-| Storage, frontend, JWKS sync | `20261204T144057Z-12a331c` |
-| Scheduler, worker, runner-installer | `20261210T165730Z-ce0f233` |
+| Storage, frontend, JWKS sync | Hermetiq fork `v1.2.0-beta.1` (unchanged) |
+| Scheduler, worker, runner-installer | Hermetiq fork `v1.2.0-beta.1` (unchanged) |
 | Remote asset | `20261209T003011Z-14fbab0` |
 | Portal | `20261211T134819Z-96a729e` |
+
+The upstream schema snapshot uses storage `12a331c` and remote-execution
+`ce0f233`. Both are ancestors of the maintained Hermetiq forks; these source pins
+do not select the chart's default images. The native macOS example continues to
+use a matching upstream worker/runner pair from `ce0f233`.
 
 The legacy browser stays at `20260903T094142Z-6d856c8`. The configuration
 changes in this set add optional fields; existing chart values do not need new
@@ -32,7 +40,22 @@ update both binaries from the same remote-execution release. The custom runner
 container's OS/toolchain image can stay unchanged when `bb_runner` is injected
 by the runner-installer; check any image that embeds the binary itself.
 
+## Helm validation before cluster testing
+
+Run all three chart lint/template/schema/unit-test gates from the exact tracked
+PR tree, including `helm unittest charts/buildbarn` and the full
+`charts/buildbarn/tests/config_schema_test.sh` profile matrix. CI must also pass
+the storage/frontend shutdown and browser gateway integration jobs. Render the
+actual test-cluster values and review the diff for image changes, worker/runner
+pairing, persistent-worker routing, storage HA and scheduler handover settings.
+Helm render and unit tests do not prove the running images accept the config.
+
 ## Manual test before merging
+
+The user schedules the test-cluster maintenance window and decides when these
+PRs merge. Do not merge, publish, or perform a live upgrade during branch/CI
+refresh. Complete and record the following test-cluster qualification before
+merging; downtime is expected when changing the live Buildbarn images.
 
 Use the test environment, not the automatic merge-to-main dev deployment, to
 qualify all three PRs. Record the exact candidate commits and immutable image

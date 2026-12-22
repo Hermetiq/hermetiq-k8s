@@ -111,6 +111,7 @@ spec:
               value: {{ $proxy.otel.serviceName | quote }}
             - name: OTEL_INTERVAL
               value: {{ $proxy.otel.interval | quote }}
+            {{- include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" $proxy.resources "env" $proxy.env) | nindent 12 }}
             {{- range $name, $value := $proxy.env }}
             - name: {{ $name }}
               value: {{ tpl (toString $value) $ | quote }}
@@ -146,15 +147,16 @@ spec:
             preStop:
               sleep:
                 {{- if $proxy.enabled }}
-                # The proxy can open backend RPCs until its own drain ends.
-                # Keep its backend serving for the entire bounded RPC window.
-                seconds: {{ add $shutdown.drainDelaySeconds $shutdown.rpcGracePeriodSeconds 5 }}
+                # The proxy opens backend RPCs until it stops accepting calls.
+                # Active RPCs finish during the backend's own graceful stop.
+                seconds: {{ add $shutdown.drainDelaySeconds 5 }}
                 {{- else }}
                 seconds: {{ $shutdown.drainDelaySeconds }}
                 {{- end }}
-          {{- if or .Values.tracing.enabled .Values.frontend.env }}
+          {{- if or .Values.tracing.enabled .Values.frontend.env (include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.frontend.resources "env" .Values.frontend.env)) }}
           env:
             {{- include "buildbarn.tracingEnv" (dict "root" . "serviceName" "frontend") | nindent 12 }}
+            {{- include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.frontend.resources "env" .Values.frontend.env) | nindent 12 }}
             {{- range $name, $value := .Values.frontend.env }}
             - name: {{ $name }}
               value: {{ tpl (toString $value) $ | quote }}

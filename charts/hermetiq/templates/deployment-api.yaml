@@ -142,6 +142,15 @@ spec:
           secret:
             secretName: {{ required "otel.mtls.secretName is required when otel.mtls.enabled=true" .Values.otel.mtls.secretName }}
         {{- end }}
+        {{- $clickhouse := (.Values.olap | default dict).clickhouse | default dict }}
+        {{- with (and $clickhouse.enabled (dig "caCertificate" "existingSecret" "" $clickhouse)) }}
+        - name: clickhouse-ca
+          secret:
+            secretName: {{ . | quote }}
+            items:
+              - key: {{ dig "caCertificate" "existingSecretKey" "ca.crt" $clickhouse | quote }}
+                path: ca.crt
+        {{- end }}
       containers:
         {{- include "hermetiq-core.grpcAuthProxyContainer" (dict "root" . "authProxy" .Values.api.authProxy "resources" .Values.api.resources.authProxy "roleEnv" (include "hermetiq-core.apiAuthProxyRoleEnv" .)) | nindent 8 }}
         - name: api
@@ -178,6 +187,9 @@ spec:
 {{- . | nindent 12 }}
 {{- end }}
 {{- with include "hermetiq-core.olapBigQueryEnv" (dict "root" $ "env" .Values.api.env) | trim }}
+{{- . | nindent 12 }}
+{{- end }}
+{{- with include "hermetiq-core.olapClickHouseApiEnv" (dict "root" $ "env" .Values.api.env) | trim }}
 {{- . | nindent 12 }}
 {{- end }}
             {{- if not (hasKey .Values.api.env "MCP_EXPOSE_USER_IDENTITIES") }}
@@ -529,6 +541,11 @@ spec:
             {{- if .Values.otel.mtls.enabled }}
             - name: otel-exporter-client-mtls
               mountPath: {{ .Values.otel.mtls.mountPath }}
+              readOnly: true
+            {{- end }}
+            {{- if and $clickhouse.enabled (dig "caCertificate" "existingSecret" "" $clickhouse) }}
+            - name: clickhouse-ca
+              mountPath: /etc/hermetiq/clickhouse-ca
               readOnly: true
             {{- end }}
           resources:

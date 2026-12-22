@@ -1,0 +1,10 @@
+# Apply after either application's environment values. Both releases attach to
+# the Gateway in their namespace. See docs/kgateway.md for the HTTPS listener.
+routing:
+  provider: gateway
+gateway:
+  enabled: true
+  name: hermetiq-gateway
+  policies: kgateway
+  clientTrafficPolicy:
+    enabled: false

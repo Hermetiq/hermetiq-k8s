@@ -156,6 +156,12 @@ Call with (dict "root" $ "workload" .Values.<workload>).
 {{- end -}}
 {{- define "buildbarn.workerConfigName" -}}buildbarn-worker-config{{- end -}}
 
+{{/* "true" when the scheduler routes to persistent worker pools. `helm upgrade
+     --reuse-values` from a chart without persistentWorkers leaves it unset. */}}
+{{- define "buildbarn.persistentWorkersEnabled" -}}
+{{- if and (include "buildbarn.fullDeployment" .) (default (dict) .Values.persistentWorkers).enabled -}}true{{- end -}}
+{{- end -}}
+
 {{/* storage.sharding.extraConfig maps a component (frontend, scheduler,
      worker, browser, remoteAsset, portal) to extra fields merged into that
      component's client sharding blocks, for images built with sharding fields
@@ -174,11 +180,55 @@ Call with (dict "root" $ "workload" .Values.<workload>).
 {{- if include "buildbarn.shardingExtraFor" (dict "root" $root "component" $component) -}}true{{- end -}}
 {{- end -}}
 {{- end -}}
+{{/* storage.replication: two copies of every item on two storage shards.
+     `helm upgrade --reuse-values` can arrive without the key. */}}
+{{- define "buildbarn.replicationEnabled" -}}
+{{- if (default (dict) .Values.storage.replication).enabled -}}true{{- end -}}
+{{- end -}}
+{{/* Whether one component keeps two copies. The storage config checksum
+     renders common.libsonnet with an empty component list, so that client
+     settings do not restart storage. */}}
+{{- define "buildbarn.replicationFor" -}}
+{{- if and (include "buildbarn.fullDeployment" .root) (include "buildbarn.replicationEnabled" .root) -}}
+{{- if has .component (default (list) .root.Values.storage.replication.components) -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- define "buildbarn.replicationClientsEnabled" -}}
+{{- $root := . -}}
+{{- range $component := list "frontend" "scheduler" "worker" -}}
+{{- if include "buildbarn.replicationFor" (dict "root" $root "component" $component) -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+{{/* Render the selected component's settings in its own config. Changing
+     frontend repair limits must not restart the scheduler or worker pools. */}}
+{{- define "buildbarn.replicationConfig" -}}
+{{- $replication := .root.Values.storage.replication -}}
+{{- $block := dict "backendTimeout" $replication.backendTimeout -}}
+{{- if and (eq .component "frontend") $replication.repair -}}
+{{- $_ := set $block "repair" (dict "maximumQueueSize" (int64 $replication.repair.maximumQueueSize) "concurrency" (int64 $replication.repair.concurrency) "maximumConcurrencyPerShard" (int64 $replication.repair.maximumConcurrencyPerShard)) -}}
+{{- end -}}
+{{- toJson $block -}}
+{{- end -}}
+{{- define "buildbarn.failureDomainSource" -}}
+{{- default "podLabel" (default (dict) .Values.storage.failureDomain).source -}}
+{{- end -}}
+{{- define "buildbarn.failureDomainTopologyKey" -}}
+{{- default "topology.kubernetes.io/zone" (default (dict) .Values.storage.failureDomain).topologyKey -}}
+{{- end -}}
+{{/* How often storage syncs to disk. A crashed pod loses its writes since the
+     last sync; with two copies those items are down to one, so sync more
+     often. */}}
+{{- define "buildbarn.storage.epochInterval" -}}
+{{- if include "buildbarn.replicationEnabled" . -}}60s{{- else -}}300s{{- end -}}
+{{- end -}}
 {{/* The Jsonnet expression a component config binds to `common`: the shared
-     common.libsonnet, or its withShardingExtra view for a component with an
-     entry in storage.sharding.extraConfig. */}}
+     common.libsonnet, or its withReplication or withShardingExtra view for a
+     component in storage.replication.components or with an entry in
+     storage.sharding.extraConfig. */}}
 {{- define "buildbarn.commonImport" -}}
-{{- if include "buildbarn.shardingExtraFor" . -}}
+{{- if include "buildbarn.replicationFor" . -}}
+(import 'common.libsonnet').withReplication({{ include "buildbarn.replicationConfig" . }})
+{{- else if include "buildbarn.shardingExtraFor" . -}}
 (import 'common.libsonnet').withShardingExtra('{{ .component }}')
 {{- else -}}
 import 'common.libsonnet'
@@ -201,6 +251,11 @@ import 'common.libsonnet'
 // sharding blocks with those fields merged in.
 (
 {{ end -}}
+{{- $workerReplication := include "buildbarn.replicationFor" (dict "root" . "component" "worker") -}}
+{{- if $workerReplication -}}
+// storage.replication lists workers, so they keep two copies of every item.
+(
+{{ end -}}
 {{ tpl (.Files.Get "files/config/common.libsonnet") . }}
 {{- if gt (int64 $chunkCache.cacheSize) 0 }}
 + {
@@ -219,6 +274,9 @@ import 'common.libsonnet'
 {{- end -}}
 {{- if $workerShardingExtra }}
 ).withShardingExtra('worker')
+{{- end -}}
+{{- if $workerReplication }}
+).withReplication({{ include "buildbarn.replicationConfig" (dict "root" . "component" "worker") }})
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -242,20 +300,22 @@ import 'common.libsonnet'
 {{/* The storage pods' config checksum, given the root context and `shards`,
      the shard count from buildbarn.storageChecksumShards. storage.jsonnet
      reads only maximumMessageSizeBytes and global from common.libsonnet, so
-     the settings that change only the clients' side of it are rendered out
-     before hashing: storage.grpcClient.keepalive and
-     storage.sharding.extraConfig are removed, and the shard list is rendered
-     with `shards` entries instead of storage.replicas. Turning on a client
-     setting or adding a shard must not restart every storage shard. Rendering
-     the file this way, rather than hashing only what storage reads, keeps the
-     checksum of a release that sets neither client setting unchanged, so
-     upgrading the chart does not restart storage either. */}}
+     client-only settings are removed before hashing. Replicated storage also
+     dials peers using storage.grpcClient.keepalive, so a change to keepalive
+     must roll those pods. The pinned count covers the client shard list and
+     storage.jsonnet's peer list. Existing pods learn of an added shard on
+     their next restart. Keeping the original render for single-copy storage
+     preserves existing releases' checksums. */}}
 {{- define "buildbarn.storageConfigChecksum" -}}
 {{- $root := .root -}}
 {{- $values := deepCopy $root.Values -}}
 {{- $storage := default (dict) $values.storage -}}
-{{- $_ := set $storage "grpcClient" (omit (default (dict) $storage.grpcClient) "keepalive") -}}
-{{- $_ = set $storage "sharding" (dict) -}}
+{{- $_ := set $storage "sharding" (dict) -}}
+{{- if include "buildbarn.replicationEnabled" $root -}}
+{{- $_ = set $storage "replication" (dict "enabled" true "components" (list)) -}}
+{{- else -}}
+{{- $_ = set $storage "grpcClient" (omit (default (dict) $storage.grpcClient) "keepalive") -}}
+{{- end -}}
 {{- $_ = set $storage "replicas" (int .shards) -}}
 {{- $_ = set $values "storage" $storage -}}
 {{- $view := dict "Values" $values "Files" $root.Files "Release" $root.Release "Chart" $root.Chart "Capabilities" $root.Capabilities "Template" $root.Template -}}
@@ -1026,6 +1086,10 @@ invocationKeyExtractors: [
   { correlatedInvocationsId: {} },
   { toolInvocationId: {} },
 ],
+{{ include "buildbarn.schedulerSizeClassAnalyzer" . }}
+{{- end -}}
+
+{{- define "buildbarn.schedulerSizeClassAnalyzer" -}}
 initialSizeClassAnalyzer: {
   defaultExecutionTimeout: {{ .Values.scheduler.defaultExecutionTimeout | quote }},
   maximumExecutionTimeout: {{ .Values.scheduler.maximumExecutionTimeout | quote }},
@@ -1566,6 +1630,77 @@ non-blank character is #.
 */}}
 {{- define "buildbarn.cdc.stripComments" -}}
 {{- regexReplaceAll "(?m)^[ \\t]*#.*$" (regexReplaceAll "(?m)//.*$" (regexReplaceAll "(?s)/\\*.*?\\*/" (toString .) "") "") "" -}}
+{{- end -}}
+
+{{/*
+"true" when images.scheduler is upstream Buildbarn's bb-scheduler rather than
+Hermetiq's fork. Upstream's parses its configuration strictly, so it rejects
+the fork-only options: configuration reload, handover and the persistent
+worker router.
+*/}}
+{{- define "buildbarn.upstreamSchedulerImage" -}}
+{{- $repo := include "buildbarn.rewriteImageRepository" (dict "repository" .Values.images.scheduler.repository "registry" (default (dict) .Values.global).imageRegistry) -}}
+{{- $digest := trimPrefix "@" (default "" .Values.images.scheduler.digest) -}}
+{{- if or (eq .Values.images.scheduler.repository "ghcr.io/buildbarn/bb-scheduler") (hasSuffix "/buildbarn/bb-scheduler" $repo) (eq $digest "sha256:f8ff583267708354d2550e43c3b89c358d6e0c28fa5f4216521275b431db9fa8") -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+The scheduler's configuration reload interval, or "" when reload is off.
+scheduler.configurationReloadInterval "auto" (the default) is 30s with
+Hermetiq's scheduler image, which supports reload, and off with upstream's
+or with a fork image built without CDC support (handover.cdcCompatibleFork
+false). Any other value is used as given; "" turns reload off.
+*/}}
+{{- define "buildbarn.schedulerReloadInterval" -}}
+{{- $interval := toString (default "" .Values.scheduler.configurationReloadInterval) -}}
+{{- if eq $interval "auto" -}}
+{{- if and (not (include "buildbarn.upstreamSchedulerImage" .)) .Values.scheduler.handover.cdcCompatibleFork -}}30s{{- end -}}
+{{- else -}}
+{{- $interval -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+A Kubernetes memory quantity ("3Gi", "512Mi", "2G", "1073741824") in bytes,
+or "" when it isn't one.
+*/}}
+{{- define "buildbarn.quantityBytes" -}}
+{{- $q := toString . -}}
+{{- $match := regexFind "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|Pi|k|K|M|G|T|P)?$" $q -}}
+{{- if $match -}}
+{{- $number := regexFind "^[0-9]+(\\.[0-9]+)?" $q -}}
+{{- $unit := trimPrefix $number $q -}}
+{{- $scale := dict "" 1.0 "Ki" 1024.0 "Mi" 1048576.0 "Gi" 1073741824.0 "Ti" 1099511627776.0 "Pi" 1125899906842624.0 "k" 1000.0 "K" 1000.0 "M" 1000000.0 "G" 1000000000.0 "T" 1000000000000.0 "P" 1000000000000000.0 -}}
+{{- printf "%.0f" (mulf (float64 $number) (index $scale $unit)) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+A GOMEMLIMIT env entry for a Go container: goMemLimitPercent of the
+container's resources.limits.memory, in MiB. Go reads its CPU limit from the
+container's cgroup but not its memory limit, so without this the garbage
+collector doesn't hold the heap under the limit and the container is
+OOMKilled first. Empty when goMemLimitPercent is 0, the container has no
+memory limit, or its env already sets GOMEMLIMIT (a map or a list of
+name/value entries). Call with (dict "root" $ "resources" ... "env" ...).
+*/}}
+{{- define "buildbarn.goMemLimitEnv" -}}
+{{- $percent := int (default 0 .root.Values.goMemLimitPercent) -}}
+{{- $limit := ((.resources | default dict).limits | default dict).memory -}}
+{{- $explicit := false -}}
+{{- if kindIs "map" .env -}}
+{{- $explicit = hasKey .env "GOMEMLIMIT" -}}
+{{- else if kindIs "slice" .env -}}
+{{- range .env -}}{{- if eq (toString .name) "GOMEMLIMIT" -}}{{- $explicit = true -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- if and (gt $percent 0) $limit (not $explicit) -}}
+{{- $bytes := include "buildbarn.quantityBytes" $limit -}}
+{{- if $bytes -}}
+{{- $mib := div (mul (int64 $bytes) $percent) (mul 100 1048576) -}}
+- name: GOMEMLIMIT
+  value: {{ printf "%dMiB" $mib | quote }}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{/* Upstream b8de922 (2026-12-06 13:04:04 UTC) changes the worker/runner RPC.

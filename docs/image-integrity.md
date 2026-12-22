@@ -46,8 +46,9 @@ cosign verify --key image-signing.pub \
 ```
 
 The release signing implementation covers `bep-nats`, `grpc-auth-proxy`,
-`grpc-cache-proxy`, `prompt-runtime`, `hermetiq-web-ui`, and
-`bb-worker-operator`. Key publication does not retroactively sign historical
+`grpc-cache-proxy`, `prompt-runtime`, `hermetiq-web-ui`, `bb-worker-operator`,
+and, from `v1.2.0-beta.1`, the Buildbarn chart's default `bb-storage`,
+`bb-scheduler`, `bb-worker` and `bb-runner-installer` images. Key publication does not retroactively sign historical
 versions. Verify the exact digest you deploy. Third-party mirrors and other
 images in the public registry are not covered by that release implementation.
 

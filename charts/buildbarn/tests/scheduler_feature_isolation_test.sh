@@ -31,7 +31,10 @@ def render(values):
     }
 
 
-baseline = render({})
+# configurationReloadInterval defaults to auto, which is 30s with the chart's
+# scheduler image; compare dormant hooks against reload turned off.
+assert render({}) == render({"scheduler": {"configurationReloadInterval": "30s"}}), "auto is not 30s with the default scheduler image"
+baseline = render({"scheduler": {"configurationReloadInterval": ""}})
 dormant = render({"scheduler": {
     "configurationReloadInterval": "",
     "handover": {

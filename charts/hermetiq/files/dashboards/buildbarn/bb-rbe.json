@@ -2233,6 +2233,834 @@
       ],
       "title": "Total write size",
       "type": "heatmap"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 83
+      },
+      "id": 31,
+      "panels": [],
+      "title": "Persistent workers",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+      },
+      "description": "Actions completed by a compiler (or other build tool) that stays running between actions.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "No data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          },
+          "unit": "locale"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 84
+      },
+      "id": 32,
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.0.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"ExecuteInPersistentWorker\",grpc_code=\"OK\"}[$__range]))",
+          "format": "time_series",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "title": "Actions in persistent workers",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+      },
+      "description": "Actions completed in persistent workers, as a share of all actions the selected pools completed.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "No data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 84
+      },
+      "id": 33,
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.0.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "(sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"ExecuteInPersistentWorker\",grpc_code=\"OK\"}[$__range])) or 0 * sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.Runner\",grpc_method=\"Run\",grpc_code=\"OK\"}[$__range]))) / (((sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"ExecuteInPersistentWorker\",grpc_code=\"OK\"}[$__range])) or vector(0)) + (sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.Runner\",grpc_method=\"Run\",grpc_code=\"OK\"}[$__range])) or vector(0))) > 0)",
+          "format": "time_series",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "title": "Share of all actions",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+      },
+      "description": "One starts when no idle persistent worker matches the action.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "No data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          },
+          "unit": "locale"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 84
+      },
+      "id": 34,
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.0.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"CreateSession\",grpc_code=\"OK\"}[$__range]))",
+          "format": "time_series",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "title": "Persistent workers started",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+      },
+      "description": "How often each one was reused. Near 1 means they are replaced before they are reused: raise maximumPersistentWorkers.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "noValue": "No data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 84
+      },
+      "id": 35,
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.0.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"ExecuteInPersistentWorker\",grpc_code=\"OK\"}[$__range])) / (sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"CreateSession\",grpc_code=\"OK\"}[$__range])) > 0)",
+          "format": "time_series",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "title": "Actions per persistent worker",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 88
+      },
+      "id": 36,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "12.0.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"ExecuteInPersistentWorker\",grpc_code=\"OK\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)",
+          "format": "time_series",
+          "legendFormat": "persistent",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.Runner\",grpc_method=\"Run\",grpc_code=\"OK\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)",
+          "format": "time_series",
+          "legendFormat": "ordinary",
+          "refId": "B"
+        }
+      ],
+      "title": "Action rate",
+      "type": "timeseries",
+      "description": "Ordinary actions start a new process each time."
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 88
+      },
+      "id": 37,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "12.0.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "clamp_min(sum(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"CreateSession\",grpc_code=\"OK\"}) by (kubernetes_service) - (sum(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"CloseSession\",grpc_code=\"OK\"}) by (kubernetes_service) or sum(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"CreateSession\",grpc_code=\"OK\"}) by (kubernetes_service) * 0) - (sum(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"ExecuteInPersistentWorker\",grpc_code=\"NotFound\"}) by (kubernetes_service) or sum(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"CreateSession\",grpc_code=\"OK\"}) by (kubernetes_service) * 0), 0)",
+          "format": "time_series",
+          "legendFormat": "{{kubernetes_service}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Persistent workers running",
+      "type": "timeseries",
+      "description": "Started minus stopped, per pool. One that exited on its own is counted until the next action that would have used it."
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 88
+      },
+      "id": 38,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "12.0.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "histogram_quantile(0.5, sum(avg_over_time(grpc_method_grpc_service_kubernetes_service_le:grpc_client_handling_seconds_bucket:irate1m{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"ExecuteInPersistentWorker\"}[$__rate_interval])) by (le))",
+          "format": "time_series",
+          "legendFormat": "persistent p50",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "histogram_quantile(0.95, sum(avg_over_time(grpc_method_grpc_service_kubernetes_service_le:grpc_client_handling_seconds_bucket:irate1m{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"ExecuteInPersistentWorker\"}[$__rate_interval])) by (le))",
+          "format": "time_series",
+          "legendFormat": "persistent p95",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "histogram_quantile(0.5, sum(avg_over_time(grpc_method_grpc_service_kubernetes_service_le:grpc_client_handling_seconds_bucket:irate1m{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.Runner\",grpc_method=\"Run\"}[$__rate_interval])) by (le))",
+          "format": "time_series",
+          "legendFormat": "ordinary p50",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "histogram_quantile(0.95, sum(avg_over_time(grpc_method_grpc_service_kubernetes_service_le:grpc_client_handling_seconds_bucket:irate1m{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.Runner\",grpc_method=\"Run\"}[$__rate_interval])) by (le))",
+          "format": "time_series",
+          "legendFormat": "ordinary p95",
+          "refId": "D"
+        }
+      ],
+      "title": "Action duration",
+      "type": "timeseries",
+      "description": "How long the runner took per action. Persistent and ordinary actions are different work, so compare trends."
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 96
+      },
+      "id": 39,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "12.0.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"CreateSession\",grpc_code=\"OK\"}[$__interval]))",
+          "format": "time_series",
+          "legendFormat": "started",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_method=\"CloseSession\",grpc_code=\"OK\"}[$__interval]))",
+          "format": "time_series",
+          "legendFormat": "stopped",
+          "refId": "B"
+        }
+      ],
+      "interval": "1m",
+      "title": "Persistent workers started and stopped",
+      "type": "timeseries",
+      "description": "Many of both means they keep replacing each other."
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 96
+      },
+      "id": 40,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "12.0.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__HERMETIQ_METRICS_DATASOURCE_UID__"
+          },
+          "expr": "sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_code!=\"OK\"}[$__rate_interval])) by (grpc_method, grpc_code) / ($__rate_interval_ms / 1000) or on() label_replace(0 * sum(increase(grpc_client_handled_total{namespace=\"$namespace\",kubernetes_service=~\"$kubernetes_service\",grpc_service=\"buildbarn.runner.PersistentRunner\",grpc_code=\"OK\"}[$__rate_interval])) / ($__rate_interval_ms / 1000), \"grpc_code\", \"no failures\", \"\", \"\")",
+          "format": "time_series",
+          "legendFormat": "{{grpc_method}} {{grpc_code}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Persistent worker calls that failed",
+      "type": "timeseries",
+      "description": "By gRPC code. NotFound means the persistent worker had exited and the action is sent to a new one. A compile error is a successful call."
     }
   ],
   "preload": false,
