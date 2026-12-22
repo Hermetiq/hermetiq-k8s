@@ -463,6 +463,9 @@
   {{- if not $olapClickHouse.enabled -}}
     {{- fail "clickhouseCluster.enabled deploys the ClickHouse server for olap.clickhouse; set olap.clickhouse.enabled=true too" -}}
   {{- end -}}
+  {{- if ne (include "hermetiq-core.namespace" .) .Release.Namespace -}}
+    {{- fail (printf "clickhouseCluster.enabled deploys ClickHouse in the release namespace %q, but namespaceOverride places Hermetiq in %q, and both read the same password Secrets; leave namespaceOverride empty and install the release in the namespace you want, or run ClickHouse yourself and set olap.clickhouse.url" .Release.Namespace (include "hermetiq-core.namespace" .)) -}}
+  {{- end -}}
   {{- if $olapClickHouse.url -}}
     {{- fail "olap.clickhouse.url must be empty with clickhouseCluster.enabled=true: the chart points it at the ClickHouse server it deploys" -}}
   {{- end -}}

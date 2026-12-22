@@ -1626,8 +1626,10 @@ Install these once per Kubernetes cluster, before the chart:
    CRDs as ordinary templates, so a single release couldn't create a
    `ClickHouseCluster` on its first install.
 
-Then create the users' passwords in the chart's namespace. The server reads
-them from these Secrets, and the Hermetiq workloads from the same ones:
+Then create the users' passwords in the release namespace. The server reads
+them from these Secrets, and the Hermetiq workloads from the same ones. The
+cluster chart always deploys into the release namespace, so the install fails
+if `namespaceOverride` names a different one:
 
 ```bash
 kubectl -n hermetiq create secret generic clickhouse-writer \

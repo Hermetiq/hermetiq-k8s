@@ -199,6 +199,21 @@ tests:
         failedTemplate:
           errorPattern: "clickhouseCluster.enabled deploys the ClickHouse server for olap.clickhouse"
 
+  - it: refuses a namespaceOverride that separates Hermetiq from the server
+    set:
+      namespaceOverride: app-ns
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorPattern: 'deploys ClickHouse in the release namespace "analytics", but namespaceOverride places Hermetiq in "app-ns"'
+
+  - it: accepts a namespaceOverride equal to the release namespace
+    set:
+      namespaceOverride: analytics
+    asserts:
+      - template: templates/validate.yaml
+        notFailedTemplate: {}
+
   - it: refuses an olap.clickhouse.url of its own
     set:
       olap.clickhouse.url: http://elsewhere:8123
