@@ -1,0 +1,253 @@
+suite: ClickHouse server deployed with the operator (clickhouseCluster)
+templates:
+  - templates/job-clickhouse-schema.yaml
+  - templates/job-schema-bootstrap.yaml
+  - templates/networkpolicy-clickhouse.yaml
+  - templates/deployment-api.yaml
+  - templates/cronjobs.yaml
+  - templates/validate.yaml
+  - charts/clickhouseCluster/templates/clickhouse-cluster.yaml
+  - charts/clickhouseCluster/templates/keeper-cluster.yaml
+release:
+  name: hermetiq
+  namespace: analytics
+values:
+  - ../ci-values/ci.yaml
+set:
+  images.bepNats.apiTag: v1.2.0
+  images.bepNats.bootstrapTag: v1.2.0
+  olap.clickhouse:
+    enabled: true
+    password:
+      existingSecret: clickhouse-writer
+    reader:
+      user: hermetiq_reader
+      password:
+        existingSecret: clickhouse-reader
+  clickhouseCluster.enabled: true
+tests:
+  - it: deploys nothing by default
+    set:
+      olap.clickhouse.enabled: false
+      clickhouseCluster.enabled: false
+    asserts:
+      - template: templates/job-clickhouse-schema.yaml
+        hasDocuments:
+          count: 0
+      - template: templates/networkpolicy-clickhouse.yaml
+        hasDocuments:
+          count: 0
+
+  - it: renders one ClickHouse server with its Keeper, pinned by digest
+    asserts:
+      - template: charts/clickhouseCluster/templates/clickhouse-cluster.yaml
+        isKind:
+          of: ClickHouseCluster
+      - template: charts/clickhouseCluster/templates/clickhouse-cluster.yaml
+        equal:
+          path: metadata.name
+          value: hermetiq
+      - template: charts/clickhouseCluster/templates/clickhouse-cluster.yaml
+        equal:
+          path: spec.shards
+          value: 1
+      - template: charts/clickhouseCluster/templates/clickhouse-cluster.yaml
+        equal:
+          path: spec.replicas
+          value: 1
+      - template: charts/clickhouseCluster/templates/clickhouse-cluster.yaml
+        equal:
+          path: spec.keeperClusterRef.name
+          value: hermetiq
+      # Keys the operator generates outlive an uninstall, so a reinstall on
+      # the retained disks can authenticate to Keeper again.
+      - template: charts/clickhouseCluster/templates/clickhouse-cluster.yaml
+        equal:
+          path: spec.externalSecret
+          value:
+            name: clickhouse-cluster-secrets
+            policy: Manage
+      - template: charts/clickhouseCluster/templates/clickhouse-cluster.yaml
+        matchRegex:
+          path: spec.containerTemplate.image.tag
+          pattern: '^26\.8\.[0-9.]+@sha256:[0-9a-f]{64}$'
+      - template: charts/clickhouseCluster/templates/clickhouse-cluster.yaml
+        equal:
+          path: spec.settings.extraUsersConfig.users.default.networks.ip
+          value: ["::1", "127.0.0.1"]
+      - template: charts/clickhouseCluster/templates/keeper-cluster.yaml
+        equal:
+          path: spec.replicas
+          value: 1
+      - template: charts/clickhouseCluster/templates/keeper-cluster.yaml
+        matchRegex:
+          path: spec.containerTemplate.image.tag
+          pattern: '^26\.8\.[0-9.]+@sha256:[0-9a-f]{64}$'
+
+  - it: points every ClickHouse client at the deployed server
+    asserts:
+      - template: templates/job-clickhouse-schema.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: QUERY_OLAP_CH_URL
+            value: http://hermetiq-clickhouse-headless.analytics.svc:8123
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_CH_URL")].value
+          value: http://hermetiq-clickhouse-headless.analytics.svc:8123
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "QUERY_OLAP_CH_USER")].value
+          value: hermetiq_reader
+      - template: templates/cronjobs.yaml
+        documentSelector:
+          path: metadata.name
+          value: olap-ship
+        contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: QUERY_OLAP_CH_URL
+            value: http://hermetiq-clickhouse-headless.analytics.svc:8123
+
+  - it: follows clickhouse.meta.name in the server address
+    set:
+      clickhouseCluster.clickhouse.meta.name: analytics-db
+    asserts:
+      - template: templates/job-clickhouse-schema.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: QUERY_OLAP_CH_URL
+            value: http://analytics-db-clickhouse-headless.analytics.svc:8123
+      - template: templates/networkpolicy-clickhouse.yaml
+        equal:
+          path: spec.podSelector.matchLabels.app
+          value: analytics-db-clickhouse
+
+  - it: applies the schema after install, retrying until the server answers
+    asserts:
+      - template: templates/job-clickhouse-schema.yaml
+        equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,post-upgrade
+      - template: templates/job-clickhouse-schema.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'until /app/dbadmin clickhouse ensure-schema; do'
+      - template: templates/job-clickhouse-schema.yaml
+        notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "DB_PASSWORD")]
+
+  - it: leaves the schema to the post-install Job while the server doesn't exist yet
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: clickhouse ensure-schema
+
+  - it: applies the schema before the upgrade once the server exists
+    kubernetesProvider:
+      scheme:
+        "clickhouse.com/v1alpha1/ClickHouseCluster":
+          gvr:
+            group: clickhouse.com
+            version: v1alpha1
+            resource: clickhouseclusters
+          namespaced: true
+      objects:
+        - apiVersion: clickhouse.com/v1alpha1
+          kind: ClickHouseCluster
+          metadata:
+            name: hermetiq
+            namespace: analytics
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '/app/dbadmin clickhouse ensure-schema'
+
+  - it: admits only this release's pods to the server's HTTP port
+    asserts:
+      - template: templates/networkpolicy-clickhouse.yaml
+        equal:
+          path: spec.podSelector.matchLabels
+          value:
+            app: hermetiq-clickhouse
+            clickhouse.com/role: clickhouse-server
+      - template: templates/networkpolicy-clickhouse.yaml
+        equal:
+          path: spec.ingress
+          value:
+            - from:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: analytics
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: hermetiq
+                      app.kubernetes.io/instance: hermetiq
+              ports:
+                - protocol: TCP
+                  port: 8123
+
+  - it: requires olap.clickhouse.enabled
+    set:
+      olap.clickhouse.enabled: false
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorPattern: "clickhouseCluster.enabled deploys the ClickHouse server for olap.clickhouse"
+
+  - it: refuses an olap.clickhouse.url of its own
+    set:
+      olap.clickhouse.url: http://elsewhere:8123
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorPattern: "olap.clickhouse.url must be empty with clickhouseCluster.enabled=true"
+
+  - it: refuses more than one server
+    set:
+      clickhouseCluster.clickhouse.spec.replicas: 3
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorPattern: "shards and .replicas must both be 1"
+
+  - it: requires a valid cluster name
+    set:
+      clickhouseCluster.clickhouse.meta.name: ""
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorPattern: "clickhouseCluster.clickhouse.meta.name must be a lowercase DNS label"
+
+  - it: requires the olap.clickhouse user to exist on the server
+    set:
+      olap.clickhouse.user: someone_else
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorPattern: 'olap.clickhouse.user "someone_else" is not a user in clickhouseCluster'
+
+  - it: requires the users' grants to cover olap.clickhouse.database
+    set:
+      olap.clickhouse.database: analytics
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorPattern: 'clickhouseCluster user "hermetiq" has no grant on olap.clickhouse.database "analytics"'
+
+  - it: requires the server's password Secret to match olap.clickhouse.password
+    set:
+      olap.clickhouse.reader.password.existingSecret: other-reader
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorPattern: 'clickhouseCluster user "hermetiq_reader" reads its password from env HERMETIQ_CH_READER_PASSWORD, which must be secretKeyRef other-reader/password'
+
+  - it: accepts the documented setup
+    asserts:
+      - template: templates/validate.yaml
+        notFailedTemplate: {}
