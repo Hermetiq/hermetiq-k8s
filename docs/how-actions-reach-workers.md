@@ -594,7 +594,7 @@ in section 3. If an entry is the same, the list becomes `pool=` and that entry's
 | C++ compile in the listed image | `container-image=…/ubuntu:24.04` | the same |
 
 The last row shows that the image still needs an ordinary pool for its other
-actions. This needs a later scheduler image than v1.2.0-beta.1; see
+actions. This needs `bb-scheduler` v1.2.1-beta.2 or later, the chart's default; see
 [Give a container image its own pool](../charts/buildbarn/docs/persistent-workers.md#give-a-container-image-its-own-pool).
 
 See [Persistent workers](../charts/buildbarn/docs/persistent-workers.md) for

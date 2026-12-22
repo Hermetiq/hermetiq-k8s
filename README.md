@@ -269,11 +269,11 @@ This guide uses the following chart bundle:
 
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
-| Hermetiq |       `1.2.1` |             `1.2.0` |
-| Buildbarn |       `1.2.1` |     `v1.2.0-beta.1` |
+| Hermetiq |       `1.2.1` |             `1.2.1` |
+| Buildbarn |       `1.2.1` |     `v1.2.1-beta.2` |
 | BB Worker Operator |       `1.1.0` |            `v1.1.1` |
 
-Buildbarn `v1.2.0-beta.1` is built from Hermetiq's forks of
+Buildbarn `v1.2.1-beta.2` is built from Hermetiq's forks of
 [bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution) and
 [bb-storage](https://github.com/Hermetiq/bb-storage), which add persistent
 workers, storage high availability and scheduler handover. We're working to
@@ -674,6 +674,13 @@ upgrade doesn't wait for it. See
 If you pin `images.bepNats.bootstrapTag` or `bootstrapDigest`, move it to a
 1.2.0 image. ClickHouse analytics is new and off by default. The BigQuery
 analytics module is unchanged.
+
+**From Hermetiq 1.2.0 to 1.2.1.** With no license key and
+`license.trial.enabled: false`, the API and publisher now exit at startup, so
+install a key first; see [Licensing](docs/licensing.md). Upgrading Buildbarn to
+1.2.1 restarts every Buildbarn component once, for its new images and Go memory
+limits. Storage pods restart one at a time and keep their data. If your values
+pin image tags or digests from 1.2.0, remove them.
 
 Example defaults comparison:
 

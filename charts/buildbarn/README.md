@@ -478,8 +478,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/buildbarn --version 1.2.0
-helm show readme oci://ghcr.io/hermetiq/buildbarn --version 1.2.0
+helm show values oci://ghcr.io/hermetiq/buildbarn --version 1.2.1
+helm show readme oci://ghcr.io/hermetiq/buildbarn --version 1.2.1
 ```
 
 ## Install
@@ -510,7 +510,7 @@ values where they differ from the starter.
 
    ```bash
    helm template buildbarn oci://ghcr.io/hermetiq/buildbarn \
-     --version 1.2.0 \
+     --version 1.2.1 \
      --namespace hermetiq \
      --values buildbarn-values.yaml > /tmp/buildbarn.yaml
    ```
@@ -522,7 +522,7 @@ values where they differ from the starter.
    ```bash
    helm upgrade --install --namespace hermetiq buildbarn \
      oci://ghcr.io/hermetiq/buildbarn \
-     --version 1.2.0 \
+     --version 1.2.1 \
      --values buildbarn-values.yaml \
      --dry-run=server > /dev/null
    ```
@@ -534,7 +534,7 @@ After the Hermetiq chart and worker operator are installed, install Buildbarn:
 ```bash
 helm upgrade --install --namespace hermetiq buildbarn \
   oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.2.0 \
+  --version 1.2.1 \
   --values buildbarn-values.yaml
 ```
 
@@ -702,7 +702,7 @@ values model:
 ```bash
 helm upgrade --install --namespace hermetiq buildbarn \
   oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.2.0 \
+  --version 1.2.1 \
   --values buildbarn-values.yaml \
   --set-file 'configOverrides.frontend\.jsonnet'=./my-frontend.jsonnet
 ```
@@ -3365,8 +3365,8 @@ running between remote actions instead of starting one for each. It works with
 any Bazel rules that support persistent workers. Enabling it makes the scheduler
 send the actions that can use one to `pool=persistent-workers`; every other action
 goes to your other pools. `persistentWorkers.pools` gives a container image, or any
-other platform, [a persistent worker pool of its own](docs/persistent-workers.md#give-a-container-image-its-own-pool);
-it needs a later scheduler image than v1.2.0-beta.1. The pools themselves are `RbeWorker`s, shared by all
+other platform, [a persistent worker pool of its own](docs/persistent-workers.md#give-a-container-image-its-own-pool).
+The pools themselves are `RbeWorker`s, shared by all
 tenants or private to one. It needs `bb-scheduler`, `bb-worker` and
 `bb-runner-installer` images built from
 [Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),

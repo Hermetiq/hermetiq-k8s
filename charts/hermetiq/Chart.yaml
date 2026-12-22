@@ -7,7 +7,7 @@ icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
 version: 1.2.1
-appVersion: "1.2.0"
+appVersion: "1.2.1"
 annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/links: |
@@ -15,13 +15,19 @@ annotations:
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
     - kind: changed
-      description: "Document that an install with no license key and the trial disabled, or an image run outside Kubernetes, exits at startup"
+      description: "Update Hermetiq application images to v1.2.1"
     - kind: security
-      description: "Expose only Bazel's build event service on the public BEP host, on every routing provider. The publisher's Completed Action Logger admits callers by network address, and calls through the Gateway or Ingress come from an in-cluster address that publisher.trustedCalCidrs usually covers"
+      description: "The public BEP host serves only Bazel's build event uploads and the two pre-build checks, with Gateway API, Contour and Ingress. The publisher's other gRPC services are reachable only inside the cluster"
     - kind: added
-      description: "Route the publisher's gRPC health check and CheckPublishAccess on the public BEP host, so CI can check the publisher and its token before a build. Needs the next application release"
+      description: "CI can check that the publisher is up, and that its token may publish to its project, before it starts a build. The public BEP host serves the standard gRPC health check and CheckPublishAccess; see docs/bazel-client-settings.md"
     - kind: added
-      description: "Show how much database disk one build takes, in total and by table, on the BEP Ingest Performance Grafana dashboard"
+      description: "The BEP Ingest Performance Grafana dashboard shows how much database disk one build takes, in total and by table"
+    - kind: added
+      description: "The BB RBE Grafana dashboard has a row for persistent workers: how many actions they ran, how many workers started, and failed calls"
+    - kind: added
+      description: "Installation guides for Amazon EKS and Okta, with starter values and an Okta credential helper for Bazel"
+    - kind: changed
+      description: "With no license key and license.trial.enabled=false, the API and publisher exit at startup instead of serving for 24 hours. Install a key before upgrading"
 keywords:
   - hermetiq
   - MCP
