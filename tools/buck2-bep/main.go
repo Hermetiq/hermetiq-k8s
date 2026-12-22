@@ -32,6 +32,9 @@ const invocationIDEnv = "BUCK_WRAPPER_UUID"
 func main() {
 	log.SetFlags(0)
 	log.SetPrefix("buck2-bep: ")
+	if len(os.Args) > 1 && os.Args[1] == "proxy" {
+		os.Exit(proxyMain(os.Args[2:]))
+	}
 	opts := &bep.Options{}
 	fs := flag.NewFlagSet("buck2-bep", flag.ContinueOnError)
 	opts.Register(fs)

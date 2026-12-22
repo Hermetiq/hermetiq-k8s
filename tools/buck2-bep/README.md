@@ -75,9 +75,62 @@ Buck2 can't run a credential helper. It sends the headers in `http_headers`, and
 
 A token is valid until the helper's `expires` time, or else the `exp` claim of a JWT, or else for 30 minutes, as in Bazel. `buck2-bep` keeps a file for each daemon it started, with only that time in it, in the user's cache directory. It never writes the token.
 
-Other `buck2` commands use the same daemon, and its token, until the daemon stops. `buck2 clean` and `buck2 kill` stop it, so run the next build through `buck2-bep`. A build that outlasts its token fails, because Buck2 can't get a new one while it runs.
+Other `buck2` commands use the same daemon, and its token, until the daemon stops. `buck2 clean` and `buck2 kill` stop it, so run the next build through `buck2-bep`. A build that outlasts its token fails, because Buck2 can't get a new one while it runs. For builds longer than a token lasts, or to use plain `buck2` and editor plugins, use [the local proxy](#the-local-proxy).
 
 Buck2 doesn't expand `${VAR}`, and ignores `http_headers` given with `-c`. The headers go only to remote addresses with `tls = true`, and the program that `buck2 run` starts doesn't get the variables.
+
+### The local proxy
+
+`buck2-bep proxy` runs on your machine between Buck2 and Buildbarn. Buck2 sends its remote execution calls to the proxy with no credentials. The proxy passes each call on unchanged, and adds the credential helper's current headers to it. It runs the helper again shortly before the token expires, so builds and Buck2's daemon can run for as long as they need to, and every `buck2` command works, not only those run through `buck2-bep`.
+
+Set it up once for each Buildbarn address and project:
+
+```bash
+buck2-bep proxy init --upstream=grpcs://<your Buildbarn address>:443 \
+  --credential_helper=/path/to/credential-helper --instance_name=<project ID>
+buck2-bep proxy service    # Linux: a systemd user unit; macOS: a launchd agent
+```
+
+`init` prints the lines for `.buckconfig`, which replace the Buildbarn addresses and `http_headers`:
+
+```ini
+[buck2_re_client]
+address = 127.0.0.1:8981
+tls = true
+tls_ca_certs = $HOME/.config/buck2-bep/proxy/ca.pem
+tls_client_cert = $HOME/.config/buck2-bep/proxy/client.pem
+instance_name = <project ID>
+```
+
+These lines hold no secret, so they can be committed. Run `buck2 kill` once after changing them. Keep using `buck2-bep` in front of builds to report them: it notices the proxy, and reports and uploads to the Buildbarn address behind it. Before each build, it warns if the proxy isn't running.
+
+Buck2 can only reach the proxy over TCP, so any process on the machine can connect to its port, and another user could take the port while the proxy is down. Buck2 and the proxy therefore check each other with certificates:
+
+- `init` creates a CA used only by this proxy, a certificate for the proxy, and one for Buck2, in `~/.config/buck2-bep/proxy/` with mode `0600`.
+- Buck2 trusts only that CA for `127.0.0.1`, so it won't send anything to another process on the port.
+- The proxy accepts only Buck2's certificate. On Linux, it also refuses connections from other users.
+
+The proxy:
+
+- forwards only to the one `--upstream` address, over TLS with its certificate checked, and won't start with a `grpc://` address;
+- drops any credentials a client sends, and passes on only gRPC's own headers and Buck2's request metadata, so Buildbarn sees only the helper's headers;
+- listens on loopback only, and exits if its port is taken;
+- keeps tokens in memory, and never logs headers, tokens or message contents. It logs failed calls, without their contents;
+- runs the helper for one call at a time, waits longer after each failure before running it again, and discards the helper's stderr;
+- refuses to start if anyone else can change its configuration, its directory or the helper, or read its keys, as ssh does.
+
+Running `init` again renews the two certificates, which last a year, and keeps the CA, so Buck2's configuration stays the same. Restart the proxy and run `buck2 kill` afterwards. The proxy warns 30 days before they expire.
+
+| Flag | Meaning |
+| --- | --- |
+| `--upstream` | Buildbarn's address, as `grpcs://host:port`. |
+| `--credential_helper` | Bazel-style credential helper for that address. |
+| `--listen` | Loopback address for Buck2 (default `127.0.0.1:8981`). |
+| `--dir` | Where the proxy keeps its files (default `~/.config/buck2-bep/proxy`). Use one directory, port and service `--name` per Buildbarn address and project. |
+| `--upstream_ca` | PEM file of the CA that Buildbarn's certificate chains to, instead of the system roots. |
+| `--connections` | HTTP/2 connections to Buildbarn (default 16). One connection can be reset under a large build's load. |
+
+On a shared CI host, give each job its own `--dir` and port, and remove the directory when the job ends.
 
 ## What it reports
 
@@ -104,6 +157,7 @@ If you pass your own `--event-log`, its name must end in `.json-lines` or `.json
 - `buck2-bep` captures Buck2's console output, so Buck2 prints plain lines instead of its interactive console.
 - `buck2 run` doesn't accept `--chdir` from an `@argfile`. Put it on the command line.
 - Windows isn't supported.
+- The proxy checks which user is connecting only on Linux. Elsewhere, only the client certificate decides.
 
 ## Develop
 

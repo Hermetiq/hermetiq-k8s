@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Hermetiq/hermetiq-k8s/tools/buck2-bep/internal/bep"
 )
 
 func TestParseHTTPHeaders(t *testing.T) {
@@ -65,7 +67,7 @@ func TestTokenExpiry(t *testing.T) {
 		"a.!!!.c":                   0,
 		"":                          0,
 	} {
-		got := tokenExpiry(value)
+		got := bep.TokenExpiry(value)
 		if (want == 0) != got.IsZero() || want != 0 && got.Unix() != want {
 			t.Errorf("%q: %v, want %d", value, got, want)
 		}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -602,6 +603,76 @@ func TestHelperCredentialsRerunHelperWhenHeadersExpire(t *testing.T) {
 	}
 	if !c.RequireTransportSecurity() {
 		t.Error("credential helper headers must not go over plaintext")
+	}
+}
+
+// A helper that gives no "expires" but returns a JWT is rerun shortly before
+// the JWT expires, not after the default cache duration.
+func TestHelperCredentialsUseJWTExpiry(t *testing.T) {
+	dir := t.TempDir()
+	count := filepath.Join(dir, "count")
+	helper := filepath.Join(dir, "helper")
+	// exp 1767229200 is 2026-01-01T01:00:00Z.
+	jwt := "eyJhbGciOiJub25lIn0." + base64.RawURLEncoding.EncodeToString([]byte(`{"exp":1767229200}`)) + ".sig"
+	script := "#!/bin/sh\necho x >> " + count + "\n" +
+		`echo '{"headers":{"x-hermetiq-m2m-access-token":["` + jwt + `"]}}'` + "\n"
+	if err := os.WriteFile(helper, []byte(script), 0o700); err != nil { //nolint:gosec // G306: test helper must be executable
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := newHelperCredentials(helper, "grpcs://bes.example.com")
+	c.now = func() time.Time { return now }
+	runs := func() int {
+		b, _ := os.ReadFile(count) //nolint:gosec // G304: test file
+		return strings.Count(string(b), "x")
+	}
+	get := func() {
+		t.Helper()
+		if _, err := c.GetRequestMetadata(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get()
+	now = now.Add(59 * time.Minute) // past the 30-minute default, before exp
+	get()
+	if runs() != 1 {
+		t.Errorf("helper ran %d times before the JWT expired, want 1", runs())
+	}
+	now = now.Add(45 * time.Second) // within the refresh slack
+	get()
+	if runs() != 2 {
+		t.Errorf("helper ran %d times near the JWT's expiry, want 2", runs())
+	}
+}
+
+// A failing helper isn't rerun for every call.
+func TestHelperCredentialsBackOff(t *testing.T) {
+	dir := t.TempDir()
+	count := filepath.Join(dir, "count")
+	helper := filepath.Join(dir, "helper")
+	if err := os.WriteFile(helper, []byte("#!/bin/sh\necho x >> "+count+"\nexit 1\n"), 0o700); err != nil { //nolint:gosec // G306: test helper must be executable
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := newHelperCredentials(helper, "grpcs://bes.example.com")
+	c.stderr = io.Discard
+	c.now = func() time.Time { return now }
+	runs := func() int {
+		b, _ := os.ReadFile(count) //nolint:gosec // G304: test file
+		return strings.Count(string(b), "x")
+	}
+	for range 3 {
+		if _, err := c.GetRequestMetadata(context.Background()); err == nil {
+			t.Fatal("no error from a failing helper")
+		}
+	}
+	if runs() != 1 {
+		t.Fatalf("helper ran %d times within the back-off, want 1", runs())
+	}
+	now = now.Add(helperRetryMin)
+	_, _ = c.GetRequestMetadata(context.Background())
+	if runs() != 2 {
+		t.Fatalf("helper ran %d times after the back-off, want 2", runs())
 	}
 }
 

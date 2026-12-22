@@ -3,10 +3,10 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -101,30 +101,6 @@ func fill(vars []headerVar, headers map[string][]string) (env, unused []string) 
 	return env, unused
 }
 
-// tokenExpiry is when a JWT in a header value expires, or zero if the value
-// isn't one. It only decides when to get a new token; nothing trusts it.
-func tokenExpiry(value string) time.Time {
-	fields := strings.Fields(value) // "Bearer <token>" or "<token>"
-	if len(fields) == 0 {
-		return time.Time{}
-	}
-	parts := strings.Split(fields[len(fields)-1], ".")
-	if len(parts) != 3 {
-		return time.Time{}
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return time.Time{}
-	}
-	var claims struct {
-		Exp float64 `json:"exp"`
-	}
-	if json.Unmarshal(payload, &claims) != nil || claims.Exp <= 0 {
-		return time.Time{}
-	}
-	return time.Unix(int64(claims.Exp), 0)
-}
-
 // remoteHost is the host and port of a Buck2 remote address, which may start
 // with a scheme.
 func remoteHost(address string) string {
@@ -140,6 +116,11 @@ func remoteHost(address string) string {
 // to do or it can't log in; the build then runs without its help.
 func (b *buck2Build) login(ctx context.Context, helper string) []string {
 	address := cmp.Or(b.remote.engine, b.remote.cache, b.remote.cas)
+	if b.remote.proxy != "" {
+		// The proxy adds the token to each call, so the daemon needs none.
+		checkProxy(b.remote.proxy)
+		return nil
+	}
 	if helper == "" || address == "" {
 		return nil
 	}
@@ -162,17 +143,24 @@ func (b *buck2Build) login(ctx context.Context, helper string) []string {
 		return nil
 	}
 	if expires.IsZero() {
-		for _, values := range headers {
-			if t := tokenExpiry(strings.Join(values, ",")); !t.IsZero() && (expires.IsZero() || t.Before(expires)) {
-				expires = t
-			}
-		}
+		expires = bep.HeadersExpiry(headers)
 	}
 	if expires.IsZero() {
 		expires = time.Now().Add(bep.HelperCacheDuration)
 	}
 	b.restartDaemon(ctx, env, expires)
 	return env
+}
+
+// checkProxy says how to start the local proxy if nothing listens on its
+// port. Buck2's own error would only be a refused connection to localhost.
+func checkProxy(address string) {
+	conn, err := net.DialTimeout("tcp", address, 2*time.Second)
+	if err != nil {
+		log.Printf("nothing is listening on %s, where Buck2 expects \"buck2-bep proxy\": start it with \"systemctl --user start buck2-bep-proxy\" or \"buck2-bep proxy run\". Remote actions will fail until it runs.", address)
+		return
+	}
+	_ = conn.Close()
 }
 
 // daemon is what the wrapper needs from "buck2 status".

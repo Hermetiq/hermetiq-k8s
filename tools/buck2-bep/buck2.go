@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Hermetiq/hermetiq-k8s/tools/buck2-bep/internal/bep"
+	"github.com/Hermetiq/hermetiq-k8s/tools/buck2-bep/internal/proxy"
 )
 
 // buck2Build is one Buck2 build. It implements bep.Tool.
@@ -30,6 +32,9 @@ type buck2Build struct {
 type remoteConfig struct {
 	engine, cache, cas, instance string
 	tls                          bool
+	// proxy is the local proxy's address when Buck2 goes through
+	// "buck2-bep proxy"; engine, cache and cas are then the proxy's upstream.
+	proxy string
 	// headerNames and headerVars come from http_headers, without its values.
 	headerNames []string
 	headerVars  []headerVar
@@ -66,7 +71,7 @@ func (b *buck2Build) query(ctx context.Context, inv *bep.Invocation) {
 
 	// Ask for these keys only: the section can hold credentials. Of
 	// http_headers, only the header names and variables are kept.
-	keys := []string{"address", "engine_address", "action_cache_address", "cas_address", "instance_name", "tls", "http_headers"}
+	keys := []string{"address", "engine_address", "action_cache_address", "cas_address", "instance_name", "tls", "tls_client_cert", "http_headers"}
 	args := []string{"audit", "config", "--json"}
 	args = append(args, b.cmd.config...)
 	for _, k := range keys {
@@ -87,6 +92,7 @@ func (b *buck2Build) query(ctx context.Context, inv *bep.Invocation) {
 		tls:      !strings.EqualFold(value("tls"), "false"),
 	}
 	b.remote.headerNames, b.remote.headerVars = parseHTTPHeaders(config["buck2_re_client.http_headers"])
+	b.remote.useProxy(value("tls_client_cert"))
 	if !b.cmd.has("--local-only") {
 		inv.RemoteExecutor = b.remote.engine
 	}
@@ -215,4 +221,39 @@ func bazelLabel(label, rootCell string) string {
 	default:
 		return "@" + cell + "//" + rest
 	}
+}
+
+// useProxy notices when Buck2 talks to Buildbarn through "buck2-bep proxy".
+// The proxy's client certificate sits in the proxy's directory, next to its
+// configuration, which names the real Buildbarn address. The wrapper reports
+// that address, and uploads to it directly with the credential helper: the
+// proxy accepts only Buck2's certificate, and Hermetiq accepts profile links
+// only to the project's own Buildbarn.
+func (r *remoteConfig) useProxy(clientCert string) {
+	address := cmp.Or(r.engine, r.cache, r.cas)
+	if clientCert == "" || !isLoopback(address) {
+		return
+	}
+	upstream, err := proxy.ReadUpstream(filepath.Dir(clientCert))
+	if err != nil {
+		return // a local Buildbarn, not the proxy
+	}
+	r.proxy = remoteHost(address)
+	for _, a := range []*string{&r.engine, &r.cache, &r.cas} {
+		if isLoopback(*a) {
+			*a = upstream
+		}
+	}
+}
+
+func isLoopback(address string) bool {
+	host, _, err := net.SplitHostPort(remoteHost(address))
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
