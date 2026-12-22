@@ -563,10 +563,39 @@ Two things follow from the swap in step 3:
   their list, `container-image` included, plays no part. If your builds ask for
   different images, their Java compiles still share one pool and one image. So
   does every other action of a target that sets `persistentWorkerProtocol`,
-  such as its tests.
+  such as its tests. To change that, give an image its own pool, as below.
 - **A team can have a private one.** Instance names work as in section 4: a
   persistent worker pool with an `instanceNamePrefix` takes that team's
   actions, and the pool without one takes the rest.
+
+### A persistent worker pool for one image
+
+`persistentWorkers.pools` lists platforms that get a pool of their own:
+
+```yaml
+persistentWorkers:
+  enabled: true
+  pools:
+    - platform:
+        - name: container-image
+          value: docker://registry.example.com/build/ubuntu:24.04
+      pool: persistent-workers-ubuntu24-04
+```
+
+Step 3 then has one more part. The scheduler removes the two persistent worker
+properties from the action's list and compares the rest with each entry, exactly as
+in section 3. If an entry is the same, the list becomes `pool=` and that entry's
+`pool`. If none is, it becomes `pool=persistent-workers` as before.
+
+| Action | Bazel sends | Queue looked up |
+|---|---|---|
+| Java compile in the listed image | `container-image=…/ubuntu:24.04`, `persistentWorkerKey=ab12…` | `pool=persistent-workers-ubuntu24-04` |
+| Java compile in another image | `container-image=…:act-22.04`, `persistentWorkerKey=ab12…` | `pool=persistent-workers` |
+| C++ compile in the listed image | `container-image=…/ubuntu:24.04` | the same |
+
+The last row shows that the image still needs an ordinary pool for its other
+actions. This needs a later scheduler image than v1.2.0-beta.1; see
+[Give a container image its own pool](../charts/buildbarn/docs/persistent-workers.md#give-a-container-image-its-own-pool).
 
 See [Persistent workers](../charts/buildbarn/docs/persistent-workers.md) for
 which builds gain, how to turn it on and how to size the pool.
@@ -603,7 +632,7 @@ actions use a Bazel platform whose `exec_properties` are
 | `No workers exist` for a pool that works at other times | The pool was at zero and its queue is not predeclared. | [Scale-up from zero](../custom-values/rbeworkers/README.md#scale-up-from-zero) |
 | Actions wait and never start | The pool can't get pods: they are Pending, or the pool is at `maxReplicas`. | [Pod scheduling](../custom-values/rbeworkers/README.md#pod-scheduling) |
 | A team's actions wait while another pool is idle | The team has a private pool, and its actions only go there. | Section 4 |
-| Java or Kotlin compiles run in a different image from the rest of the build | They went to the persistent worker pool, which has one image. | Section 8 |
+| Java or Kotlin compiles run in a different image from the rest of the build | They went to the shared persistent worker pool, which has one image. | [A persistent worker pool for one image](#a-persistent-worker-pool-for-one-image) |
 | Most actions run on the largest class | Too little history, a build that was mostly cache hits, recent failures, or actions that take longer than the trial while background learning is off, which is the default. | [What the analyzer learns](iscc-size-classes.md#what-the-analyzer-learns), [Background learning](iscc-size-classes.md#background-learning) |
 
 ## Where to go next

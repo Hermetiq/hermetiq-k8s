@@ -1714,8 +1714,9 @@ scheduler:
 # The pools are RbeWorkers like any other; see spec.config.generated.persistentWorkers
 # in bb-worker-operator and custom-values/rbeworkers/optional/persistent-workers.
 # This setting only makes the scheduler send them their actions: the ones that
-# can use a persistent worker go to pool=persistent-workers, and all others go
-# where they went before. Bazel marks these actions with a platform property.
+# can use a persistent worker go to pool=persistent-workers, or to the pool that
+# `pools` lists for their platform, and all others go where they went before.
+# Bazel marks these actions with a platform property.
 # Declare the queue of every such pool in scheduler.predeclaredPlatformQueues,
 # with instanceNamePrefix if the pool is private to a tenant.
 #
@@ -1726,6 +1727,23 @@ scheduler:
 # Experimental: this may change in a future release.
 persistentWorkers:
   enabled: false
+  # Persistent worker pools of their own for actions with a certain platform,
+  # such as a container image. Without an entry, actions run in the shared pool
+  # and in its image, whatever image they ask for.
+  #
+  # `platform` is everything the build puts in exec_properties, without
+  # persistentWorkerKey and persistentWorkerProtocol. It has to match exactly,
+  # including docker:// and the tag, and be sorted by name, then value. The
+  # action then goes to the RbeWorker that announces pool=<pool>. Several
+  # entries can name the same pool. An entry with an instanceNamePrefix only
+  # applies to instance names that start with it.
+  #
+  # Needs a later bb-scheduler than v1.2.0-beta.1; see docs/persistent-workers.md.
+  pools: []
+  #   - platform:
+  #       - name: container-image
+  #         value: docker://registry.example.com/build/ubuntu:24.04
+  #     pool: persistent-workers-ubuntu24-04
 
 browser:
   replicas: 1
