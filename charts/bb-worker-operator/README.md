@@ -1141,7 +1141,8 @@ helm template bb-worker-operator ./charts/bb-worker-operator \
 
 ## License
 
-The chart source in this package is licensed under the Apache License 2.0;
-see the packaged `LICENSE` file. The operator image it deploys is proprietary
+The chart and [operator source](https://github.com/Hermetiq/hermetiq-k8s/tree/main/operators/bb-worker-operator)
+are licensed under Apache 2.0. See the packaged `LICENSE` file. The prebuilt
+operator image pinned by this chart is proprietary
 software distributed under the
 [Hermetiq Software License Agreement](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md).

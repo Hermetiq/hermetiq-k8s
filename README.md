@@ -3,12 +3,13 @@
 This repository is the source for Hermetiq's Kubernetes deployment artifacts:
 
 - Helm charts for Hermetiq, Buildbarn, and Hermetiq's RBE worker operator
+- [Go source for the worker operator](operators/bb-worker-operator/) and its runner network installer
 - starter values for the charts and their external dependencies
 - example `RbeWorker` pools and Bazel integrations
 - operational and architecture runbooks
 
-The Helm charts, starter values, examples, tools, and operational runbooks in
-this repository are licensed under Apache-2.0. The Hermetiq application container
+The Helm charts, operator source, starter values, examples, tools, and runbooks
+in this repository are licensed under Apache-2.0. The Hermetiq application container
 images deployed by the charts are commercial software distributed under the
 [Hermetiq Software License Agreement](charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md); see [License](#license).
 
@@ -185,7 +186,8 @@ Define and manage Buildbarn worker pools as Kubernetes resources.
 |---|---|
 | [`charts/hermetiq/`](charts/hermetiq/) | Hermetiq API, MCP server, BEP ingestion, dashboard, and database maintenance |
 | [`charts/buildbarn/`](charts/buildbarn/) | Buildbarn cache, remote execution, Browser, portal, storage, and routing |
-| [`charts/bb-worker-operator/`](charts/bb-worker-operator/) | `RbeWorker` CRD and controller |
+| [`charts/bb-worker-operator/`](charts/bb-worker-operator/) | Helm chart for the `RbeWorker` CRD and controller |
+| [`operators/bb-worker-operator/`](operators/bb-worker-operator/) | Go controller, API types, runner network installer, and [development instructions](operators/bb-worker-operator/README.md#development) |
 | [`custom-values/`](custom-values/) | Starter overrides for the supported stack and its dependencies |
 | [`custom-values/rbeworkers/`](custom-values/rbeworkers/) | Sample `RbeWorker` pools to apply after Buildbarn |
 | [`examples/`](examples/) | Bazel integrations, runner images, and validation projects |
@@ -199,6 +201,14 @@ and operations:
 - [Hermetiq chart reference](charts/hermetiq/README.md)
 - [Buildbarn chart reference](charts/buildbarn/README.md)
 - [BB Worker Operator reference](charts/bb-worker-operator/README.md)
+
+To build and test the operator locally, install the Go version in its
+[`go.mod`](operators/bb-worker-operator/go.mod) and run the following from
+the repository root.
+
+```sh
+make -C operators/bb-worker-operator check-crd test build
+```
 
 ## Architecture
 
@@ -734,11 +744,12 @@ unredacted Kubernetes Secrets.
 
 ## License
 
-- **This repository.** The Helm charts, starter values, examples, tools, and
-  runbooks are licensed under the [Apache License 2.0](LICENSE).
+- **This repository.** The worker operator and runner network installer source,
+  Helm charts, starter values, examples, tools, and runbooks are licensed under
+  the [Apache License 2.0](LICENSE).
 - **Hermetiq container images.** The Hermetiq application, the
-  grpc-cache-proxy sidecar, and the Buildbarn worker operator are proprietary
-  software distributed under the
+  grpc-cache-proxy sidecar, and the prebuilt Buildbarn worker operator image
+  are proprietary software distributed under the
   [Hermetiq Software License Agreement](charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md),
   packaged with the chart. Installing the
   `hermetiq` chart requires `license.agreement.accepted: true` and a trial or

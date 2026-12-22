@@ -1,0 +1,72 @@
+apiVersion: bb.hermetiq.com/v1
+kind: RbeWorker
+metadata:
+  name: worker-testcontainers-sysbox
+spec:
+  replicas: 0
+  images:
+    worker: ghcr.io/buildbarn/bb-worker:20261113T075319Z-f22e022
+    runner: registry.example.com/buildbarn-sysbox-runner:latest
+    volumeInit: busybox:1.31.1-uclibc
+  config:
+    generated:
+      commonConfigMapName: buildbarn-worker-common
+      platformProperties:
+      - name: pool
+        value: testcontainers-sysbox
+      concurrency: 2
+      inputDownloadConcurrency: 4
+      outputUploadConcurrency: 4
+      virtualBuildDirectory:
+        filePoolPath: /storage-worker-cas/file_pool
+        filePoolSizeBytes: 34359738368
+        maximumFilePoolFileCount: 200000
+        maximumFilePoolSizeBytes: 25769803776
+      runner:
+        setTmpdirEnvironmentVariable: false
+  docker:
+    mode: sysbox
+    preloadImages:
+    - redis:7
+    - postgres:16
+    - testcontainers/ryuk:0.6.0
+    sysbox:
+      runtimeClassName: sysbox-runc
+      hostUsers: false
+  worker:
+    # The page cache for the local CAS and file pool that bb_worker
+    # memory-maps counts against this limit, not only bb_worker's heap.
+    resources:
+      requests:
+        cpu: 500m
+        memory: 4Gi
+      limits:
+        cpu: "1"
+        memory: 4Gi
+    securityContext:
+      allowPrivilegeEscalation: true
+      privileged: true
+      runAsUser: 0
+      runAsGroup: 0
+  runner:
+    installerEnabled: false
+    resources:
+      requests:
+        cpu: "4"
+        memory: 13Gi
+      limits:
+        cpu: "8"
+        memory: 32Gi
+  storage:
+    fuse: {}
+    casVolume:
+      emptyDir: {}
+  pod:
+    nodeSelector:
+      workload: testcontainers-sysbox
+      sysbox-install: "yes"
+    tolerations:
+    - key: workload
+      operator: Equal
+      value: testcontainers-sysbox
+      effect: NoSchedule
