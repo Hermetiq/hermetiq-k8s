@@ -106,7 +106,7 @@
 {{- end -}}
 {{- $persistentPools := include "buildbarn.persistentWorkerPools" $ | fromJsonArray -}}
 {{- if and $persistentPools (include "buildbarn.schedulerWithoutPlatformStripping" $) (not (include "buildbarn.upstreamSchedulerImage" $)) -}}
-{{- fail "persistentWorkers.pools requires a later bb-scheduler image than v1.2.0-beta.1, which can't compare the rest of an action's platform and will not start. Set images.scheduler to a build of Hermetiq's fork that includes https://github.com/Hermetiq/bb-remote-execution/pull/53 (its tag, and its digest if you pin one), or remove persistentWorkers.pools." -}}
+{{- fail "persistentWorkers.pools requires bb-scheduler v1.2.1-beta.2 or later; v1.2.0-beta.1 can't compare the rest of an action's platform and will not start. Remove images.scheduler from your values to use the chart's default, or set a later tag (and its digest if you pin one), or remove persistentWorkers.pools." -}}
 {{- end -}}
 {{- $seen := dict -}}
 {{- range $i, $p := $persistentPools -}}

@@ -2,7 +2,7 @@
 
 Use one HTTPS Gateway for both releases. Hermetiq exposes its API, BEP publisher, dashboard and optional services through it. Buildbarn attaches its frontend gRPC and browser routes to the same listener. Each chart owns its routes and policies. The platform operator owns the controller, Gateway, certificate and DNS records.
 
-This walkthrough uses Hermetiq chart **1.2.0**, Buildbarn chart **1.2.0**, kgateway **v2.5.3** and Kubernetes Gateway API **v1.7.1**. Buildbarn chart 1.0.2 accepts the values override but still renders Envoy Gateway policies. Use a Buildbarn package that includes the kgateway templates.
+This walkthrough uses Hermetiq chart **1.2.1**, Buildbarn chart **1.2.1**, kgateway **v2.5.3** and Kubernetes Gateway API **v1.7.1**. Buildbarn chart 1.0.2 accepts the values override but still renders Envoy Gateway policies. Use a Buildbarn package that includes the kgateway templates.
 
 ## Install the controller
 
@@ -70,10 +70,10 @@ Complete the [application prerequisites](../README.md#installation), including t
 
 ```bash
 helm upgrade --install hmq oci://ghcr.io/hermetiq/hermetiq \
-  --version 1.2.0 -n hermetiq -f hermetiq-values.yaml -f gateway-kgateway.yaml
+  --version 1.2.1 -n hermetiq -f hermetiq-values.yaml -f gateway-kgateway.yaml
 
 helm upgrade --install buildbarn oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.2.0 -n hermetiq -f buildbarn-values.yaml -f gateway-kgateway.yaml
+  --version 1.2.1 -n hermetiq -f buildbarn-values.yaml -f gateway-kgateway.yaml
 ```
 
 Hermetiq uses `TrafficPolicy` for request timeouts and CORS. Buildbarn also uses `BackendConfigPolicy` for the frontend circuit breakers. The BEP and remote-execution routes need an unlimited request timeout for long streams. Downstream HTTP/2 windows and connection buffers belong to a shared kgateway `ListenerPolicy` when high-latency clients need tuning. [Hermetiq policy settings](../charts/hermetiq/README.md#kgateway) · [Buildbarn policy settings](../charts/buildbarn/README.md#kgateway)

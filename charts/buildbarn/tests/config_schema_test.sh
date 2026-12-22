@@ -656,7 +656,7 @@ expect_invalid(
 )
 
 # Pools for a container image compare the platform without the properties that
-# Bazel adds, which takes a later fork scheduler than v1.2.0-beta.1.
+# Bazel adds, which takes the fork's scheduler from v1.2.1-beta.2.
 image_platform = [{"name": "container-image", "value": "docker://registry.example.com/build/ubuntu:24.04"}]
 per_image = render_and_validate(
     "persistent-worker-pools-scheduler",

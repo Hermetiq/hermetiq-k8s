@@ -229,10 +229,9 @@ scheduler:
       sizeClasses: [0]
 ```
 
-> **This needs a later scheduler image than v1.2.0-beta.1**, one that includes
-> [bb-remote-execution#53](https://github.com/Hermetiq/bb-remote-execution/pull/53).
-> The chart refuses `pools` with v1.2.0-beta.1, because that scheduler would not
-> start. `bb-worker` and `bb-runner-installer` can stay on it.
+> **This needs `bb-scheduler` v1.2.1-beta.2 or later**, the chart's default. The
+> chart refuses `pools` with v1.2.0-beta.1, because that scheduler would not
+> start.
 
 Then copy `worker-persistent.yaml` and change these fields:
 
@@ -347,7 +346,7 @@ place.
 | The `RbeWorker` is not `Ready`, with reason `SpecInvalid` and a message about images | It would run upstream's `bb-worker` or `bb-runner-installer`. Set the fork's in the Buildbarn values or in the pool's `spec.images`. |
 | `kubectl apply` says `unknown field "spec.config.generated.persistentWorkers"` | The cluster has the CRD of an older bb-worker-operator. |
 | The scheduler restarts with `unknown field "platformPropertyPresence"` | Its image is an upstream one, or a release of the fork from before [bb-remote-execution#46](https://github.com/Hermetiq/bb-remote-execution/pull/46). |
-| The scheduler restarts, or rejects a reload, with `unknown field "stripping"` | Its image is v1.2.0-beta.1 or older, and `persistentWorkers.pools` needs a later one. |
+| The scheduler restarts, or rejects a reload, with `unknown field "stripping"` | Its image is older than v1.2.1-beta.2, which `persistentWorkers.pools` needs. |
 | Compiles run in the shared pool although their image has an entry in `persistentWorkers.pools` | The action's platform differs from the entry's, often by `docker://`, the tag, or an extra property. |
 | The build waits and no pod starts | The pool's autoscaling doesn't reach your metrics server, or a queue is declared without a pool that has the same `instanceNamePrefix`. |
 | `No workers exist for instance name prefix ...` for a compile action that has `persistentWorkerKey` | `persistentWorkers` is off, or there is no shared pool and no private one for this tenant. |

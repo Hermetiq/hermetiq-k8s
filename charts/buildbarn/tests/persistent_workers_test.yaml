@@ -43,7 +43,7 @@ tests:
       images.scheduler.tag: v1.2.0-beta.1
     asserts:
       - failedTemplate:
-          errorPattern: "persistentWorkers.pools requires a later bb-scheduler image than v1.2.0-beta.1"
+          errorPattern: "persistentWorkers.pools requires bb-scheduler v1.2.1-beta.2 or later"
 
   - it: goes by the digest when there is one, whatever the tag says
     set:
@@ -51,7 +51,7 @@ tests:
       images.scheduler.digest: sha256:73189649ed2daccda8a9f9817bbc215b601f5edba4e99b46dde68846b84655bd
     asserts:
       - failedTemplate:
-          errorPattern: "persistentWorkers.pools requires a later bb-scheduler image than v1.2.0-beta.1"
+          errorPattern: "persistentWorkers.pools requires bb-scheduler v1.2.1-beta.2 or later"
 
   - it: rejects two pools for the same platform
     set:

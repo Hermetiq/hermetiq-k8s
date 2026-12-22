@@ -24,7 +24,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler:v1.2.0-beta.1
+          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler:v1.2.1-beta.2
       - lengthEqual:
           path: spec.template.spec.containers
           count: 1
@@ -387,4 +387,4 @@ tests:
           path: spec.template.spec.initContainers
           any: true
           content:
-            image: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator:v1.2.0-beta.1@sha256:baadae37b0465af35a2d5c89976494de9f32f825ca54cfaddd14c45b4f2e6617
+            image: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator:v1.2.1@sha256:49ef8f022f588eab7ea2318435199ea368488382da50348072459a6cd4a726f8
