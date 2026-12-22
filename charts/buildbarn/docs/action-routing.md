@@ -5,6 +5,10 @@ initial size class for each action. Use a custom router when clients send a
 platform that needs to map to an existing worker pool while other requests
 continue to route normally.
 
+If you are new to how Buildbarn matches actions to worker pools, read
+[How a remote action reaches the right worker](../../../docs/how-actions-reach-workers.md)
+first.
+
 The examples below use illustrative instance names, pool names, and image
 references. Replace them with your own configuration.
 

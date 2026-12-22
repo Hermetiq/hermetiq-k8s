@@ -73,7 +73,23 @@
 {{- fail "scheduler.actionRouter.catchAll.platform.properties are not sorted by name then value (or contain duplicates); the scheduler rejects an unsorted platform and will not start" -}}
 {{- end -}}
 {{- end -}}
+{{/* Background learning limits end up in int32 scheduler fields. Checked
+     whether or not size class analysis is on, so that turning it on later
+     cannot be what reveals a bad value. */}}
+{{- $backgroundLearning := dict "maximumQueuedBackgroundLearningOperations" 0 "backgroundLearningOperationPriority" -2147483648 -}}
+{{- range $name, $minimum := $backgroundLearning -}}
+{{- $value := index $.Values.scheduler.sizeClassAnalysis $name -}}
+{{- if not (kindIs "invalid" $value) -}}
+{{- include "buildbarn.validateInt32" (dict "name" (printf "scheduler.sizeClassAnalysis.%s" $name) "value" $value "minimum" $minimum) -}}
+{{- end -}}
+{{- end -}}
 {{- range $i, $q := $.Values.scheduler.predeclaredPlatformQueues -}}
+{{- range $name, $minimum := $backgroundLearning -}}
+{{- $value := index $q $name -}}
+{{- if not (kindIs "invalid" $value) -}}
+{{- include "buildbarn.validateInt32" (dict "name" (printf "scheduler.predeclaredPlatformQueues[%d].%s" $i $name) "value" $value "minimum" $minimum) -}}
+{{- end -}}
+{{- end -}}
 {{- $keys := list -}}
 {{- range $q.platform -}}
 {{- $keys = append $keys (printf "%s\x00%s" .name .value) -}}

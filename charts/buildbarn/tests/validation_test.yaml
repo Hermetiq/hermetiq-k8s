@@ -422,6 +422,46 @@ tests:
       - failedTemplate:
           errorPattern: "scheduler.predeclaredPlatformQueues\\[0\\].platform properties are not sorted by name then value"
 
+  - it: rejects a negative background learning limit
+    set:
+      scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations: -1
+    asserts:
+      - failedTemplate:
+          errorPattern: "scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations must be a whole number from 0 to 2147483647, but is -1"
+
+  # int would turn both of these into a number and render it.
+  - it: rejects a background learning limit that is not a whole number
+    set:
+      scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations: 1.5
+    asserts:
+      - failedTemplate:
+          errorPattern: "maximumQueuedBackgroundLearningOperations must be a whole number from 0 to 2147483647, but is 1.5"
+
+  - it: rejects a background learning priority given as text
+    set:
+      scheduler.sizeClassAnalysis.backgroundLearningOperationPriority: "low"
+    asserts:
+      - failedTemplate:
+          errorPattern: "scheduler.sizeClassAnalysis.backgroundLearningOperationPriority must be a whole number, but is \"low\""
+
+  - it: accepts a negative background learning priority
+    set:
+      scheduler.sizeClassAnalysis.backgroundLearningOperationPriority: -100
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: rejects a queue's own background learning limit that the scheduler cannot hold
+    set:
+      scheduler.predeclaredPlatformQueues:
+        - platform:
+            - name: pool
+              value: sizeclass
+          sizeClasses: [1, 2]
+          maximumQueuedBackgroundLearningOperations: 3000000000
+    asserts:
+      - failedTemplate:
+          errorPattern: "scheduler.predeclaredPlatformQueues\\[0\\].maximumQueuedBackgroundLearningOperations must be a whole number from 0 to 2147483647, but is 3000000000"
+
   - it: leaves reload off by default with the upstream scheduler image
     set:
       images.scheduler.repository: ghcr.io/buildbarn/bb-scheduler

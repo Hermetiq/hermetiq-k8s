@@ -134,7 +134,10 @@ browser:
     # skipAuthPreflight: false
 
 scheduler:
-  # Requires storage.persistence.iscc.enabled=true above.
+  # Requires storage.persistence.iscc.enabled=true above. On a queue with more
+  # than one size class this also turns on background learning, which reruns
+  # some actions on the smaller class; see
+  # docs/iscc-size-classes.md#background-learning.
   sizeClassAnalysis:
     enabled: true
   # Declare every platform queue whose RbeWorker pool can scale to zero

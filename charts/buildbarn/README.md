@@ -2130,6 +2130,17 @@ multiple classes, such as `[1, 2]`, must be positive and increasing, with the
 largest capable of running actions retried from smaller classes. All classes
 in a group advertise the same platform.
 
+With `scheduler.sizeClassAnalysis.enabled: true`, a queue with more than one
+size class also gets background learning: after an action succeeds on the
+largest class, the scheduler may run it once more on a smaller class to learn
+whether it fits there. Without that, an action that does not finish its first
+trial on a smaller class stays on the largest.
+`scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations`
+(default `1000`) limits how many of these runs wait per size class, and `0`
+turns them off. They use slots on the smaller class and count in the queue
+length that scales its `RbeWorker` pool. A queue can set its own limit. See
+[Background learning](../../docs/iscc-size-classes.md#background-learning).
+
 The queue's `instanceNamePrefix` must match the worker's registration and
 `spec.autoscaling.prometheus.instanceNamePrefix`. Starter generated workers use
 the empty prefix, which accepts every client instance name; changing the
