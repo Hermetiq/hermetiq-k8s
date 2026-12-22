@@ -39,6 +39,14 @@ To match a different worker build, set `UPSTREAM_RUNNER_INSTALLER` to its
 installer image with both tag and index digest. Run
 `python3 test/runnernetwork/smoke.py --help` for the local integration test.
 
+## Image releases
+
+Buildkite publishes a private controller image on untagged `main` builds.
+Tag a commit on `main` with `bb-worker-operator-image-vX.Y.Z` to publish and
+sign the controller and runner network installer. The signing job uploads
+`artifacts/release-images.json` and `artifacts/image-digests.txt` for pinning
+verified digests. Reserve `bb-worker-operator-vX.Y.Z` for the Helm chart.
+
 ## License
 
 [Apache 2.0](LICENSE). The [ScaledObject fixture](config/test/keda_scaledobjects.yaml)
