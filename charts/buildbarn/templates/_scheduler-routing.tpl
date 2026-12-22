@@ -43,7 +43,7 @@
       platform: { properties: {{ .platform | toJson }} },
       sizeClasses: {{ .sizeClasses | toJson }},
       {{- if and $.Values.scheduler.sizeClassAnalysis.enabled (gt (len (default (list) .sizeClasses)) 1) }}
-      {{- $maximum := include "buildbarn.schedulerBackgroundLearningSetting" (dict "root" $ "queue" . "name" "maximumQueuedBackgroundLearningOperations" "default" 1000) | int64 }}
+      {{- $maximum := include "buildbarn.schedulerBackgroundLearningSetting" (dict "root" $ "queue" . "name" "maximumQueuedBackgroundLearningOperations" "default" 0) | int64 }}
       {{- if gt $maximum 0 }}
       // After an action succeeds on the largest size class, the analyzer may run
       // it again on a smaller one to learn whether it fits there.
@@ -65,7 +65,8 @@
 One background learning setting of a predeclared queue: the queue's own value,
 else scheduler.sizeClassAnalysis's, else the chart default. The last step is
 for `helm upgrade --reuse-values` from a chart that did not have the setting:
-that keeps the previous chart's defaults, so there is no value at all.
+that keeps the previous chart's defaults, so there is no value at all, and
+background learning stays off as it was before the upgrade.
 Call with (dict "root" $ "queue" <entry> "name" <setting> "default" <number>).
 */}}
 {{- define "buildbarn.schedulerBackgroundLearningSetting" -}}

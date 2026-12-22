@@ -275,9 +275,9 @@ frontend:
       url: https://<your-tenant>.<region>.auth0.com/.well-known/jwks.json
 
 scheduler:
-  # On a queue with more than one size class this also turns on background
-  # learning, which reruns some actions on the smaller class and counts toward
-  # that pool's autoscaling (docs/iscc-size-classes.md#background-learning).
+  # Background learning, which reruns some actions on a smaller size class, is
+  # a separate setting and off by default
+  # (docs/iscc-size-classes.md#background-learning).
   sizeClassAnalysis:
     enabled: true
   # Declare every RbeWorker platform queue that can scale to zero (minReplicas: 0 or

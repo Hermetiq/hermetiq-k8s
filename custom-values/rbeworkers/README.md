@@ -181,9 +181,10 @@ Install the optional `sizeclass` and `testcontainers` components through your
 [environment overlay](#environment-overlays) for those declarations. Enable
 `storage.persistence.iscc.enabled` and `scheduler.sizeClassAnalysis.enabled`
 for feedback-driven routing between the two size classes, following the
-[ISCC runbook](../../docs/iscc-size-classes.md). With analysis on, the
-scheduler also reruns some actions on the small class to learn whether they fit
-there, and those runs count toward the small pool's autoscaling; see
+[ISCC runbook](../../docs/iscc-size-classes.md). Background learning is off by
+default. If you turn it on, the scheduler reruns some actions on the small
+class to learn whether they fit there, and those runs count toward the small
+pool's autoscaling; see
 [Background learning](../../docs/iscc-size-classes.md#background-learning). The
 `hmq-ci` entry assumes an overlay changes `worker-ubuntu24-04` to advertise
 exactly these properties:

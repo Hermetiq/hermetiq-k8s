@@ -26,8 +26,8 @@ linked from each section and listed [at the end](#where-to-go-next).
   prefix wins. That is how a team gets a pool of its own.
 - Pools that announce the same properties can differ in **size class**. The
   scheduler learns from earlier runs which size an action needs.
-- Actions that can use a **persistent worker** carry one property that no pool
-  can announce, so the scheduler has a separate rule for them.
+- Actions that carry one of the two **persistent worker** properties match no
+  pool's list, so the scheduler has a separate rule for them.
 
 ![Buildbarn remote execution: the path of one action from Bazel to a worker and back](../hermetiq-buildbarn-diagram.png)
 
@@ -222,6 +222,13 @@ In the Jsonnet of section 3, `invocationKeyExtractors` is the grouping by build:
 first by the ID Bazel sends for a build, then by the ID of each invocation
 within it. The two timeouts are in `initialSizeClassAnalyzer`.
 
+`scheduler.predeclaredPlatformQueues` is one list, and Helm does not merge
+lists: a values file given later replaces the whole list, not single entries.
+The list you end up with has to contain every queue you want to keep. A queue
+that is no longer in it is removed as described above, and its pool at zero
+replicas is then never woken. The snippets in sections 7 and 8 each show one
+entry. Add that entry to the list you already have.
+
 A queue is declared with the pool's list and, for a team's own pool from
 section 4, its prefix:
 
@@ -367,12 +374,14 @@ scheduler decides which line each action joins.
   action, it tries the smallest class with a short timeout, 10 seconds by
   default (`pageRank.minimumExecutionTimeout`). If the action doesn't finish,
   it runs on the largest class.
-- **A longer action gets a second look in the background.** The next time such
-  an action runs, it runs on the largest class for the build. Then the
-  scheduler runs it once more on the smaller class, with a longer time limit
-  worked out from the run on the largest. The build doesn't wait for that run.
-  This is background learning. Without it, an action that takes more than the
-  trial's 10 seconds would stay on the largest class.
+- **A longer action stays on the largest class unless background learning is
+  on.** With it on, the next time such an action runs, it runs on the largest
+  class for the build. Then the scheduler runs it once more on the smaller
+  class, with a longer time limit worked out from the run on the largest. The
+  build doesn't wait for that run. Background learning is off by default,
+  because each of these runs is also reported as a second action of the build
+  and uses a slot. See
+  [Background learning](iscc-size-classes.md#background-learning).
 - **"The same action" means the same command and platform properties.** Input
   files are ignored, so what the scheduler learned still applies after you edit
   a source file.
@@ -389,13 +398,17 @@ If it is lost, builds still work. The scheduler has to learn again, which costs
 extra runs on classes that turn out to be too small.
 
 A queue with more than one size class must be listed in
-`scheduler.predeclaredPlatformQueues` with its `sizeClasses`:
+`scheduler.predeclaredPlatformQueues` with its `sizeClasses`. The limit under
+`sizeClassAnalysis` turns background learning on; leave it out to keep that
+off:
 
 ```yaml
 scheduler:
   sizeClassAnalysis:
     enabled: true
+    maximumQueuedBackgroundLearningOperations: 1000
   predeclaredPlatformQueues:
+    # ...your other queues, unchanged
     - platform:
         - name: pool
           value: sizeclass
@@ -403,8 +416,8 @@ scheduler:
 ```
 
 With analysis on, the chart adds `feedbackDriven` to every
-`initialSizeClassAnalyzer`, and the two background learning limits to the
-queue:
+`initialSizeClassAnalyzer`. With a background learning limit set, it also adds
+that limit and the priority of those runs to the queue:
 
 ```jsonnet
 initialSizeClassAnalyzer: {
@@ -443,7 +456,7 @@ predeclaredPlatformQueues: [
 | `minimumExecutionTimeout` | The time limit of a new action's trial. |
 | `acceptableExecutionTimeIncreaseExponent` | How much slower than on the largest class an action may be on a smaller one. |
 | `smallerSizeClassExecutionTimeoutMultiplier` | How far past that an action may run on a smaller class before it is stopped and retried. |
-| `maximumQueuedBackgroundLearningOperations` | How many background runs may wait per size class. `0` turns them off. |
+| `maximumQueuedBackgroundLearningOperations` | How many background runs may wait per size class. Left out while background learning is off. |
 
 The setup, what each value does to a build and what to check are in
 [Buildbarn size-class worker pools](iscc-size-classes.md).
@@ -454,28 +467,37 @@ Starting a JVM-based compiler for every action is slow. A persistent worker is a
 compiler that stays running and takes one action after another. This feature is
 experimental and off by default.
 
-It needs a rule of its own because of one property:
+It needs a rule of its own because of two properties:
 
 1. With `--experimental_remote_mark_tool_inputs`, Bazel adds
    `persistentWorkerKey=<hash of the tool>` to each action that can use a
-   persistent worker. Other actions don't get it.
-2. No pool can announce that property, because the value is different for
-   every tool and changes when the tool does. Compared as in step 3, these
-   actions would match nothing.
+   persistent worker. Other actions don't get it. A target whose tool needs
+   the JSON worker protocol with Bazel 9 or earlier also sets
+   `persistentWorkerProtocol=json` in its `exec_properties`, and that property
+   is on every action of the target, whether or not the action can use a
+   persistent worker.
+2. No pool can announce `persistentWorkerKey`, because the value is different
+   for every tool and changes when the tool does, and no pool announces
+   `persistentWorkerProtocol`. Compared as in step 3, these actions would
+   match nothing.
 3. So with `persistentWorkers.enabled: true`, the scheduler first checks whether
-   an action has the property. If it does, the scheduler swaps the action's
+   an action has either property. If it does, the scheduler swaps the action's
    whole list for `pool=persistent-workers`. If not, the action is handled as
    in the sections above.
 4. The pool that announces `pool=persistent-workers` gets these actions. Among
    its pods, the scheduler prefers the one that last ran the same tool, because
    that tool is probably still running there.
-5. The pod gives the action to an idle persistent worker with the same key, or
-   starts one and keeps it for the next action.
+5. The pod gives an action that has a `persistentWorkerKey` to an idle
+   persistent worker with the same key, or starts one and keeps it for the next
+   action. An action that has only `persistentWorkerProtocol` runs in that pod
+   as an ordinary process, and nothing is kept for the next one.
 
 | Action | Bazel sends | Queue looked up | Runs in |
 |---|---|---|---|
 | C++ compile | `container-image=…:act-22.04` | the same | `worker-ubuntu22-04` |
-| Java compile | `container-image=…:act-22.04`, `persistentWorkerKey=ab12…` | `pool=persistent-workers` | `worker-persistent` |
+| Java compile | `container-image=…:act-22.04`, `persistentWorkerKey=ab12…` | `pool=persistent-workers` | `worker-persistent`, in a persistent worker |
+| Java compile of a JSON-protocol target | the same, plus `persistentWorkerProtocol=json` | `pool=persistent-workers` | `worker-persistent`, in a persistent worker |
+| Another action of that target | `container-image=…:act-22.04`, `persistentWorkerProtocol=json` | `pool=persistent-workers` | `worker-persistent`, as an ordinary process |
 
 The values are one switch and a queue for the pool:
 
@@ -484,6 +506,7 @@ persistentWorkers:
   enabled: true
 scheduler:
   predeclaredPlatformQueues:
+    # ...your other queues, unchanged
     - platform:
         - name: pool
           value: persistent-workers
@@ -538,7 +561,9 @@ Two things follow from the swap in step 3:
 
 - **All such actions run in the persistent worker pool's image.** The rest of
   their list, `container-image` included, plays no part. If your builds ask for
-  different images, their Java compiles still share one pool and one image.
+  different images, their Java compiles still share one pool and one image. So
+  does every other action of a target that sets `persistentWorkerProtocol`,
+  such as its tests.
 - **A team can have a private one.** Instance names work as in section 4: a
   persistent worker pool with an `instanceNamePrefix` takes that team's
   actions, and the pool without one takes the rest.
@@ -579,7 +604,7 @@ actions use a Bazel platform whose `exec_properties` are
 | Actions wait and never start | The pool can't get pods: they are Pending, or the pool is at `maxReplicas`. | [Pod scheduling](../custom-values/rbeworkers/README.md#pod-scheduling) |
 | A team's actions wait while another pool is idle | The team has a private pool, and its actions only go there. | Section 4 |
 | Java or Kotlin compiles run in a different image from the rest of the build | They went to the persistent worker pool, which has one image. | Section 8 |
-| Most actions run on the largest class | Too little history, a build that was mostly cache hits, recent failures, or background learning turned off. | [What the analyzer learns](iscc-size-classes.md#what-the-analyzer-learns), [Background learning](iscc-size-classes.md#background-learning) |
+| Most actions run on the largest class | Too little history, a build that was mostly cache hits, recent failures, or actions that take longer than the trial while background learning is off, which is the default. | [What the analyzer learns](iscc-size-classes.md#what-the-analyzer-learns), [Background learning](iscc-size-classes.md#background-learning) |
 
 ## Where to go next
 

@@ -595,7 +595,8 @@ for reload_enabled, handover_enabled in [(True, False), (False, True), (True, Tr
 
 # Background learning is part of upstream's scheduler schema, so it has to
 # parse for the stock image as well as the fork. Evaluating the config also
-# shows that the fields land on the queue with size classes to learn about.
+# shows that the fields land on the queue with size classes to learn about,
+# and only once a limit is set.
 size_class_platform = [{"name": "pool", "value": "sizeclass"}]
 for label, scheduler_values, registry in [
     ("background-learning-stock-scheduler", {"configurationReloadInterval": ""}, None),
@@ -603,32 +604,35 @@ for label, scheduler_values, registry in [
         "configurationReloadInterval": "30s", "handover": {"cdcCompatibleFork": True},
     }, fork_registry),
 ]:
-    scheduler = render_and_validate(
-        label,
-        value_files=[ci_values],
-        inline_overrides={
-            "images": {"scheduler": {"repository": "example.com/bb-scheduler"}},
-            "scheduler": {
-                **scheduler_values,
-                "sizeClassAnalysis": {"enabled": True},
-                "predeclaredPlatformQueues": [
-                    {"platform": size_class_platform, "sizeClasses": [1, 2]},
-                    {"platform": [{"name": "pool", "value": "single"}], "sizeClasses": [0]},
-                ],
-            },
-        },
-        scheduler_registry=registry,
-    )["scheduler.jsonnet"]
-    assert scheduler["predeclaredPlatformQueues"] == [
-        {
-            "platform": {"properties": size_class_platform},
-            "sizeClasses": [1, 2],
+    single_class_queue = {"platform": {"properties": [{"name": "pool", "value": "single"}]}, "sizeClasses": [0]}
+    for variant, analysis, learning in [
+        ("", {"enabled": True, "maximumQueuedBackgroundLearningOperations": 1000}, {
             "maximumQueuedBackgroundLearningOperations": 1000,
             "backgroundLearningOperationPriority": 0,
-        },
-        {"platform": {"properties": [{"name": "pool", "value": "single"}]}, "sizeClasses": [0]},
-    ], scheduler["predeclaredPlatformQueues"]
-    assert "feedbackDriven" in scheduler["actionRouter"]["simple"]["initialSizeClassAnalyzer"]
+        }),
+        ("-off-by-default", {"enabled": True}, {}),
+    ]:
+        scheduler = render_and_validate(
+            label + variant,
+            value_files=[ci_values],
+            inline_overrides={
+                "images": {"scheduler": {"repository": "example.com/bb-scheduler"}},
+                "scheduler": {
+                    **scheduler_values,
+                    "sizeClassAnalysis": analysis,
+                    "predeclaredPlatformQueues": [
+                        {"platform": size_class_platform, "sizeClasses": [1, 2]},
+                        {"platform": [{"name": "pool", "value": "single"}], "sizeClasses": [0]},
+                    ],
+                },
+            },
+            scheduler_registry=registry,
+        )["scheduler.jsonnet"]
+        assert scheduler["predeclaredPlatformQueues"] == [
+            {"platform": {"properties": size_class_platform}, "sizeClasses": [1, 2], **learning},
+            single_class_queue,
+        ], scheduler["predeclaredPlatformQueues"]
+        assert "feedbackDriven" in scheduler["actionRouter"]["simple"]["initialSizeClassAnalyzer"]
 
 persistent_platform = [{"name": "pool", "value": "persistent-workers"}]
 persistent_queues = [
