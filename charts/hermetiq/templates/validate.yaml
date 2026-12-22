@@ -458,8 +458,77 @@
   {{- end -}}
 {{- end -}}
 {{- $olapClickHouse := $olap.clickhouse | default dict -}}
+{{- $chCluster := .Values.clickhouseCluster | default dict -}}
+{{- if $chCluster.enabled -}}
+  {{- if not $olapClickHouse.enabled -}}
+    {{- fail "clickhouseCluster.enabled deploys the ClickHouse server for olap.clickhouse; set olap.clickhouse.enabled=true too" -}}
+  {{- end -}}
+  {{- if ne (include "hermetiq-core.namespace" .) .Release.Namespace -}}
+    {{- fail (printf "clickhouseCluster.enabled deploys ClickHouse in the release namespace %q, but namespaceOverride places Hermetiq in %q, and both read the same password Secrets; leave namespaceOverride empty and install the release in the namespace you want, or run ClickHouse yourself and set olap.clickhouse.url" .Release.Namespace (include "hermetiq-core.namespace" .)) -}}
+  {{- end -}}
+  {{- if $olapClickHouse.url -}}
+    {{- fail "olap.clickhouse.url must be empty with clickhouseCluster.enabled=true: the chart points it at the ClickHouse server it deploys" -}}
+  {{- end -}}
+  {{- if ne ($olapClickHouse.topology | default "single") "single" -}}
+    {{- fail "clickhouseCluster.enabled needs olap.clickhouse.topology=single (one ClickHouse server)" -}}
+  {{- end -}}
+  {{- if dig "caCertificate" "existingSecret" "" $olapClickHouse -}}
+    {{- fail "olap.clickhouse.caCertificate is for an https server; the ClickHouse server clickhouseCluster deploys is reached over http inside the cluster" -}}
+  {{- end -}}
+  {{- range $part := list "clickhouse" "keeper" -}}
+    {{- $crName := toString (dig $part "meta" "name" "" $chCluster) -}}
+    {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,41}[a-z0-9])?$" $crName) -}}
+      {{- fail (printf "clickhouseCluster.%s.meta.name must be a lowercase DNS label of at most 43 characters (the operator appends suffixes such as -clickhouse-headless); got %q" $part $crName) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $chSpec := dig "clickhouse" "spec" dict $chCluster -}}
+  {{- if or (ne (int (dig "shards" 1 $chSpec)) 1) (ne (int (dig "replicas" 3 $chSpec)) 1) -}}
+    {{- fail "clickhouseCluster.clickhouse.spec.shards and .replicas must both be 1: olap-ship supports one ClickHouse server only (topology single)" -}}
+  {{- end -}}
+  {{- $chUsers := dig "settings" "extraUsersConfig" "users" dict $chSpec -}}
+  {{- $chEnv := dig "containerTemplate" "env" list $chSpec -}}
+  {{- $chDatabase := $olapClickHouse.database | default "hermetiq" -}}
+  {{- $chReader := $olapClickHouse.reader | default dict -}}
+  {{- $chAccounts := list (dict "field" "olap.clickhouse" "user" ($olapClickHouse.user | default "hermetiq") "password" ($olapClickHouse.password | default dict)) -}}
+  {{- if $chReader.user -}}
+    {{- $chAccounts = append $chAccounts (dict "field" "olap.clickhouse.reader" "user" $chReader.user "password" ($chReader.password | default dict)) -}}
+  {{- end -}}
+  {{- range $account := $chAccounts -}}
+    {{- $chUser := get $chUsers $account.user -}}
+    {{- if not $chUser -}}
+      {{- fail (printf "%s.user %q is not a user in clickhouseCluster.clickhouse.spec.settings.extraUsersConfig.users" $account.field $account.user) -}}
+    {{- end -}}
+    {{- $grants := dig "grants" "query" list $chUser -}}
+    {{- $granted := false -}}
+    {{- range $grant := (kindIs "slice" $grants | ternary $grants (list $grants)) -}}
+      {{- if contains (printf " ON %s.*" $chDatabase) (toString $grant) -}}
+        {{- $granted = true -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if not $granted -}}
+      {{- fail (printf "clickhouseCluster user %q has no grant on olap.clickhouse.database %q (grants.query needs 'GRANT ... ON %s.*')" $account.user $chDatabase $chDatabase) -}}
+    {{- end -}}
+    {{- $fromEnv := "" -}}
+    {{- if kindIs "map" $chUser.password -}}
+      {{- $fromEnv = toString (get $chUser.password "@from_env") -}}
+    {{- end -}}
+    {{- if $fromEnv -}}
+      {{- $ref := dict -}}
+      {{- range $e := $chEnv -}}
+        {{- if eq (toString $e.name) $fromEnv -}}
+          {{- $ref = dig "valueFrom" "secretKeyRef" dict $e -}}
+        {{- end -}}
+      {{- end -}}
+      {{- $wantName := dig "existingSecret" "" $account.password -}}
+      {{- $wantKey := dig "existingSecretKey" "password" $account.password -}}
+      {{- if or (ne (toString $ref.name) $wantName) (ne (toString $ref.key) $wantKey) -}}
+        {{- fail (printf "clickhouseCluster user %q reads its password from env %s, which must be secretKeyRef %s/%s to match %s.password (clickhouseCluster.clickhouse.spec.containerTemplate.env)" $account.user $fromEnv $wantName $wantKey $account.field) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
 {{- if $olapClickHouse.enabled -}}
-  {{- $chURL := toString ($olapClickHouse.url | default "") -}}
+  {{- $chURL := include "hermetiq-core.olapClickHouseURL" . -}}
   {{- if not (regexMatch "^https?://[^/@\\s]+(/.*)?$" $chURL) -}}
     {{- fail "olap.clickhouse.url must be the server's http:// or https:// address, without credentials, when olap.clickhouse.enabled=true" -}}
   {{- end -}}

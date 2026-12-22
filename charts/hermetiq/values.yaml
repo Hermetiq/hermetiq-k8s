@@ -343,12 +343,14 @@ olap:
     # and wires the API Deployment to probe publication freshness and
     # optionally serve analytics reads (`serveReads: true`) or run shadow
     # comparisons (`shadow`). Bring your own server: ClickHouse 26.6 or later,
-    # with a database and a user as the README describes. A failed schema run
-    # fails the schema Job, and with it the upgrade. Needs application images
-    # 1.2.0 or later.
+    # with a database and a user as the README describes, or deploy one with
+    # clickhouseCluster below. A failed schema run fails the schema Job, and
+    # with it the upgrade. Needs application images 1.2.0 or later.
     enabled: false
     # The server's HTTP(S) interface, such as http://clickhouse.analytics:8123
     # or https://clickhouse.example.com:8443. No credentials in the URL.
+    # Leave empty with clickhouseCluster.enabled: the chart points it at that
+    # server.
     url: ""
     # Created if it does not exist. The writer user needs CREATE TABLE,
     # ALTER ADD COLUMN, SELECT, INSERT, ALTER DELETE and TRUNCATE on it, and
@@ -489,6 +491,129 @@ olap:
         # Secret holding role's password.
         existingSecret: ""
         existingSecretKey: password
+
+# Preview. Optional ClickHouse server for olap.clickhouse, deployed with
+# ClickHouse's clickhouse-cluster-helm chart (a dependency of this chart, off
+# by default). That chart renders a ClickHouseCluster and a KeeperCluster, and
+# the ClickHouse Operator creates the pods, Services and disks. Install the
+# operator chart (oci://ghcr.io/clickhouse/clickhouse-operator-helm, version
+# 0.0.9) and cert-manager first; see "Deploy ClickHouse with the operator" in
+# the README. Needs olap.clickhouse.enabled, with olap.clickhouse.url empty:
+# the chart points it at http://<clickhouse.meta.name>-clickhouse-headless:8123.
+# The values below pass through to that chart; see its values.yaml for every
+# field.
+clickhouseCluster:
+  enabled: false
+  clickhouse:
+    meta:
+      # The ClickHouseCluster's name. The operator names its pods, Services
+      # and disks after it.
+      name: hermetiq
+    spec:
+      # olap-ship supports one server only (topology single): keep one shard
+      # with one replica.
+      shards: 1
+      replicas: 1
+      containerTemplate:
+        image:
+          # The operator joins repository and tag with ":", so a tag can
+          # carry the digest.
+          tag: "26.8.56.12@sha256:553c9f5c4aff857ebc2bbb092b5ede8fa817c8c82fc2dcd64cdbe2473ccc614b"
+        resources:
+          requests:
+            cpu: "2"
+            memory: 8Gi
+          limits:
+            memory: 8Gi
+        # The users' passwords, read by extraUsersConfig below. Each Secret
+        # and key must match olap.clickhouse.password and
+        # olap.clickhouse.reader.password.
+        env:
+          - name: HERMETIQ_CH_WRITER_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: clickhouse-writer
+                key: password
+          - name: HERMETIQ_CH_READER_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: clickhouse-reader
+                key: password
+      dataVolumeClaimSpec:
+        accessModes:
+          - ReadWriteOnce
+        # storageClassName: ""
+        resources:
+          requests:
+            storage: 100Gi
+      # The operator's NetworkPolicy, for its own traffic to the server. The
+      # chart adds one that lets only this release's pods reach port 8123.
+      networkPolicy:
+        policy: Enabled
+      # A Secret you create empty, where the operator keeps the keys it
+      # generates (among them the server's identity in Keeper). The operator
+      # never deletes it, so a reinstall on the disks an uninstall leaves
+      # behind authenticates to Keeper again. Without it the keys live in a
+      # Secret deleted with the cluster, and such a reinstall fails with
+      # "Not authenticated".
+      externalSecret:
+        name: clickhouse-cluster-secrets
+        policy: Manage
+      settings:
+        # Users for olap.clickhouse: a writer with every privilege on the
+        # database (and on its own system.processes rows) and a SELECT-only
+        # reader. Their names and the database must match olap.clickhouse.
+        # The default user is limited to the pod itself (kubectl exec).
+        extraUsersConfig:
+          users:
+            default:
+              networks:
+                "@replace": replace
+                ip:
+                  - "::1"
+                  - "127.0.0.1"
+            hermetiq:
+              password:
+                "@from_env": HERMETIQ_CH_WRITER_PASSWORD
+              profile: default
+              quota: default
+              networks:
+                ip: "::/0"
+              grants:
+                query:
+                  - "GRANT ALL ON hermetiq.*"
+                  - "GRANT SELECT ON system.processes"
+              # olap-ship checks its own earlier statements; it sees no one
+              # else's.
+              databases:
+                system:
+                  processes:
+                    filter: "user = currentUser()"
+            hermetiq_reader:
+              password:
+                "@from_env": HERMETIQ_CH_READER_PASSWORD
+              profile: default
+              quota: default
+              networks:
+                ip: "::/0"
+              grants:
+                query:
+                  - "GRANT SELECT ON hermetiq.*"
+  keeper:
+    meta:
+      name: hermetiq
+    spec:
+      # Coordination for ClickHouse; one replica serves one server.
+      replicas: 1
+      containerTemplate:
+        image:
+          tag: "26.8.56.12@sha256:fd0a137ddb13ed8cd765c55736eebb1bd598089e632de2a254a81e5f1eb11467"
+      dataVolumeClaimSpec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 5Gi
 
 redis:
   host: ""

@@ -746,6 +746,29 @@ tag. Custom tags that aren't release versions pass.
 {{- end -}}
 
 {{/*
+The ClickHouse server's address: olap.clickhouse.url, or with clickhouseCluster
+enabled, the headless Service the ClickHouse Operator creates for that cluster.
+*/}}
+{{- define "hermetiq-core.olapClickHouseURL" -}}
+{{- $ch := (.Values.olap | default dict).clickhouse | default dict -}}
+{{- $cluster := .Values.clickhouseCluster | default dict -}}
+{{- if and $cluster.enabled (not $ch.url) -}}
+http://{{ include "hermetiq-core.clickhouseClusterName" . }}-clickhouse-headless.{{ .Release.Namespace }}.svc:8123
+{{- else -}}
+{{ $ch.url | default "" }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The ClickHouseCluster's name: clickhouseCluster.clickhouse.meta.name, which
+validate.yaml requires. (The dependency's fallback name comes from its alias,
+clickhouseCluster, which is not a valid Kubernetes name.)
+*/}}
+{{- define "hermetiq-core.clickhouseClusterName" -}}
+{{- dig "clickhouse" "meta" "name" "" (.Values.clickhouseCluster | default dict) -}}
+{{- end -}}
+
+{{/*
 ClickHouse analytics settings, from olap.clickhouse, as the QUERY_OLAP_CH_*
 variables dbadmin (schema and olap-ship) reads. Renders nothing while
 olap.clickhouse.enabled is false, and tolerates olap being absent from values
@@ -755,7 +778,7 @@ reused by an upgrade.
 {{- $ch := (.Values.olap | default dict).clickhouse | default dict -}}
 {{- if $ch.enabled }}
 - name: QUERY_OLAP_CH_URL
-  value: {{ $ch.url | quote }}
+  value: {{ include "hermetiq-core.olapClickHouseURL" . | quote }}
 - name: QUERY_OLAP_CH_DATABASE
   value: {{ $ch.database | default "hermetiq" | quote }}
 - name: QUERY_OLAP_CH_USER
@@ -788,7 +811,7 @@ the writer user/password otherwise.
 {{- $secretName := ternary $readerSecret (dig "password" "existingSecret" "" $ch) (ne $readerSecret "") -}}
 {{- $secretKey := ternary (dig "password" "existingSecretKey" "password" $reader) (dig "password" "existingSecretKey" "password" $ch) (ne $readerSecret "") -}}
 - name: QUERY_OLAP_CH_URL
-  value: {{ $ch.url | quote }}
+  value: {{ include "hermetiq-core.olapClickHouseURL" . | quote }}
 - name: QUERY_OLAP_CH_DATABASE
   value: {{ $ch.database | default "hermetiq" | quote }}
 - name: QUERY_OLAP_CH_USER
@@ -826,7 +849,7 @@ ClickHouse alongside BigQuery.
 {{- $secretKey := ternary (dig "password" "existingSecretKey" "password" $reader) (dig "password" "existingSecretKey" "password" $ch) (ne $readerSecret "") -}}
 {{- $projects := join "," ($ch.projects | default list) -}}
 {{- $settings := list
-  (list "QUERY_OLAP_CH_URL" ($ch.url | default ""))
+  (list "QUERY_OLAP_CH_URL" (include "hermetiq-core.olapClickHouseURL" .root))
   (list "QUERY_OLAP_CH_DATABASE" ($ch.database | default "hermetiq"))
   (list "QUERY_OLAP_CH_USER" ($reader.user | default ($ch.user | default "hermetiq"))) -}}
 {{- range $settings }}

@@ -73,7 +73,8 @@ How this README is organized:
   - [Rendering checks](#rendering-checks)
   - [Turning it off](#turning-it-off)
   - [Freshness alerts](#freshness-alerts)
-- [ClickHouse analytics (preview)](#clickhouse-analytics-preview): the schema and the hourly load of finished builds into a ClickHouse server you run
+- [ClickHouse analytics (preview)](#clickhouse-analytics-preview): the schema and the hourly load of finished builds into a ClickHouse server you run or the chart deploys through the ClickHouse Operator
+  - [Deploy ClickHouse with the operator](#deploy-clickhouse-with-the-operator)
   - [Loading finished builds](#loading-finished-builds)
   - [Parity, shadow reads, and serving queries](#parity-shadow-reads-and-serving-queries)
 - [Routing](#routing): providers, TLS, gateway policies for Envoy Gateway,
@@ -1515,7 +1516,9 @@ enabled, the chart applies the ClickHouse schema on upgrade, runs the hourly
 publication freshness. Setting `olap.clickhouse.serveReads: true` routes
 supported analytics queries to ClickHouse once the mover has caught up.
 
-You run the server; the chart creates no ClickHouse resources. It needs:
+Run the server yourself, or let the chart deploy one through the ClickHouse
+Operator ([Deploy ClickHouse with the operator](#deploy-clickhouse-with-the-operator)).
+A server of your own needs:
 
 - ClickHouse 26.6 or later, reachable from the chart's namespace over HTTP or
   HTTPS (port 8123 or 8443 by default).
@@ -1584,6 +1587,126 @@ change is safe.
 
 `topology` accepts `single` (one self-hosted server, the default) or `cloud`
 (ClickHouse Cloud, where `MergeTree` tables are stored as `SharedMergeTree`).
+
+### Deploy ClickHouse with the operator
+
+**Values:** `clickhouseCluster`. Off by default. Preview.
+
+The chart can deploy the ClickHouse server too. It depends on ClickHouse's
+[`clickhouse-cluster-helm`](https://github.com/ClickHouse/clickhouse-operator)
+chart (version 0.0.9), which renders a `ClickHouseCluster` and a
+`KeeperCluster`. The [ClickHouse Operator](https://clickhouse.com/docs/products/kubernetes-operator/overview)
+then creates the server's pods, Services and disks. The operator's API is
+`clickhouse.com/v1alpha1`, so expect changes between its releases.
+
+The defaults deploy one ClickHouse 26.8 server (one shard, one replica, 2 CPU
+and 8Gi, a 100Gi disk) and one Keeper replica with a 5Gi disk, both pinned by
+digest. `olap-ship` supports one server only, so the chart refuses more shards
+or replicas.
+
+Install these once per Kubernetes cluster, before the chart:
+
+1. cert-manager, for the operator's webhooks. Skip it if the cluster has it.
+
+   ```bash
+   helm install cert-manager oci://quay.io/jetstack/charts/cert-manager \
+     -n cert-manager --create-namespace --set crds.enabled=true
+   ```
+
+2. The ClickHouse Operator, at the same version as the cluster chart. It
+   watches every namespace by default.
+
+   ```bash
+   helm install clickhouse-operator oci://ghcr.io/clickhouse/clickhouse-operator-helm \
+     --version 0.0.9 -n clickhouse-operator-system --create-namespace
+   kubectl get crd clickhouseclusters.clickhouse.com keeperclusters.clickhouse.com
+   ```
+
+   The operator can't be a dependency of this chart: its chart installs the
+   CRDs as ordinary templates, so a single release couldn't create a
+   `ClickHouseCluster` on its first install.
+
+Then create the users' passwords in the release namespace. The server reads
+them from these Secrets, and the Hermetiq workloads from the same ones. The
+cluster chart always deploys into the release namespace, so the install fails
+if `namespaceOverride` names a different one:
+
+```bash
+kubectl -n hermetiq create secret generic clickhouse-writer \
+  --from-literal=password="$(openssl rand -hex 32)"
+kubectl -n hermetiq create secret generic clickhouse-reader \
+  --from-literal=password="$(openssl rand -hex 32)"
+```
+
+Create one more, empty, for the keys the operator generates (`clickhouse.spec.externalSecret`).
+The operator fills it in and never deletes it, so the server can rejoin its
+Keeper after an uninstall and reinstall on the same disks:
+
+```bash
+kubectl -n hermetiq create secret generic clickhouse-cluster-secrets
+```
+
+And turn both on, leaving `olap.clickhouse.url` empty:
+
+```yaml
+olap:
+  clickhouse:
+    enabled: true
+    password:
+      existingSecret: clickhouse-writer
+    reader:
+      user: hermetiq_reader
+      password:
+        existingSecret: clickhouse-reader
+clickhouseCluster:
+  enabled: true
+  # Optional: the disk's storage class and size, and the server's resources.
+  # clickhouse:
+  #   spec:
+  #     dataVolumeClaimSpec:
+  #       storageClassName: premium-rwo
+  #       resources:
+  #         requests:
+  #           storage: 500Gi
+```
+
+What the chart sets up:
+
+- **Address.** `olap.clickhouse.url` becomes
+  `http://<clickhouse.meta.name>-clickhouse-headless.<namespace>.svc:8123`
+  (`hermetiq` by default), the Service the operator creates.
+- **Users** (`clickhouse.spec.settings.extraUsersConfig`). The writer
+  `hermetiq` has every privilege on the `hermetiq` database and sees only its
+  own rows in `system.processes`. The reader `hermetiq_reader` has `SELECT` on
+  it. The `default` user accepts connections only from inside the pod, for
+  `kubectl exec`. The passwords come from the Secrets above through the
+  container's environment. If you rename a user, the database or a Secret,
+  change both `olap.clickhouse` and `clickhouseCluster`; the chart fails the
+  install when they disagree.
+- **Network.** The operator's NetworkPolicy admits its own traffic, and the
+  chart's `<clickhouse.meta.name>-clickhouse-clients` policy admits this
+  release's pods to port 8123. Anything else, such as metrics scraping on
+  port 9363, needs a NetworkPolicy of your own.
+- **Schema.** On the first install the server doesn't exist yet when the
+  schema Job runs, so the post-install `clickhouse-schema` Job applies the
+  schema. It retries for up to 20 minutes while the operator starts the
+  server. On later upgrades the schema Job applies it before the API is
+  upgraded, as it does for a server of your own.
+
+Everything under `clickhouseCluster.clickhouse` and `clickhouseCluster.keeper`
+passes through to the cluster chart; its `values.yaml` lists every field of
+both resources.
+
+Growing the disk: raise `clickhouse.spec.dataVolumeClaimSpec.resources.requests.storage`
+and upgrade. The storage class must allow volume expansion.
+
+Turning it off, or uninstalling the release, deletes the `ClickHouseCluster`
+and `KeeperCluster` but not their disks: the operator leaves the
+PersistentVolumeClaims in place, and a later install picks up the same data.
+That needs the `clickhouse-cluster-secrets` Secret from the first install:
+without it, the server can't authenticate to the Keeper on the old disk and
+restarts with `Not authenticated`. To start again from empty, delete the
+claims (ClickHouse's and Keeper's together) and that Secret's contents.
 
 ### Loading finished builds
 

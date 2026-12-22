@@ -1,0 +1,72 @@
+{{- /* Applies the ClickHouse analytics schema to the server clickhouseCluster
+     deploys, after Helm has created the ClickHouseCluster. The operator takes
+     a few minutes to start the server on a first install, so the Job retries
+     until the server answers. On upgrades the schema Job has already applied
+     the schema, and this run finds nothing to change. */}}
+{{- $clickhouse := (.Values.olap | default dict).clickhouse | default dict }}
+{{- if and $clickhouse.enabled (.Values.clickhouseCluster | default dict).enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: clickhouse-schema
+  namespace: {{ include "hermetiq-core.namespace" . }}
+  labels:
+    {{- include "hermetiq-core.labels" . | nindent 4 }}
+    {{- include "hermetiq-core.componentLabel" (dict "component" "bootstrap") | nindent 4 }}
+  annotations:
+    {{- with .Values.commonAnnotations }}
+    {{- include "hermetiq-core.commonAnnotations" $ | nindent 4 }}
+    {{- end }}
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: {{ .Values.bootstrap.hook.deletePolicy | quote }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1200
+  template:
+    metadata:
+      labels:
+        {{- include "hermetiq-core.podLabels" (dict "root" . "component" "bootstrap") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "hermetiq-core.serviceAccountName" . }}
+      restartPolicy: Never
+      {{- include "hermetiq-core.automountServiceAccountToken" .Values.bootstrap | nindent 6 }}
+      securityContext:
+        {{- include "hermetiq-core.podSecurityContext" . | nindent 8 }}
+      {{- with include "hermetiq-core.imagePullSecrets" . }}
+{{ . | nindent 6 }}
+      {{- end }}
+      {{- include "hermetiq-core.podScheduling" (dict "root" . "workload" .Values.bootstrap) | nindent 6 }}
+      containers:
+        - name: clickhouse-schema
+          image: {{ include "hermetiq-core.image" (dict "root" . "name" "images.bepNats.bootstrap" "repository" .Values.images.bepNats.repository "tag" .Values.images.bepNats.bootstrapTag "digest" .Values.images.bepNats.bootstrapDigest) }}
+          imagePullPolicy: {{ .Values.images.bepNats.pullPolicy }}
+          securityContext:
+            {{- include "hermetiq-core.containerSecurityContext" . | nindent 12 }}
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |-
+              attempt=1
+              until /app/dbadmin clickhouse ensure-schema; do
+                if [ "$attempt" -ge 70 ]; then
+                  echo "ClickHouse schema not applied after $attempt attempts" >&2
+                  exit 1
+                fi
+                echo "waiting for the ClickHouse server (attempt $attempt)..."
+                attempt=$((attempt + 1))
+                sleep 15
+              done
+          env:
+{{- include "hermetiq-core.olapClickHouseEnv" . | trim | nindent 12 }}
+          resources:
+            {{- toYaml .Values.bootstrap.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}

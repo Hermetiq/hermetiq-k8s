@@ -1,0 +1,6 @@
+dependencies:
+- name: clickhouse-cluster-helm
+  repository: oci://ghcr.io/clickhouse
+  version: 0.0.9
+digest: sha256:b15f688cfb0c0971224103f26d352a8bc7c2af8f1ea5a1865f9ee2e15f3fea52
+generated: "2026-12-21T19:07:45.967942-05:00"
