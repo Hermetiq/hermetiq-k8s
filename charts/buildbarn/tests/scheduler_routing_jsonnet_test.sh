@@ -67,6 +67,14 @@ root_router = copy.deepcopy(routers[-1])
 root_router["custom"] = root_router["custom"].replace("common.maximumMessageSizeBytes", "$.maximumMessageSizeBytes")
 routers.append(root_router)
 persistent_properties = [{"name": "pool", "value": "persistent-workers"}]
+image_pool_properties = [{"name": "pool", "value": "persistent-workers-ubuntu24-04"}]
+image_platform = [{"name": "container-image", "value": "docker://registry.example.com/build/ubuntu:24.04"}]
+persistent_pools = [
+    {"platform": image_platform, "pool": "persistent-workers-ubuntu24-04"},
+    # Another spelling of the platform, and a tenant with a pool of its own.
+    {"platform": [{"name": "OSFamily", "value": "Linux"}, *image_platform], "pool": "persistent-workers-ubuntu24-04"},
+    {"instanceNamePrefix": "project", "platform": image_platform, "pool": "project-persistent"},
+]
 queue_sets = [
     [],
     [{"instanceNamePrefix": "project", "platform": platform, "sizeClasses": [1, 2]}],
@@ -74,6 +82,7 @@ queue_sets = [
     [
         {"platform": persistent_properties, "sizeClasses": [0]},
         {"instanceNamePrefix": "project", "platform": persistent_properties, "sizeClasses": [0]},
+        {"platform": image_pool_properties, "sizeClasses": [0]},
         {"platform": platform, "sizeClasses": [0]},
     ],
 ]
@@ -107,16 +116,55 @@ def check_persistent_routing(enabled, disabled):
     assert {k: v for k, v in enabled.items() if k not in rest} == {k: v for k, v in disabled.items() if k not in rest}
 
 
+def check_persistent_pools(pooled, enabled):
+    """persistentWorkers.pools only changes where an action with a persistent
+    worker property goes, and only if the rest of its platform is listed."""
+    outer = pooled["actionRouter"]["platformPropertyPresence"]
+    before = enabled["actionRouter"]["platformPropertyPresence"]
+    assert outer["platformPropertyNames"] == before["platformPropertyNames"]
+    assert outer["absentActionRouter"] == before["absentActionRouter"]
+    router = outer["presentActionRouter"]["demultiplexing"]
+    # Every property that selects this router is one that no pool announces.
+    assert router["platformKeyExtractor"] == {"stripping": {
+        "propertyNames": before["platformPropertyNames"], "base": {"action": {}},
+    }}
+    assert router["defaultActionRouter"] == before["presentActionRouter"]
+    shared = before["presentActionRouter"]["simple"]
+    assert router["backends"] == [
+        {
+            "instanceNamePrefix": pool.get("instanceNamePrefix", ""),
+            "platform": {"properties": pool["platform"]},
+            "actionRouter": {"simple": {
+                **shared,
+                "platformKeyExtractor": {"static": {"properties": [{"name": "pool", "value": pool["pool"]}]}},
+            }},
+        }
+        for pool in persistent_pools
+    ]
+    assert pooled.get("predeclaredPlatformQueues", []) == [
+        {**queue, "workerInvocationStickinessLimits": ["300s"]} if queue["platform"] == {"properties": image_pool_properties} else queue
+        for queue in enabled.get("predeclaredPlatformQueues", [])
+    ]
+    rest = ("actionRouter", "predeclaredPlatformQueues")
+    assert {k: v for k, v in pooled.items() if k not in rest} == {k: v for k, v in enabled.items() if k not in rest}
+
+
 for router in routers:
     for queues in queue_sets:
         values = {
-            "images": {"scheduler": {"repository": "example.com/bb-scheduler"}},
+            "images": {"scheduler": {"repository": "example.com/bb-scheduler", "tag": "test"}},
             "scheduler": {"actionRouter": router, "predeclaredPlatformQueues": queues},
         }
         inline = evaluate(values)
         persistent_values = copy.deepcopy(values)
         persistent_values["persistentWorkers"] = persistent_workers
-        check_persistent_routing(evaluate(persistent_values), inline)
+        persistent = evaluate(persistent_values)
+        check_persistent_routing(persistent, inline)
+        persistent_values["persistentWorkers"] = {"enabled": True, "pools": persistent_pools}
+        check_persistent_pools(evaluate(persistent_values), persistent)
+        # Without the switch, the list does nothing.
+        persistent_values["persistentWorkers"]["enabled"] = False
+        assert evaluate(persistent_values) == inline
         reloading_values = copy.deepcopy(values)
         reloading_values["scheduler"]["configurationReloadInterval"] = "30s"
         reloading_values["scheduler"]["handover"] = {"cdcCompatibleFork": True}

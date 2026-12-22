@@ -5,6 +5,10 @@ initial size class for each action. Use a custom router when clients send a
 platform that needs to map to an existing worker pool while other requests
 continue to route normally.
 
+If you are new to how Buildbarn matches actions to worker pools, read
+[How a remote action reaches the right worker](../../../docs/how-actions-reach-workers.md)
+first.
+
 The examples below use illustrative instance names, pool names, and image
 references. Replace them with your own configuration.
 
@@ -21,8 +25,9 @@ The custom example here instead rewrites one known client platform and leaves
 unmatched requests unchanged.
 
 [`persistentWorkers`](persistent-workers.md) works with all three modes. It sends
-the actions that can use a persistent worker to `pool=persistent-workers`, before
-the router you configure here sees them. All other actions reach your router unchanged.
+the actions that can use a persistent worker to `pool=persistent-workers`, or to the
+pool that `persistentWorkers.pools` lists for their platform, before the router you
+configure here sees them. All other actions reach your router unchanged.
 
 ## How matching and ordering work
 

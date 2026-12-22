@@ -34,7 +34,32 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": {"type": "boolean"}
+        "enabled": {"type": "boolean"},
+        "pools": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["platform", "pool"],
+            "properties": {
+              "instanceNamePrefix": {"type": "string"},
+              "platform": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["name", "value"],
+                  "properties": {
+                    "name": {"type": "string", "minLength": 1},
+                    "value": {"type": "string"}
+                  }
+                }
+              },
+              "pool": {"type": "string", "pattern": "^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$"}
+            }
+          }
+        }
       }
     },
     "secrets": {"type": "object"},

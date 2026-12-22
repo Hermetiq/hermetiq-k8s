@@ -23,3 +23,73 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "persistentWorkers.enabled needs the chart's scheduler.jsonnet"
+
+  - it: accepts pools for a platform with a later scheduler image
+    set: &pools
+      images.scheduler.tag: test
+      persistentWorkers.pools:
+        - platform: &platform
+            - { name: container-image, value: "docker://registry.example.com/build/ubuntu:24.04" }
+          pool: persistent-workers-ubuntu24-04
+        - instanceNamePrefix: tenant
+          platform: *platform
+          pool: tenant-persistent
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: rejects pools with v1.2.0-beta.1, which would not start
+    set:
+      <<: *pools
+      images.scheduler.tag: v1.2.0-beta.1
+    asserts:
+      - failedTemplate:
+          errorPattern: "persistentWorkers.pools requires a later bb-scheduler image than v1.2.0-beta.1"
+
+  - it: goes by the digest when there is one, whatever the tag says
+    set:
+      <<: *pools
+      images.scheduler.digest: sha256:73189649ed2daccda8a9f9817bbc215b601f5edba4e99b46dde68846b84655bd
+    asserts:
+      - failedTemplate:
+          errorPattern: "persistentWorkers.pools requires a later bb-scheduler image than v1.2.0-beta.1"
+
+  - it: rejects two pools for the same platform
+    set:
+      <<: *pools
+      persistentWorkers.pools:
+        - { platform: *platform, pool: first }
+        - { platform: *platform, pool: second }
+    asserts:
+      - failedTemplate:
+          errorPattern: "persistentWorkers.pools\\[1\\] has the same platform and instanceNamePrefix as persistentWorkers.pools\\[0\\]"
+
+  - it: rejects an unsorted platform
+    set:
+      <<: *pools
+      persistentWorkers.pools:
+        - platform:
+            - { name: container-image, value: "docker://registry.example.com/build/ubuntu:24.04" }
+            - { name: OSFamily, value: Linux }
+          pool: persistent-workers-ubuntu24-04
+    asserts:
+      - failedTemplate:
+          errorPattern: "persistentWorkers.pools\\[0\\].platform properties are not sorted"
+
+  - it: rejects a property that the scheduler removes before it compares
+    set:
+      <<: *pools
+      persistentWorkers.pools:
+        - platform:
+            - { name: persistentWorkerProtocol, value: json }
+          pool: persistent-workers-ubuntu24-04
+    asserts:
+      - failedTemplate:
+          errorPattern: "must not contain persistentWorkerProtocol"
+
+  - it: ignores the pools while persistent workers are off
+    set:
+      <<: *pools
+      images.scheduler.tag: v1.2.0-beta.1
+      persistentWorkers.enabled: false
+    asserts:
+      - notFailedTemplate: {}
