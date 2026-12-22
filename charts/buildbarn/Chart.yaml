@@ -21,11 +21,13 @@ annotations:
     - kind: changed
       description: "scheduler.configurationReloadInterval defaults to auto, which is 30s with Hermetiq's scheduler image, so adding a queue or changing the action router no longer restarts the scheduler. It stays off with upstream's image. Set it to \"\" to turn it off"
     - kind: changed
-      description: "scheduler.handover.coordinator.image defaults to Hermetiq's public bb-scheduler-coordinator image, so scheduler handover no longer needs an image from Hermetiq support. If you override its tag, set or clear its digest too"
+      description: "scheduler.handover.coordinator.image defaults to Hermetiq's public bb-scheduler-coordinator image, v1.2.1, so scheduler handover no longer needs an image from Hermetiq support. If you override its tag, set or clear its digest too"
     - kind: fixed
       description: "Every Go container gets a GOMEMLIMIT of 90% of its memory limit, so that it is less likely to be OOMKilled. goMemLimitPercent changes the percentage and 0 turns it off; a GOMEMLIMIT in a component's env wins. This restarts every Buildbarn component once"
     - kind: security
       description: "browser.oauth2Proxy defaults to oauth2-proxy v7.15.6, which fixes authentication bypasses in settings the chart doesn't use by default, such as skip-auth routes and trusted IPs"
+    - kind: security
+      description: "The optional frontend.grpcCacheProxy sidecar defaults to grpc-cache-proxy v1.2.1, with patched dependencies. It also stops accepting a service account token as soon as the token expires"
 keywords:
   - buildbarn
   - kgateway

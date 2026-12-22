@@ -243,8 +243,8 @@ images:
   # Released public image; no imagePullSecret is required.
   grpcCacheProxy:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/grpc-cache-proxy
-    tag: v1.0.2
-    digest: ""
+    tag: v1.2.1
+    digest: "" # sha256:3d0ea7ec33cb45ab776b2afe0f3e53ae2c6acc0509bee7f4eff4178cc8a49088
     pullPolicy: IfNotPresent
   # bb-portal build-event dashboard (portal.enabled). One image: the Go binary
   # serves the embedded web UI, the gRPC-Web APIs, and the BES gRPC endpoint.
@@ -1649,8 +1649,8 @@ scheduler:
       # Hermetiq's coordinator. Its version is separate from the scheduler's.
       image:
         repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator
-        tag: v1.2.0-beta.1
-        digest: sha256:baadae37b0465af35a2d5c89976494de9f32f825ca54cfaddd14c45b4f2e6617
+        tag: v1.2.1
+        digest: sha256:49ef8f022f588eab7ea2318435199ea368488382da50348072459a6cd4a726f8
         pullPolicy: IfNotPresent
       resources:
         requests:
