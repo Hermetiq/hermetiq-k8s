@@ -20,6 +20,8 @@ annotations:
       description: "browser.oauth2Proxy defaults to oauth2-proxy v7.15.6, pinned by digest, from v7.15.1. v7.15.2 to v7.15.6 fix authentication bypasses, among them skip-auth path matching and spoofed client-IP headers; the chart sets no skip-auth routes or trusted IPs, so its defaults behave as before"
     - kind: changed
       description: "scheduler.handover.coordinator.image defaults to Hermetiq's public bb-scheduler-coordinator v1.2.0-beta.1 image, pinned by digest, so enabling handover no longer needs an image from Hermetiq support"
+    - kind: added
+      description: "scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations turns on the scheduler's background learning for predeclared queues with more than one size class: after an action succeeds on the largest size class, the scheduler may run it once more on a smaller class to learn whether it fits there. It is off by default (0), so an upgrade starts no such runs; without it, an action that does not finish its first trial on a smaller class (10s by default) stays on the largest class. Each background run is reported as one more action of the build with the first run's queue time, uses a slot on the smaller class and counts toward its RbeWorker autoscaling. backgroundLearningOperationPriority (default 0) sets the priority of these runs, and a queue in scheduler.predeclaredPlatformQueues can set either for itself."
 
 keywords:
   - buildbarn

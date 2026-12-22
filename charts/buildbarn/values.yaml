@@ -1535,6 +1535,39 @@ scheduler:
       smallerSizeClassExecutionTimeoutMultiplier: 1.5
       minimumExecutionTimeout: 10s
       maximumConvergenceError: 0.002
+    # Background learning, off by default. When the analyzer expects an action
+    # to fail or be too slow on a smaller size class, it runs the action on the
+    # largest class first. With background learning on, after that run succeeds
+    # it runs the action once more on the smaller class to get a timing for it.
+    # The build does not wait for that second run and its result is not cached.
+    # Without these runs the analyzer never learns that such an action fits a
+    # smaller class, and keeps sending it to the largest.
+    #
+    # maximumQueuedBackgroundLearningOperations turns it on: it is how many of
+    # these runs may wait in line per size class. More than that are dropped,
+    # and the action is tried again the next time it runs. 0 is off; the
+    # scheduler's documentation recommends 1000.
+    #
+    # Before you turn it on:
+    # - A worker reports each background run as one more action of the build
+    #   that ran the action first, with that build's queue time. Tools that
+    #   read completed actions, Hermetiq included, then show a queue wait for
+    #   it that contains the whole first run, so a build's queue time totals
+    #   and percentiles rise while workers are idle.
+    # - The runs use slots and count toward the load that scales an RbeWorker
+    #   pool, while they wait and while they run. A lower limit shortens the
+    #   line of waiting runs. It does not cap replicas: that is the pool's
+    #   spec.autoscaling.maxReplicas.
+    #
+    # backgroundLearningOperationPriority is the REv2 priority of the runs. All
+    # of them share workers as one build would. Every 100 lower doubles that
+    # share and every 100 higher halves it.
+    #
+    # Both apply to every predeclared queue with more than one size class while
+    # enabled is true. A queue can set either one itself; see
+    # predeclaredPlatformQueues.
+    maximumQueuedBackgroundLearningOperations: 0
+    backgroundLearningOperationPriority: 0
   # Predeclared platform queues. REQUIRED to serve MULTIPLE size classes for a
   # platform: the scheduler keeps a persistent queue per class so the
   # feedback-driven analyzer + ISCC can route across them (they otherwise
@@ -1546,6 +1579,9 @@ scheduler:
   #                A single-class queue may use [0]. Must match the pools'
   #                runners[].sizeClass.
   #   instanceNamePrefix: optional; defaults to "" (matches all instance names).
+  #   maximumQueuedBackgroundLearningOperations,
+  #   backgroundLearningOperationPriority: optional; this queue's own values
+  #                for the two sizeClassAnalysis settings of the same name.
   # Example:
   #   predeclaredPlatformQueues:
   #     - platform:
