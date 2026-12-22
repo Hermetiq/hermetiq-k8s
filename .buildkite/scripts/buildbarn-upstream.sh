@@ -5,7 +5,8 @@
 # for newer upstream tags and, if any moved, opens a maintenance PR that updates
 # artifacthub.io/changes but leaves the chart version alone. It NEVER
 # auto-merges — a human reviews. Runs on a
-# weekly Buildkite Scheduled Build (gated `if: build.source == "schedule"`).
+# weekly Buildkite Scheduled Build of develop (gated
+# `if: build.source == "schedule"`), the branch its PR goes to.
 #
 # Runs in google/cloud-sdk:slim with WIF as bk-hermetiq-k8s-upstream; installs crane + yq.
 # Opens the PR via the GitHub App (github-app-id / -private-key from Secret
@@ -119,6 +120,6 @@ git push "https://x-access-token:${token}@github.com/${REPO}.git" "HEAD:${branch
 curl -fsSL -X POST -H "Authorization: Bearer ${token}" -H "Accept: application/vnd.github+json" \
   "https://api.github.com/repos/${REPO}/pulls" \
   -d "$(jq -n --arg t "buildbarn: upstream image bump" --arg h "${branch}" --rawfile b /tmp/pr-body.txt \
-    '{title: $t, head: $h, base: "main", body: $b}')"
+    '{title: $t, head: $h, base: "develop", body: $b}')"
 
 echo "+++ :white_check_mark: opened PR from ${branch}"
