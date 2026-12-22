@@ -3,7 +3,9 @@
 Installs the Buildbarn worker operator and the `rbeworkers.bb.hermetiq.com` CRD.
 Use the repository's
 [installation guide](https://github.com/Hermetiq/hermetiq-k8s#readme) for the
-supported full-stack deployment order.
+supported full-stack deployment order. The
+[operator source](https://github.com/Hermetiq/hermetiq-k8s/tree/main/operators/bb-worker-operator)
+includes the Go controller, API types, and runner network installer.
 
 ## Contents
 
@@ -421,12 +423,15 @@ prints `loopback-only` and that the `ActionNetworkIsolated` condition appears.
 The upstream installer does not include the launcher, so isolation needs the
 variant that each operator release publishes as
 `us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-network-installer:vX.Y.Z-<upstream tag>`.
-Use the one whose upstream tag matches the pool's `bb-worker`, and set it in
-`spec.images.runnerInstaller`. The operator never falls back to the Buildbarn
-chart's `images.runnerInstaller` for these pools. If it is not set, the operator
-reports `ConfigReady=False` with reason `SpecInvalid` and leaves the Deployment
-unchanged. An image without `bb_runner_network` stops the runner from starting, so
-the pool never becomes Ready.
+Choose an installer whose runner revision matches the pool's `bb-worker`.
+Set `spec.images.runnerInstaller` to the image pinned by index digest. If you
+manage the common ConfigMap yourself, you can supply `runnerNetworkInstallerImage`
+there as a default. The per-pool setting takes precedence.
+
+Isolated pools never use the ordinary `runnerInstallerImage` key. If neither
+source supplies a network installer, the operator reports `ConfigReady=False`
+with reason `SpecInvalid` and leaves the Deployment unchanged. An image without
+`bb_runner_network` prevents the runner from starting.
 
 #### Requirements
 
@@ -729,8 +734,9 @@ Two things have to be in place outside the RbeWorker:
   [bb-remote-execution#49](https://github.com/Hermetiq/bb-remote-execution/pull/49).
   With older ones, actions that are running in a persistent worker fail when
   their Pod is replaced or removed. The released `bb-runner-network-installer`
-  contains upstream's `bb_runner`, so a pool can't use it together with persistent
-  workers.
+  contains upstream's `bb_runner`. To combine persistent workers with
+  `loopback-only`, [build the network installer](https://github.com/Hermetiq/hermetiq-k8s/tree/main/operators/bb-worker-operator#runner-network-installer)
+  with `UPSTREAM_RUNNER_INSTALLER` set to the matching fork's installer.
 - **Routing.** Bazel's `--experimental_remote_mark_tool_inputs` adds the platform
   property `persistentWorkerKey` to actions that can use a persistent worker. Its
   value differs between tools, so a pool can't advertise it. The Buildbarn
@@ -1105,6 +1111,12 @@ otel:
 `otel.serviceName` sets the exported service name and defaults to the Helm
 fullname.
 
+With OTLP metrics enabled, `bb_worker_operator_pool_min_replicas` reports the
+configured `minReplicas` for each successfully reconciled, autoscaled pool
+using generated configuration. It excludes cron floors. A zero is an explicit
+minimum of zero. Treat a missing series as unknown. This gauge is available
+only through OTLP.
+
 `metrics.serviceMonitor.enabled` and `metrics.vmServiceScrape.enabled` are
 available for clusters that install the Prometheus Operator or VictoriaMetrics
 Operator CRDs.
@@ -1141,7 +1153,7 @@ helm template bb-worker-operator ./charts/bb-worker-operator \
 
 ## License
 
-The chart source in this package is licensed under the Apache License 2.0;
-see the packaged `LICENSE` file. The operator image it deploys is proprietary
+The chart and operator source are licensed under Apache 2.0. See the packaged
+`LICENSE` file. The prebuilt operator image pinned by this chart is proprietary
 software distributed under the
 [Hermetiq Software License Agreement](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md).

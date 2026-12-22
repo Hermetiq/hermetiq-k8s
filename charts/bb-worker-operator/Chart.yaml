@@ -5,12 +5,15 @@ type: application
 home: https://www.hermetiq.com
 icon: https://www.hermetiq.com/logo.png
 sources:
-  - https://github.com/Hermetiq/hermetiq-k8s
+  - https://github.com/Hermetiq/hermetiq-k8s/tree/main/operators/bb-worker-operator
+  - https://github.com/Hermetiq/hermetiq-k8s/tree/main/charts/bb-worker-operator
 version: 1.1.0
 appVersion: "v1.1.1"
 annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
+    - kind: added
+      description: "Link directly to the Apache-2.0 operator source and the Helm chart source"
     - kind: added
       description: "Experimental: spec.config.generated.persistentWorkers lets a pool keep compilers and other build tools running between actions. Such pools can be shared or private, like any other. They need bb-worker and bb-runner-installer images built from Hermetiq's fork of bb-remote-execution; the operator reports SpecInvalid for upstream's. Apply the updated CRD before upgrading"
     - kind: added
