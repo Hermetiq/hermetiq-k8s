@@ -32,18 +32,21 @@ metadata:
     {{- include "hermetiq-core.labels" . | nindent 4 }}
 spec:
   routes:
-    # Only Bazel's build event service is public; the publisher's Completed
-    # Action Logger admits callers by network address.
+    # Only Bazel's build event service and the two checks CI runs before a
+    # build are public; the publisher's Completed Action Logger admits callers
+    # by network address.
+    {{- range $prefix := list "/google.devtools.build.v1.PublishBuildEvent/" "/grpc.health.v1.Health/Check" "/hermetiq.publish.v1.PublishAccess/CheckPublishAccess" }}
     - conditions:
-        - prefix: /google.devtools.build.v1.PublishBuildEvent/
+        - prefix: {{ $prefix }}
       services:
-        - name: {{ include "hermetiq-core.publisherName" . }}
+        - name: {{ include "hermetiq-core.publisherName" $ }}
           port: 50091
           protocol: h2c
       loadBalancerPolicy:
-        strategy: {{ .Values.contour.httpProxy.loadBalancerPolicy }}
+        strategy: {{ $.Values.contour.httpProxy.loadBalancerPolicy }}
       timeoutPolicy:
-        response: {{ .Values.contour.httpProxy.responseTimeout | quote }}
+        response: {{ $.Values.contour.httpProxy.responseTimeout | quote }}
+    {{- end }}
   virtualhost:
     fqdn: {{ include "hermetiq-core.bepGrpcHost" . }}
     {{- if .Values.contour.cors.enabled }}

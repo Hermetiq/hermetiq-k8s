@@ -6,6 +6,9 @@ The storage piece behind this is the **Initial Size Class Cache**, or ISCC. The 
 
 A size class is just a positive integer relative to other workers serving the same platform. We recommend using CPU cores as the meaning, because it is easy for people to reason about later.
 
+For how size classes fit with the rest of action routing, see
+[How a remote action reaches the right worker](how-actions-reach-workers.md).
+
 The ISCC key is a reduced action digest: command digest plus platform. It intentionally ignores the input root, timeout, and `do_not_cache`. In practice, that means it learns from repeated actions with the same command/platform shape, not from every source-file change.
 
 ## 1. Enable ISCC Storage
@@ -148,6 +151,16 @@ scheduler:
 
 The platform properties and size classes here must exactly match the worker pools below.
 
+`predeclaredPlatformQueues` is one list, and Helm does not merge lists: a
+values file given later replaces the whole list. Add this queue to the list you
+already have, and keep every queue whose pool can scale to zero. The scheduler
+removes a queue that is no longer in the list once its last worker has been
+gone for `scheduler.platformQueueWithNoWorkersTimeout`. Actions for that pool
+then fail with `No workers exist`, and nothing scales the pool up.
+
+Analysis alone does not start [background learning](#background-learning). That
+is a separate setting, off by default.
+
 ## 3. Create Matching Worker Pools
 
 A worker's size class is `runners[].sizeClass`. With the bb-worker-operator, the chart exposes that as `spec.config.generated.sizeClass` on an `RbeWorker`.
@@ -208,12 +221,13 @@ Point a build at the size-class platform:
 --remote_default_exec_properties=pool=sizeclass
 ```
 
-Cold-history behavior depends on the scheduler version; do not assume every
-action starts on the largest class. PageRank implementations that probe missing
-samples first try the smallest class without samples, with a timeout equal to
-the smaller of the action's original timeout and `pageRank.minimumExecutionTimeout`.
-Failed foreground probes fall back to the largest class. Losing ISCC history
-therefore repeats exploration and fallback work instead of reusing learned choices.
+An action the scheduler has no history for starts on the smallest class, not
+the largest. That first run is a short trial: its time limit is
+`pageRank.minimumExecutionTimeout`, 10 seconds by default, or the action's own
+timeout if that is shorter. An action that fails the trial or doesn't finish in
+time runs again on the largest class with its full timeout.
+[A new action's first runs](#a-new-actions-first-runs) follows one action
+through this. Losing the ISCC history repeats the trials.
 
 The analyzer only learns from executions. Cache hits do not teach it anything. A one-shot build where each action runs once will populate little useful history, and a fully cached rerun will not move the model forward. Repeated real executions of the same action shapes do.
 
@@ -223,7 +237,8 @@ For a controlled warmup, use a build that forces repeated executions, for exampl
 bazel test //... --nocache_test_results --runs_per_test=20
 ```
 
-As history accumulates, successful smaller-class probes cause traffic to shift down.
+As history accumulates, actions that fit a smaller class stay there, and the
+rest go straight to the largest.
 
 ## What the analyzer learns
 
@@ -251,11 +266,128 @@ command and platform, as above.
     `failureCacheDuration`, such as a few hours, limits this. The cost is that
     an action that fails often comes back to a smaller class sooner, fails
     there, and is retried on the largest.
-- **History decides where an action goes after that.** When an action's runs
-  on a smaller class are mostly failures or too slow, the analyzer sends it
-  to the largest class first. After a success there, it may run the action
-  again on the smaller class in the background to learn. Bazel does not wait
-  for that run, but it adds load to the smaller class.
+- **History decides where an action goes after that.** The analyzer compares
+  the action's runs on each smaller class with its usual time on the largest.
+  The better a class's record, the more often the action starts there. About
+  one run in `historySize` goes to another class anyway, so that the history
+  keeps up when an action changes.
+- **An action that mostly fails on a smaller class mostly runs on the
+  largest.** With [background learning](#background-learning) on, the analyzer
+  tries it on the smaller class again after the run on the largest, so the
+  build is not held up. That setting is off by default.
+
+## A new action's first runs
+
+Take a queue with size classes 1 and 2, the default settings, and an action
+that takes 30 seconds on class 2.
+
+1. **First run: a trial on class 1.** The time limit is 10 seconds. The action
+   doesn't finish, so it runs again on class 2 with its full timeout and
+   succeeds in 30 seconds. Bazel gets that result.
+2. **The run on class 2 becomes the baseline.** The analyzer works out how
+   long the action may take on class 1: the baseline times the ratio of the
+   two classes raised to `pageRank.acceptableExecutionTimeIncreaseExponent`.
+   With classes 1 and 2 and the default of 0.5 that is 1.41 times 30, or 42
+   seconds. The time limit on class 1 is that times
+   `pageRank.smallerSizeClassExecutionTimeoutMultiplier`, 64 seconds.
+3. **Second run: class 2 again.** The 10-second trial says nothing about
+   whether the action fits in 42 seconds, so the analyzer still has no timing
+   for class 1. It runs the action on class 2 for the build. What follows
+   depends on [background learning](#background-learning):
+   - **Off, the default.** Nothing follows. Every later run goes the same way,
+     and the action stays on class 2.
+   - **On.** After the run on class 2 succeeds, the analyzer runs the action
+     once more on class 1 with the 64-second limit.
+4. **With background learning on, later runs use both timings.** If the
+   background run took less than 42 seconds, the action mostly starts on class
+   1 from now on. If it took longer or was stopped at 64 seconds, the action
+   keeps running on class 2 for the build, with another background run on
+   class 1 now and then.
+
+An action that finishes its trial has a timing on class 1 but no baseline. Its
+second run is on class 2 to get one, and its later runs go as in step 4.
+
+## Background learning
+
+Background learning is off by default. Without it, the only timing the analyzer
+gets for a new action on a smaller class is the first trial, so an action that
+takes longer than the trial's time limit stays on the largest class.
+
+A background run is a second run of an action on a smaller class, after the
+build already has its result from the largest class. With background learning
+on, the analyzer asks for one in two cases:
+
+- It has no usable timing for the action on the smaller class. The usual
+  reason is step 3 above: the action did not finish its trial.
+- The action's runs on the smaller class failed or were too slow more often
+  than not.
+
+In both, trying the smaller class first would probably hold up the build. A
+background run:
+
+- starts after the run on the largest class succeeds
+- is not waited for by the build
+- does not write to the Action Cache
+- has a time limit worked out as in step 2
+- adds what happened to the action's history
+
+To turn it on, set how many background runs may wait:
+
+```yaml
+scheduler:
+  sizeClassAnalysis:
+    enabled: true
+    maximumQueuedBackgroundLearningOperations: 1000
+```
+
+It then applies to every predeclared queue with more than one size class.
+
+| Value under `scheduler.sizeClassAnalysis` | Default | What it does |
+|---|---|---|
+| `maximumQueuedBackgroundLearningOperations` | `0` | How many background runs may wait in line per size class. `0` is off. The scheduler's documentation recommends `1000`. Runs beyond the limit are dropped, and the action gets another chance the next time it runs. |
+| `backgroundLearningOperationPriority` | `0` | The REv2 priority of background runs. All of them share slots as one build would. Every 100 lower doubles that share, and every 100 higher halves it. |
+
+A queue can set either value for itself, whatever the value for all queues is.
+Add the key to the entry that queue already has in your values file. Don't put
+the entry alone in a second values file: Helm would replace the whole list with
+it, as [section 2](#2-enable-scheduler-analysis) describes.
+
+```yaml
+scheduler:
+  predeclaredPlatformQueues:
+    # ...your other queues, unchanged
+    - platform:
+        - name: pool
+          value: sizeclass
+      sizeClasses: [1, 2]
+      maximumQueuedBackgroundLearningOperations: 200
+```
+
+With configuration reload on, a change to either value applies without a
+scheduler restart.
+
+What background learning costs:
+
+- **The build's reported queue time goes up.** A worker reports a background
+  run as one more action of the build that ran the action first, and the
+  scheduler gives it the time at which that first run was queued. The
+  background run can only start after the first run has finished. Anything
+  that reads completed actions, Hermetiq included, therefore shows a queue wait
+  for it that contains the whole first run: at least 30 seconds for the action
+  above, even with idle workers. The build's queue time totals and percentiles
+  rise, and the action is counted twice. Nothing in the report says which of
+  the two runs was the background one.
+- **Slots on the smaller class.** Each background run holds a slot until it
+  finishes or reaches its time limit. Because all of them count as one build,
+  a build that is waiting for slots still gets its share.
+- **Pods in the smaller pool.** Background runs count toward the load that
+  scales an `RbeWorker` pool, while they wait and while they run. A build with
+  many actions the analyzer has not placed yet can scale the smaller pool up.
+  A lower `maximumQueuedBackgroundLearningOperations` shortens the line of
+  waiting runs. It does not limit how many run at once or how many pods the
+  pool gets: that ceiling is the pool's `spec.autoscaling.maxReplicas`.
+- **Most of it comes early.** The first builds after you turn it on, or after
+  the ISCC history is lost, ask for the most background runs.
 
 ## Verify
 
@@ -270,6 +402,16 @@ buildbarn_builder_in_memory_build_queue_invocations_created_total{...,size_class
 
 # traffic moves toward smaller classes as the analyzer learns
 buildbarn_builder_in_memory_build_queue_tasks_scheduled_total{...,size_class="1"}
+
+# with background learning on, its runs on a smaller class are scheduled with do_not_cache="true"
+buildbarn_builder_in_memory_build_queue_tasks_scheduled_total{...,size_class="1",do_not_cache="true"}
 ```
 
-The first healthy pattern is largest-class traffic first, then gradual smaller-class traffic after repeated executions. Sudden remote failures usually mean the platform properties, predeclared queue, and worker size classes do not line up exactly.
+On the first builds, expect every new action on the smallest class for its
+trial, and the ones that take longer again on the largest. After that, traffic
+on the smaller class is the actions that fit there and, with background
+learning on, background runs. Actions the client itself marks as not cacheable
+also count as `do_not_cache="true"`.
+
+Sudden remote failures usually mean the platform properties, predeclared queue,
+and worker size classes do not line up exactly.

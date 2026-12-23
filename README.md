@@ -3,12 +3,13 @@
 This repository is the source for Hermetiq's Kubernetes deployment artifacts:
 
 - Helm charts for Hermetiq, Buildbarn, and Hermetiq's RBE worker operator
+- [Go source for the worker operator](operators/bb-worker-operator/) and its runner network installer
 - starter values for the charts and their external dependencies
 - example `RbeWorker` pools and Bazel integrations
 - operational and architecture runbooks
 
-The Helm charts, starter values, examples, tools, and operational runbooks in
-this repository are licensed under Apache-2.0. The Hermetiq application container
+The Helm charts, operator source, starter values, examples, tools, and runbooks
+in this repository are licensed under Apache-2.0. The Hermetiq application container
 images deployed by the charts are commercial software distributed under the
 [Hermetiq Software License Agreement](charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md); see [License](#license).
 
@@ -185,7 +186,8 @@ Define and manage Buildbarn worker pools as Kubernetes resources.
 |---|---|
 | [`charts/hermetiq/`](charts/hermetiq/) | Hermetiq API, MCP server, BEP ingestion, dashboard, and database maintenance |
 | [`charts/buildbarn/`](charts/buildbarn/) | Buildbarn cache, remote execution, Browser, portal, storage, and routing |
-| [`charts/bb-worker-operator/`](charts/bb-worker-operator/) | `RbeWorker` CRD and controller |
+| [`charts/bb-worker-operator/`](charts/bb-worker-operator/) | Helm chart for the `RbeWorker` CRD and controller |
+| [`operators/bb-worker-operator/`](operators/bb-worker-operator/) | Go controller, API types, runner network installer, and [development instructions](operators/bb-worker-operator/README.md#development) |
 | [`custom-values/`](custom-values/) | Starter overrides for the supported stack and its dependencies |
 | [`custom-values/rbeworkers/`](custom-values/rbeworkers/) | Sample `RbeWorker` pools to apply after Buildbarn |
 | [`examples/`](examples/) | Bazel integrations, runner images, and validation projects |
@@ -199,6 +201,14 @@ and operations:
 - [Hermetiq chart reference](charts/hermetiq/README.md)
 - [Buildbarn chart reference](charts/buildbarn/README.md)
 - [BB Worker Operator reference](charts/bb-worker-operator/README.md)
+
+To build and test the operator locally, install the Go version in its
+[`go.mod`](operators/bb-worker-operator/go.mod) and run the following from
+the repository root.
+
+```sh
+make -C operators/bb-worker-operator check-crd test build
+```
 
 ## Architecture
 
@@ -269,11 +279,11 @@ This guide uses the following chart bundle:
 
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
-| Hermetiq |       `1.2.1` |             `1.2.0` |
-| Buildbarn |       `1.2.1` |     `v1.2.0-beta.1` |
+| Hermetiq |       `1.2.1` |             `1.2.1` |
+| Buildbarn |       `1.2.1` |     `v1.2.1-beta.2` |
 | BB Worker Operator |       `1.1.0` |            `v1.1.1` |
 
-Buildbarn `v1.2.0-beta.1` is built from Hermetiq's forks of
+Buildbarn `v1.2.1-beta.2` is built from Hermetiq's forks of
 [bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution) and
 [bb-storage](https://github.com/Hermetiq/bb-storage), which add persistent
 workers, storage high availability and scheduler handover. We're working to
@@ -589,6 +599,7 @@ For Bazel client examples, start with [`examples/README.md`](examples/README.md)
 | [`docs/buildbarn-block-storage.md`](docs/buildbarn-block-storage.md) | Raw block-device deployment guidance |
 | [`docs/buildbarn-storage-high-availability.md`](docs/buildbarn-storage-high-availability.md) | Experimental: Buildbarn storage replication, how clients use surviving copies during a shard outage, and what readiness checks during a rolling restart |
 | [`docs/scheduler-handover.md`](docs/scheduler-handover.md) | Upgrading the Buildbarn scheduler without losing its queue (experimental), and changing queues and routing without a restart |
+| [`docs/how-actions-reach-workers.md`](docs/how-actions-reach-workers.md) | How Buildbarn picks a worker for each remote action, from the basics: platform properties, instance names, size classes and persistent workers |
 | [`docs/iscc-size-classes.md`](docs/iscc-size-classes.md) | Initial Size Class Cache design and operations |
 | [`docs/bb-clientd.md`](docs/bb-clientd.md) | bb_clientd local cache and lazy Bazel outputs on developer machines |
 | [`docs/mcp-authentication.md`](docs/mcp-authentication.md) | MCP chart authentication, resource audiences, and IdP requirements |
@@ -674,6 +685,13 @@ If you pin `images.bepNats.bootstrapTag` or `bootstrapDigest`, move it to a
 1.2.0 image. ClickHouse analytics is new and off by default. The BigQuery
 analytics module is unchanged.
 
+**From Hermetiq 1.2.0 to 1.2.1.** With no license key and
+`license.trial.enabled: false`, the API and publisher now exit at startup, so
+install a key first; see [Licensing](docs/licensing.md). Upgrading Buildbarn to
+1.2.1 restarts every Buildbarn component once, for its new images and Go memory
+limits. Storage pods restart one at a time and keep their data. If your values
+pin image tags or digests from 1.2.0, remove them.
+
 Example defaults comparison:
 
 ```bash
@@ -726,11 +744,12 @@ unredacted Kubernetes Secrets.
 
 ## License
 
-- **This repository.** The Helm charts, starter values, examples, tools, and
-  runbooks are licensed under the [Apache License 2.0](LICENSE).
+- **This repository.** The worker operator and runner network installer source,
+  Helm charts, starter values, examples, tools, and runbooks are licensed under
+  the [Apache License 2.0](LICENSE).
 - **Hermetiq container images.** The Hermetiq application, the
-  grpc-cache-proxy sidecar, and the Buildbarn worker operator are proprietary
-  software distributed under the
+  grpc-cache-proxy sidecar, and the prebuilt Buildbarn worker operator image
+  are proprietary software distributed under the
   [Hermetiq Software License Agreement](charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md),
   packaged with the chart. Installing the
   `hermetiq` chart requires `license.agreement.accepted: true` and a trial or

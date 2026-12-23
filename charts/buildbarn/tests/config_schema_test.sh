@@ -72,8 +72,8 @@ import hashlib
 EXPECTED_DESCRIPTOR_SHA256 = {
     "buildbarn_descriptors.pb": "3c7760bcddbc0516efdfc33f667a5e2c2382e461dac91713d87bfdeeaab60aa0",
     "buildbarn_descriptors_cdc.pb": "018c628b314d4354d55bab6e8939410f0ea22a450656c592a59e3ac46b82ab40",
-    "scheduler_fork_descriptors.pb": "80f9e3fe1ad23719720f73e232d71cac2297225d8d8c7e06b17cf7c2cad5a8b0",
-    "scheduler_routing_fork.proto": "74b7ca4eabc3a94157ff809e27db482c9ff1f55c15b147105c1726d8cc1e148b",
+    "scheduler_fork_descriptors.pb": "68bdd92bd4188b7ab840e7593f8f3c0a1b4043d8135f5c0555aa4e8016f432ac",
+    "scheduler_routing_fork.proto": "3c0261d6e5c58e21bd0c76ca4df887418a2b84422e297c21ff4501b8221127bf",
     "bb_scheduler_fork.proto": "aa2512178031613eb7eeaa4830b90b4d56aabfae6566a1a35913124c5dd43faf",
 }
 for name, expected in EXPECTED_DESCRIPTOR_SHA256.items():
@@ -593,6 +593,47 @@ for reload_enabled, handover_enabled in [(True, False), (False, True), (True, Tr
         scheduler, "configurationReloadInterval" if reload_enabled else "coordinator",
     )
 
+# Background learning is part of upstream's scheduler schema, so it has to
+# parse for the stock image as well as the fork. Evaluating the config also
+# shows that the fields land on the queue with size classes to learn about,
+# and only once a limit is set.
+size_class_platform = [{"name": "pool", "value": "sizeclass"}]
+for label, scheduler_values, registry in [
+    ("background-learning-stock-scheduler", {"configurationReloadInterval": ""}, None),
+    ("background-learning-fork-scheduler", {
+        "configurationReloadInterval": "30s", "handover": {"cdcCompatibleFork": True},
+    }, fork_registry),
+]:
+    single_class_queue = {"platform": {"properties": [{"name": "pool", "value": "single"}]}, "sizeClasses": [0]}
+    for variant, analysis, learning in [
+        ("", {"enabled": True, "maximumQueuedBackgroundLearningOperations": 1000}, {
+            "maximumQueuedBackgroundLearningOperations": 1000,
+            "backgroundLearningOperationPriority": 0,
+        }),
+        ("-off-by-default", {"enabled": True}, {}),
+    ]:
+        scheduler = render_and_validate(
+            label + variant,
+            value_files=[ci_values],
+            inline_overrides={
+                "images": {"scheduler": {"repository": "example.com/bb-scheduler"}},
+                "scheduler": {
+                    **scheduler_values,
+                    "sizeClassAnalysis": analysis,
+                    "predeclaredPlatformQueues": [
+                        {"platform": size_class_platform, "sizeClasses": [1, 2]},
+                        {"platform": [{"name": "pool", "value": "single"}], "sizeClasses": [0]},
+                    ],
+                },
+            },
+            scheduler_registry=registry,
+        )["scheduler.jsonnet"]
+        assert scheduler["predeclaredPlatformQueues"] == [
+            {"platform": {"properties": size_class_platform}, "sizeClasses": [1, 2], **learning},
+            single_class_queue,
+        ], scheduler["predeclaredPlatformQueues"]
+        assert "feedbackDriven" in scheduler["actionRouter"]["simple"]["initialSizeClassAnalyzer"]
+
 persistent_platform = [{"name": "pool", "value": "persistent-workers"}]
 persistent_queues = [
     {"platform": persistent_platform, "sizeClasses": [0]},
@@ -612,6 +653,29 @@ scheduler = render_and_validate(
 expect_invalid(
     "persistent-workers-on-stock-scheduler", "buildbarn.configuration.bb_scheduler.ApplicationConfiguration",
     scheduler, "platformPropertyPresence",
+)
+
+# Pools for a container image compare the platform without the properties that
+# Bazel adds, which takes the fork's scheduler from v1.2.1-beta.2.
+image_platform = [{"name": "container-image", "value": "docker://registry.example.com/build/ubuntu:24.04"}]
+per_image = render_and_validate(
+    "persistent-worker-pools-scheduler",
+    value_files=[ci_values],
+    inline_overrides={
+        "images": {"scheduler": {"repository": "example.com/bb-scheduler", "tag": "test"}},
+        "persistentWorkers": {"enabled": True, "pools": [
+            {"platform": image_platform, "pool": "persistent-workers-ubuntu24-04"},
+            {"instanceNamePrefix": "tenant", "platform": image_platform, "pool": "tenant-persistent"},
+        ]},
+        "scheduler": {"predeclaredPlatformQueues": persistent_queues},
+    },
+    scheduler_registry=fork_registry,
+)["scheduler.jsonnet"]
+router = per_image["actionRouter"]["platformPropertyPresence"]["presentActionRouter"]["demultiplexing"]
+assert router["defaultActionRouter"] == scheduler["actionRouter"]["platformPropertyPresence"]["presentActionRouter"]
+expect_invalid(
+    "stripping-without-base", "buildbarn.configuration.scheduler.PlatformKeyExtractorConfiguration",
+    {"stripping": {"propertyName": "persistentWorkerKey"}}, "propertyName", registry=fork_registry,
 )
 
 # The published pool has to advertise what the scheduler sends it.

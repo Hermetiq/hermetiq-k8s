@@ -162,6 +162,27 @@ Call with (dict "root" $ "workload" .Values.<workload>).
 {{- if and (include "buildbarn.fullDeployment" .) (default (dict) .Values.persistentWorkers).enabled -}}true{{- end -}}
 {{- end -}}
 
+{{/* persistentWorkers.pools as JSON, "[]" when persistent workers are off.
+     `helm upgrade --reuse-values` from a chart without pools leaves it unset. */}}
+{{- define "buildbarn.persistentWorkerPools" -}}
+{{- $pools := list -}}
+{{- if include "buildbarn.persistentWorkersEnabled" . -}}
+{{- $pools = default (list) .Values.persistentWorkers.pools -}}
+{{- end -}}
+{{- toJson $pools -}}
+{{- end -}}
+
+{{/* "true" when images.scheduler is Hermetiq's v1.2.0-beta.1. It is the only
+     public release that has the persistent worker router but not the
+     `stripping` platform key extractor that persistentWorkers.pools needs. */}}
+{{- define "buildbarn.schedulerWithoutPlatformStripping" -}}
+{{- $image := .Values.images.scheduler -}}
+{{- $digest := trimPrefix "@" (default "" $image.digest) -}}
+{{- if $digest -}}
+{{- if eq $digest "sha256:73189649ed2daccda8a9f9817bbc215b601f5edba4e99b46dde68846b84655bd" -}}true{{- end -}}
+{{- else if eq (toString $image.tag) "v1.2.0-beta.1" -}}true{{- end -}}
+{{- end -}}
+
 {{/* storage.sharding.extraConfig maps a component (frontend, scheduler,
      worker, browser, remoteAsset, portal) to extra fields merged into that
      component's client sharding blocks, for images built with sharding fields

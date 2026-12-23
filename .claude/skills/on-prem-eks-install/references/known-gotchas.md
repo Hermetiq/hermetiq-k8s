@@ -69,8 +69,8 @@ restart `grpc-api` and `bep-nats-pub`. The log then shows
 ## 8. Buildbarn 1.2.0 refuses to render with handover enabled
 
 `scheduler.handover.enabled requires scheduler.handover.coordinator.image.repository and ... tag`:
-chart 1.2.0 has no default coordinator image. `buildbarn-values-ha.yaml` sets
-the public one; later charts default to it.
+chart 1.2.0 has no default coordinator image. Use chart 1.2.1 or later, which
+defaults to Hermetiq's public one.
 
 ## 9. Storage shards lost together; Pods Pending on anti-affinity
 

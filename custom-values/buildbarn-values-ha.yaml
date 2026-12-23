@@ -57,10 +57,3 @@ scheduler:
   handover:
     enabled: true
     cdcCompatibleFork: true
-    # Required with chart 1.2.0, which has no default coordinator image; later
-    # charts default to this image and the block can be removed.
-    coordinator:
-      image:
-        repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator
-        tag: v1.2.0-beta.1
-        digest: sha256:baadae37b0465af35a2d5c89976494de9f32f825ca54cfaddd14c45b4f2e6617

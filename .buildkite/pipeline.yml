@@ -1,30 +1,70 @@
-# hermetiq-k8s — Buildkite pipeline (Phase 5).
-#
-# Uploaded by the `hermetiq-k8s` Buildkite pipeline's `buildkite-agent pipeline
-# upload` bootstrap step. It validates chart PRs and publishes signed OCI charts
-# from release tags.
-#
-# Publish: on a `hermetiq-vX.Y.Z` / `buildbarn-vX.Y.Z` tag, publish-chart.sh
-# (running in google/cloud-sdk:slim with WIF creds for bk-on-prem-helm) verifies
-# the tag↔Chart.yaml version, lints/templates, then packages, pushes to
-# oci://ghcr.io/hermetiq, cosign-signs, and refuses to overwrite an existing
-# version. Secrets (ghcr-helm-token, cosign-private-key/password) come from GCP
-# Secret Manager.
-#
-# NOTE: the legacy .github/workflows/publish-charts.yml also triggers on these
-# tags — disable it when adopting this step, or the two will race (this one's
-# refuse-overwrite makes the loser fail).
-#
-# The release service account retains its existing name: renaming it would
-# recreate the SA and every secret-accessor grant it holds. Its WIF binding is
-# keyed to `attribute.chart_publisher` (`pipeline_slug == 'hermetiq-k8s'`, a
-# release tag, and `step_key == 'publish-chart'`), while the scheduled upstream
-# poller uses a separate service account, `bk-hermetiq-k8s-upstream`.
+# Buildkite uploads this file from the repository root. Operator images and
+# Helm charts have independent release tags and workload identities.
 
 agents:
   queue: "linux-medium"
 
 steps:
+  - group: ":golang: worker operator"
+    if: build.tag == null
+    if_changed: "{operators/bb-worker-operator/**,charts/bb-worker-operator/crds/**,.buildkite/pipeline.yml,.buildkite/scripts/operator-e2e.sh,.buildkite/scripts/operator/**,.buildkite/tests/test_operator_release.py}"
+    steps:
+      - label: ":golangci-lint: operator lint"
+        command: "cd operators/bb-worker-operator && make lint-config lint"
+        plugins:
+          - docker#v5.13.0:
+              image: "golang:1.27.5"
+      - label: ":test_tube: operator CRD and tests"
+        # Check the committed CRDs before make test regenerates the manifests.
+        command: "cd operators/bb-worker-operator && make check-crd check-runner-installer-base && go mod tidy -diff && make test"
+        plugins:
+          - docker#v5.13.0:
+              image: "golang:1.27.5"
+      - label: ":shield: runner network kernel tests"
+        command: "cd operators/bb-worker-operator && BUILD_IN_CONTAINER=1 bash hack/test-runner-network-kernel.sh"
+      - label: ":k8s: operator end-to-end tests"
+        if: build.pull_request.labels includes "e2e"
+        command: "bash .buildkite/scripts/operator-e2e.sh"
+
+  # The upload job supplies the registry path. Only publisher steps receive it.
+  - label: ":docker: publish operator commit image"
+    key: "publish-image"
+    if: build.branch == "main" && build.tag == null && build.pull_request.id == null && build.source != "schedule"
+    command: "bash .buildkite/scripts/operator/publish-image.sh"
+    env:
+      OPERATOR_PRIVATE_REGISTRY: "${OPERATOR_PRIVATE_REGISTRY}"
+    concurrency: 1
+    concurrency_group: "bb-worker-operator/publish"
+    plugins:
+      - gcp-workload-identity-federation#v1.5.0:
+          audience: "//iam.googleapis.com/projects/896176954734/locations/global/workloadIdentityPools/buildkite/providers/buildkite-oidc"
+          service-account: "bk-bb-worker-operator@hermetiq-cloud.iam.gserviceaccount.com"
+
+  - label: ":docker: promote operator and runner installer"
+    key: "promote-operator-image"
+    if: build.tag =~ /^bb-worker-operator-image-v[0-9]+[.][0-9]+[.][0-9]+$/ && build.pull_request.id == null
+    command: "bash .buildkite/scripts/operator/release.sh"
+    env:
+      OPERATOR_PRIVATE_REGISTRY: "${OPERATOR_PRIVATE_REGISTRY}"
+    concurrency: 1
+    concurrency_group: "bb-worker-operator/publish"
+    plugins:
+      - gcp-workload-identity-federation#v1.5.0:
+          audience: "//iam.googleapis.com/projects/896176954734/locations/global/workloadIdentityPools/buildkite/providers/buildkite-oidc"
+          service-account: "bk-bb-worker-operator@hermetiq-cloud.iam.gserviceaccount.com"
+
+  - label: ":closed_lock_with_key: sign and verify operator and runner installer"
+    key: "sign-operator-image"
+    depends_on: "promote-operator-image"
+    if: build.tag =~ /^bb-worker-operator-image-v[0-9]+[.][0-9]+[.][0-9]+$/ && build.pull_request.id == null
+    command: "bash .buildkite/scripts/operator/sign-release-image.sh"
+    concurrency: 1
+    concurrency_group: "bb-worker-operator/publish"
+    plugins:
+      - gcp-workload-identity-federation#v1.5.0:
+          audience: "//iam.googleapis.com/projects/896176954734/locations/global/workloadIdentityPools/buildkite/providers/buildkite-oidc"
+          service-account: "bk-operator-image-sign@hermetiq-cloud.iam.gserviceaccount.com"
+
   # PR validation (non-tag builds): per-chart lint + template (ci-values) +
   # kubeconform + maintenance/release metadata gates + helm-unittest. Chart PRs
   # may bump Chart.yaml in the same PR as chart changes; the root README bundle
@@ -91,7 +131,7 @@ steps:
 
   # Weekly Scheduled Build → poll ghcr.io/buildbarn/* for newer upstream images
   # and open a review PR if any moved (never auto-merges). Create the weekly
-  # schedule in the pipeline's UI settings (branch main). See buildbarn-upstream.sh.
+  # schedule in the pipeline's UI settings (branch develop). See buildbarn-upstream.sh.
   - group: ":robot_face: buildbarn upstream"
     if: build.source == "schedule"
     steps:

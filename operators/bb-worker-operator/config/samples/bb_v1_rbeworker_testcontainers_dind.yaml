@@ -1,0 +1,83 @@
+apiVersion: bb.hermetiq.com/v1
+kind: RbeWorker
+metadata:
+  name: worker-testcontainers
+spec:
+  replicas: 0
+  images:
+    worker: ghcr.io/buildbarn/bb-worker:20261113T075319Z-f22e022
+    runner: ghcr.io/catthehacker/ubuntu:act-22.04@sha256:5f9c35c25db1d51a8ddaae5c0ba8d3c163c5e9a4a6cc97acd409ac7eae239448
+    runnerInstaller: ghcr.io/buildbarn/bb-runner-installer:20261113T075319Z-f22e022
+    volumeInit: busybox:1.31.1-uclibc
+  config:
+    generated:
+      commonConfigMapName: buildbarn-worker-common
+      platformProperties:
+      - name: pool
+        value: testcontainers
+      concurrency: 2
+      inputDownloadConcurrency: 4
+      outputUploadConcurrency: 4
+      virtualBuildDirectory:
+        filePoolPath: /storage-worker-cas/file_pool
+        filePoolSizeBytes: 34359738368
+        maximumFilePoolFileCount: 200000
+        maximumFilePoolSizeBytes: 25769803776
+      runner:
+        setTmpdirEnvironmentVariable: false
+  docker:
+    mode: dind
+    preloadImages:
+    - redis:7
+    - postgres:16
+    - testcontainers/ryuk:0.6.0
+    dind:
+      image: docker:27.3.1-dind
+      storageDriver: overlay2
+      registryMirrors:
+      - https://mirror.gcr.io
+      resources:
+        requests:
+          cpu: "1"
+          memory: 2Gi
+        limits:
+          cpu: "2"
+          memory: 4Gi
+  worker:
+    # The page cache for the local CAS and file pool that bb_worker
+    # memory-maps counts against this limit, not only bb_worker's heap.
+    resources:
+      requests:
+        cpu: 500m
+        memory: 4Gi
+      limits:
+        cpu: "1"
+        memory: 4Gi
+    securityContext:
+      allowPrivilegeEscalation: true
+      privileged: true
+      runAsUser: 0
+      runAsGroup: 0
+  runner:
+    resources:
+      requests:
+        cpu: "4"
+        memory: 13Gi
+      limits:
+        cpu: "8"
+        memory: 32Gi
+    securityContext:
+      allowPrivilegeEscalation: false
+      runAsUser: 65534
+  storage:
+    fuse: {}
+    casVolume:
+      emptyDir: {}
+  pod:
+    nodeSelector:
+      workload: testcontainers
+    tolerations:
+    - key: workload
+      operator: Equal
+      value: testcontainers
+      effect: NoSchedule

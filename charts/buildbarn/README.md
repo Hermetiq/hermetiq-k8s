@@ -478,8 +478,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/buildbarn --version 1.2.0
-helm show readme oci://ghcr.io/hermetiq/buildbarn --version 1.2.0
+helm show values oci://ghcr.io/hermetiq/buildbarn --version 1.2.1
+helm show readme oci://ghcr.io/hermetiq/buildbarn --version 1.2.1
 ```
 
 ## Install
@@ -510,7 +510,7 @@ values where they differ from the starter.
 
    ```bash
    helm template buildbarn oci://ghcr.io/hermetiq/buildbarn \
-     --version 1.2.0 \
+     --version 1.2.1 \
      --namespace hermetiq \
      --values buildbarn-values.yaml > /tmp/buildbarn.yaml
    ```
@@ -522,7 +522,7 @@ values where they differ from the starter.
    ```bash
    helm upgrade --install --namespace hermetiq buildbarn \
      oci://ghcr.io/hermetiq/buildbarn \
-     --version 1.2.0 \
+     --version 1.2.1 \
      --values buildbarn-values.yaml \
      --dry-run=server > /dev/null
    ```
@@ -534,7 +534,7 @@ After the Hermetiq chart and worker operator are installed, install Buildbarn:
 ```bash
 helm upgrade --install --namespace hermetiq buildbarn \
   oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.2.0 \
+  --version 1.2.1 \
   --values buildbarn-values.yaml
 ```
 
@@ -702,7 +702,7 @@ values model:
 ```bash
 helm upgrade --install --namespace hermetiq buildbarn \
   oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.2.0 \
+  --version 1.2.1 \
   --values buildbarn-values.yaml \
   --set-file 'configOverrides.frontend\.jsonnet'=./my-frontend.jsonnet
 ```
@@ -2130,6 +2130,20 @@ multiple classes, such as `[1, 2]`, must be positive and increasing, with the
 largest capable of running actions retried from smaller classes. All classes
 in a group advertise the same platform.
 
+Size class analysis alone does not rerun actions. Background learning is a
+separate setting, off by default. With
+`scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations` above
+`0` (the scheduler's documentation recommends `1000`), a queue with more than
+one size class gets it: after an action succeeds on the largest class, the
+scheduler may run it once more on a smaller class to learn whether it fits
+there. Without that, an action that does not finish its first trial on a
+smaller class stays on the largest. Each of these runs is reported as one more
+action of the build, with the queue time of the first run, so the build's
+reported queue time rises. It also uses a slot on the smaller class and counts
+toward the load that scales its `RbeWorker` pool; the limit caps how many wait,
+not how many pods the pool gets. A queue can set its own limit. See
+[Background learning](../../docs/iscc-size-classes.md#background-learning).
+
 The queue's `instanceNamePrefix` must match the worker's registration and
 `spec.autoscaling.prometheus.instanceNamePrefix`. Starter generated workers use
 the empty prefix, which accepts every client instance name; changing the
@@ -3350,7 +3364,9 @@ Off by default. Dedicated worker pools can keep compilers and other build tools
 running between remote actions instead of starting one for each. It works with
 any Bazel rules that support persistent workers. Enabling it makes the scheduler
 send the actions that can use one to `pool=persistent-workers`; every other action
-goes to your other pools. The pools themselves are `RbeWorker`s, shared by all
+goes to your other pools. `persistentWorkers.pools` gives a container image, or any
+other platform, [a persistent worker pool of its own](docs/persistent-workers.md#give-a-container-image-its-own-pool).
+The pools themselves are `RbeWorker`s, shared by all
 tenants or private to one. It needs `bb-scheduler`, `bb-worker` and
 `bb-runner-installer` images built from
 [Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),

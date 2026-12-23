@@ -70,6 +70,11 @@ echo "+++ :test_tube: chart image digest inventory"
 echo "+++ :books: every section is in its guide's Contents"
 /usr/bin/python3 -m unittest discover -s .buildkite/tests -p 'test_markdown_contents.py'
 
+if [[ "${CHART}" == bb-worker-operator ]]; then
+  echo "+++ :test_tube: operator image release tests"
+  /usr/bin/python3 -B -m unittest discover -s .buildkite/tests -p 'test_operator_release.py' -v
+fi
+
 echo "+++ :test_tube: helm-unittest"
 if [ -d "${DIR}/tests" ]; then
   # The install hook downloads a ~24 MiB release asset from GitHub and can fail

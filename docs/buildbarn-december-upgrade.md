@@ -16,8 +16,8 @@ Do not publish or deploy this change as an independent Buildbarn image bump.
 
 | Components | Upstream release |
 | --- | --- |
-| Storage, frontend, JWKS sync | Hermetiq fork `v1.2.0-beta.1` (unchanged) |
-| Scheduler, worker, runner-installer | Hermetiq fork `v1.2.0-beta.1` (unchanged) |
+| Storage, frontend, JWKS sync | Hermetiq fork `v1.2.1-beta.2` (from main) |
+| Scheduler, worker, runner-installer | Hermetiq fork `v1.2.1-beta.2` (from main) |
 | Remote asset | `20261209T003011Z-14fbab0` |
 | Portal | `20261211T134819Z-96a729e` |
 
@@ -51,6 +51,12 @@ pairing, persistent-worker routing, storage HA and scheduler handover settings.
 Helm render and unit tests do not prove the running images accept the config.
 
 ## Manual test before merging
+
+Qualify in EKS `test-use2`, namespace `hermetiq`, using cloud-native's
+`deployments/eks_test-use2/hermetiq` scripts and complete values overlays,
+including `persistent-workers-rbe-ubuntu/buildbarn-values.yaml`. This environment
+replaced GKE `test-uss1`. Record the imported worker overlay checkout commit and
+review both rendered Buildbarn and RbeWorker resources before applying.
 
 The user schedules the test-cluster maintenance window and decides when these
 PRs merge. Do not merge, publish, or perform a live upgrade during branch/CI
