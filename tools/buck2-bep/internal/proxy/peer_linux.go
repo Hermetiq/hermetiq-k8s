@@ -34,10 +34,6 @@ func peerUID(conn net.Conn) (int, error) {
 	return -1, errNoSocket
 }
 
-// errNoSocket usually means the client closed the connection before it could
-// be checked.
-var errNoSocket = errors.New("the connection closed before its user could be checked")
-
 const tcpEstablished = "01"
 
 // procAddr formats an address the way /proc/net/tcp{,6} prints it: the

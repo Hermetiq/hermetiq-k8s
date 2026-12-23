@@ -233,18 +233,35 @@ func (p *Proxy) logf(format string, args ...any) {
 	}
 }
 
-// Listen opens the proxy's loopback port. A port that is taken is an error:
-// Buck2's configuration names it, so the proxy never picks another.
+// Listen opens the proxy's loopback port, or takes the socket a service
+// manager opened on it. A port that is taken is an error: Buck2's
+// configuration names it, so the proxy never picks another.
 func Listen(cfg *Config, logger *log.Logger) (net.Listener, error) {
+	return listen(cfg, logger, os.Stdin)
+}
+
+func listen(cfg *Config, logger *log.Logger, stdin *os.File) (net.Listener, error) {
 	if err := checkLoopback(cfg.Listen); err != nil {
 		return nil, err
 	}
-	l, err := net.Listen("tcp", cfg.Listen)
+	l, err := activatedListener(stdin)
 	if err != nil {
+		return nil, err
+	}
+	if l != nil {
+		if !sameAddress(l.Addr(), cfg.Listen) {
+			_ = l.Close()
+			return nil, fmt.Errorf("the service manager's socket is on %s, but the proxy is set up for %s: run \"buck2-bep proxy service\" again", l.Addr(), cfg.Listen)
+		}
+	} else if l, err = net.Listen("tcp", cfg.Listen); err != nil {
 		return nil, fmt.Errorf("listen on %s: %w (is another proxy running?)", cfg.Listen, err)
 	}
 	return &uidListener{Listener: l, uid: os.Getuid(), logger: logger}, nil
 }
+
+// errNoSocket usually means the client closed the connection before it could
+// be checked.
+var errNoSocket = errors.New("the connection closed before its user could be checked")
 
 // uidListener drops connections from other users before any TLS, where the
 // platform says who owns them.
@@ -264,6 +281,8 @@ func (l *uidListener) Accept() (net.Conn, error) {
 		switch {
 		case err != nil && runtime.GOOS != "linux":
 			return conn, nil // the client certificate still applies
+		case errors.Is(err, errNoSocket):
+			// Nothing to report: a client checking that the port is open.
 		case err != nil:
 			l.logger.Printf("dropped a connection from %s: %v", conn.RemoteAddr(), err)
 		case uid != l.uid:

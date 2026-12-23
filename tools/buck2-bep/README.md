@@ -88,8 +88,10 @@ Set it up once for each Buildbarn address and project:
 ```bash
 buck2-bep proxy init --upstream=grpcs://<your Buildbarn address>:443 \
   --credential_helper=/path/to/credential-helper --instance_name=<project ID>
-buck2-bep proxy service    # Linux: a systemd user unit; macOS: a launchd agent
+buck2-bep proxy service    # Linux: a systemd socket and service; macOS: a launchd agent
 ```
+
+`service` prints the command that turns the proxy on. The service manager then holds the proxy's port, and starts the proxy only when Buck2 first connects, so it doesn't run until a build needs it.
 
 `init` prints the lines for `.buckconfig`, which replace the Buildbarn addresses and `http_headers`:
 
@@ -104,7 +106,7 @@ instance_name = <project ID>
 
 These lines hold no secret, so they can be committed. Run `buck2 kill` once after changing them. Keep using `buck2-bep` in front of builds to report them: it notices the proxy, and reports and uploads to the Buildbarn address behind it. Before each build, it warns if the proxy isn't running.
 
-Buck2 can only reach the proxy over TCP, so any process on the machine can connect to its port, and another user could take the port while the proxy is down. Buck2 and the proxy therefore check each other with certificates:
+Buck2 can only reach the proxy over TCP, so any process on the machine can connect to its port, and another user could take the port if nothing holds it. Buck2 and the proxy therefore check each other with certificates:
 
 - `init` creates a CA used only by this proxy, a certificate for the proxy, and one for Buck2, in `~/.config/buck2-bep/proxy/` with mode `0600`.
 - Buck2 trusts only that CA for `127.0.0.1`, so it won't send anything to another process on the port.

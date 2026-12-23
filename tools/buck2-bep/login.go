@@ -157,7 +157,7 @@ func (b *buck2Build) login(ctx context.Context, helper string) []string {
 func checkProxy(address string) {
 	conn, err := net.DialTimeout("tcp", address, 2*time.Second)
 	if err != nil {
-		log.Printf("nothing is listening on %s, where Buck2 expects \"buck2-bep proxy\": start it with \"systemctl --user start buck2-bep-proxy\" or \"buck2-bep proxy run\". Remote actions will fail until it runs.", address)
+		log.Printf("nothing is listening on %s, where Buck2 expects \"buck2-bep proxy\": turn it on with \"systemctl --user enable --now buck2-bep-proxy.socket\" or run \"buck2-bep proxy run\". Remote actions will fail until it runs.", address)
 		return
 	}
 	_ = conn.Close()

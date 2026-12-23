@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"text/template"
@@ -131,39 +133,68 @@ func homeRelative(path string) string {
 func proxyRun(args []string) error {
 	fs := flag.NewFlagSet("buck2-bep proxy run", flag.ContinueOnError)
 	dir := dirFlag(fs)
+	logPath := fs.String("log", "", "append log lines to this file instead of stderr")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	out := io.Writer(os.Stderr)
+	if *logPath != "" {
+		f, err := os.OpenFile(*logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) //nolint:gosec // G304: the user's own log file
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.Close() }()
+		out = f
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	logger := log.New(os.Stderr, "buck2-bep proxy: ", 0)
+	logger := log.New(out, "buck2-bep proxy: ", 0)
 	return proxy.Run(ctx, *dir, logger)
 }
 
-var systemdUnit = template.Must(template.New("unit").Parse(`[Unit]
+// The service manager holds the proxy's port and starts the proxy when Buck2
+// first connects, so it doesn't run until a build needs it.
+var systemdSocket = template.Must(template.New("socket").Parse(`[Unit]
+Description=buck2-bep proxy socket: starts the proxy when Buck2 first connects
+
+[Socket]
+ListenStream={{.Listen}}
+NoDelay=true
+
+[Install]
+WantedBy=sockets.target
+`))
+
+var systemdService = template.Must(template.New("service").Parse(`[Unit]
 Description=buck2-bep proxy: adds Hermetiq credentials to Buck2's remote execution calls
+Requires={{.Name}}.socket
 
 [Service]
 ExecStart="{{.Exe}}" proxy run "--dir={{.Dir}}"
 Restart=on-failure
 RestartSec=2
-
-[Install]
-WantedBy=default.target
 `))
 
 var launchdAgent = template.Must(template.New("plist").Parse(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>{{.Name}}</string>
+  <key>Label</key><string>dev.hermetiq.{{.Name}}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>{{.Exe}}</string><string>proxy</string><string>run</string><string>--dir={{.Dir}}</string>
+    <string>{{.Exe}}</string><string>proxy</string><string>run</string><string>--dir={{.Dir}}</string><string>--log={{.Log}}</string>
   </array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>StandardErrorPath</key><string>{{.Log}}</string>
+  <key>Sockets</key>
+  <dict>
+    <key>Listeners</key>
+    <dict>
+      <key>SockNodeName</key><string>{{.Host}}</string>
+      <key>SockServiceName</key><string>{{.Port}}</string>
+      <key>SockType</key><string>stream</string>
+    </dict>
+  </dict>
+  <key>inetdCompatibility</key>
+  <dict><key>Wait</key><true/></dict>
 </dict>
 </plist>
 `))
@@ -175,8 +206,13 @@ func proxyService(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if _, err := proxy.LoadConfig(*dir); err != nil {
+	cfg, err := proxy.LoadConfig(*dir)
+	if err != nil {
 		return fmt.Errorf("run \"buck2-bep proxy init\" first: %w", err)
+	}
+	host, port, err := net.SplitHostPort(cfg.Listen)
+	if err != nil {
+		return err
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -192,23 +228,44 @@ func proxyService(args []string) error {
 	if err != nil {
 		return err
 	}
-	data := struct{ Exe, Dir, Name, Log string }{exe, *dir, *name, filepath.Join(*dir, "proxy.log")}
-	var path string
-	var tmpl *template.Template
-	var next string
-	switch runtime.GOOS {
-	case "linux":
-		path = filepath.Join(home, ".config", "systemd", "user", *name+".service")
-		tmpl = systemdUnit
-		next = "systemctl --user daemon-reload && systemctl --user enable --now " + *name + "\njournalctl --user -u " + *name
-	case "darwin":
-		data.Name = "dev.hermetiq." + *name
-		path = filepath.Join(home, "Library", "LaunchAgents", data.Name+".plist")
-		tmpl = launchdAgent
-		next = "launchctl bootstrap gui/$(id -u) " + path
-	default:
-		return fmt.Errorf("no service manager support on %s: run \"buck2-bep proxy run\" yourself", runtime.GOOS)
+	data := serviceData{Exe: exe, Dir: *dir, Name: *name, Log: filepath.Join(*dir, "proxy.log"), Listen: cfg.Listen, Host: host, Port: port}
+	files, next, err := serviceFiles(runtime.GOOS, home, data)
+	if err != nil {
+		return err
 	}
+	var wrote []string
+	for path, tmpl := range files {
+		if err := writeService(path, tmpl, data); err != nil {
+			return err
+		}
+		wrote = append(wrote, path)
+	}
+	slices.Sort(wrote)
+	_, _ = io.WriteString(os.Stdout, "Wrote "+strings.Join(wrote, " and ")+".\nThe proxy starts when Buck2 first connects. Turn that on with:\n\n"+next+"\n")
+	return nil
+}
+
+type serviceData struct{ Exe, Dir, Name, Log, Listen, Host, Port string }
+
+// serviceFiles returns the files to write for goos and the command that turns
+// them on.
+func serviceFiles(goos, home string, data serviceData) (map[string]*template.Template, string, error) {
+	switch goos {
+	case "linux":
+		units := filepath.Join(home, ".config", "systemd", "user")
+		return map[string]*template.Template{
+			filepath.Join(units, data.Name+".socket"):  systemdSocket,
+			filepath.Join(units, data.Name+".service"): systemdService,
+		}, "systemctl --user daemon-reload && systemctl --user enable --now " + data.Name + ".socket\njournalctl --user -u " + data.Name, nil
+	case "darwin":
+		path := filepath.Join(home, "Library", "LaunchAgents", "dev.hermetiq."+data.Name+".plist")
+		return map[string]*template.Template{path: launchdAgent}, "launchctl bootstrap gui/$(id -u) " + path, nil
+	default:
+		return nil, "", fmt.Errorf("no service manager support on %s: run \"buck2-bep proxy run\" yourself", goos)
+	}
+}
+
+func writeService(path string, tmpl *template.Template, data serviceData) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -220,9 +277,5 @@ func proxyService(args []string) error {
 		_ = f.Close()
 		return err
 	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	_, _ = io.WriteString(os.Stdout, "Wrote "+path+". Start it with:\n\n"+next+"\n")
-	return nil
+	return f.Close()
 }
