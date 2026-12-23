@@ -252,6 +252,28 @@ func TestNoLogin(t *testing.T) {
 	}
 }
 
+// With a build key, Hermetiq gets the tokens. A helper's token next to it would
+// be refused, so buck2-bep must not add one or suggest it.
+func TestLoginLeavesABuildKeyAlone(t *testing.T) {
+	for _, tt := range []struct{ name, key, logged string }{
+		{"set", "ci:s3cret", ""},
+		{"missing", "", "HERMETIQ_BUILD_KEY is not set"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLoginTest(t)
+			t.Setenv("HERMETIQ_BUILD_KEY", tt.key)
+			l.b.remote.headerNames, l.b.remote.headerVars = parseHTTPHeaders("x-hermetiq-build-key: $HERMETIQ_BUILD_KEY")
+			env, calls, logged := l.login()
+			if env != nil || calls != "" {
+				t.Errorf("env %q, buck2 asked %q; want neither", env, calls)
+			}
+			if tt.logged == "" && logged != "" || !strings.Contains(logged, tt.logged) || strings.Contains(logged, "s3cret") {
+				t.Errorf("logged %q, want %q", logged, tt.logged)
+			}
+		})
+	}
+}
+
 func TestDaemonRecords(t *testing.T) {
 	r := daemonRecords(t.TempDir())
 	const old, current = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
