@@ -19,7 +19,7 @@ tests:
     asserts:
       - notEqual:
           path: spec.template.metadata.annotations["checksum/oauth2-proxy-config"]
-          value: 4a7a7504c23c25c8aed38a9f11f552ee3d61735162491a2d7a3843154928c3a5
+          value: f38ae05e564cd4f03944910654dccc62cc970a76b71e01c5f4e5662db028c6b1
       - equal:
           path: spec.template.metadata.annotations["checksum/oauth2-proxy-secret"]
           value: 06736b941e563de901b1d29faad6542c660ad6a41190872bfbe2320a914c84a2
@@ -40,7 +40,7 @@ tests:
           value: 06736b941e563de901b1d29faad6542c660ad6a41190872bfbe2320a914c84a2
       - equal:
           path: spec.template.metadata.annotations["checksum/oauth2-proxy-config"]
-          value: 4a7a7504c23c25c8aed38a9f11f552ee3d61735162491a2d7a3843154928c3a5
+          value: f38ae05e564cd4f03944910654dccc62cc970a76b71e01c5f4e5662db028c6b1
 
   - it: omits chart-managed checksums when using external OAuth resources
     template: templates/deployment-browser.yaml

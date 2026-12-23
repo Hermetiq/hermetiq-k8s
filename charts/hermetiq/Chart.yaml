@@ -28,6 +28,8 @@ annotations:
       description: "Installation guides for Amazon EKS and Okta, with starter values and an Okta credential helper for Bazel"
     - kind: changed
       description: "With no license key and license.trial.enabled=false, the API and publisher exit at startup instead of serving for 24 hours. Install a key before upgrading"
+    - kind: changed
+      description: "The sign-in proxy's error pages no longer show the oauth2-proxy name and version. The dashboard and Grafana proxies restart once on upgrade. A Buildbarn browser that shares this configuration, which is the default, picks it up at its next restart"
 keywords:
   - hermetiq
   - MCP

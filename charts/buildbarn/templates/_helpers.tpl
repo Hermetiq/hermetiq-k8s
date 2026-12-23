@@ -383,6 +383,8 @@ OAUTH2_PROXY_COOKIE_HTTPONLY: "true"
 OAUTH2_PROXY_COOKIE_SAMESITE: lax
 OAUTH2_PROXY_COOKIE_SECURE: {{ .Values.browser.oauth2Proxy.cookieSecure | quote }}
 OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+{{- /* "-" removes the footer, which names the oauth2-proxy version on every error page. */}}
+OAUTH2_PROXY_FOOTER: "-"
 OAUTH2_PROXY_HTTP_ADDRESS: "0.0.0.0:8888"
 OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: {{ .Values.browser.oauth2Proxy.insecureOidcAllowUnverifiedEmail | quote }}
 OAUTH2_PROXY_INSECURE_OIDC_SKIP_ISSUER_VERIFICATION: {{ .Values.browser.oauth2Proxy.insecureOidcSkipIssuerVerification | quote }}
