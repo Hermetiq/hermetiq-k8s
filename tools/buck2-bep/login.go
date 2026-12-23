@@ -35,6 +35,10 @@ import (
 // to use that daemon, rather than a new one with a new token.
 const tokenMargin = 15 * time.Minute
 
+// buildKeyHeader carries a client ID and secret that Hermetiq trades for tokens
+// itself. They don't expire, so Buck2 needs no help to log in.
+const buildKeyHeader = "x-hermetiq-build-key"
+
 // headerVar is a header in http_headers whose value holds one variable.
 type headerVar struct {
 	name, prefix, variable, suffix string
@@ -140,7 +144,18 @@ func remoteHost(address string) string {
 // to do or it can't log in; the build then runs without its help.
 func (b *buck2Build) login(ctx context.Context, helper string) []string {
 	address := cmp.Or(b.remote.engine, b.remote.cache, b.remote.cas)
-	if helper == "" || address == "" {
+	if address == "" {
+		return nil
+	}
+	if slices.Contains(b.remote.headerNames, buildKeyHeader) {
+		for _, v := range b.remote.headerVars {
+			if v.name == buildKeyHeader && os.Getenv(v.variable) == "" {
+				log.Printf("%s is not set, and Buck2 needs it for its %s header. Set it and run \"buck2 kill\".", v.variable, buildKeyHeader)
+			}
+		}
+		return nil
+	}
+	if helper == "" {
 		return nil
 	}
 	if !b.remote.tls {

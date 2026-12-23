@@ -77,6 +77,14 @@ A token is valid until the helper's `expires` time, or else the `exp` claim of a
 
 Other `buck2` commands use the same daemon, and its token, until the daemon stops. `buck2 clean` and `buck2 kill` stop it, so run the next build through `buck2-bep`. A build that outlasts its token fails, because Buck2 can't get a new one while it runs.
 
+If your Hermetiq installation accepts build keys, Buck2 doesn't need a token at all, and builds of any length work. Send a client ID and secret instead:
+
+```ini
+http_headers = x-hermetiq-build-key: $HERMETIQ_BUILD_KEY
+```
+
+Set `HERMETIQ_BUILD_KEY` to `<client ID>:<client secret>` before Buck2's daemon starts. Hermetiq trades them for tokens itself. `buck2-bep` then leaves Buck2's daemon alone, and uses `--credential_helper` only for its own reporting. See [Build keys for Buck2](../../charts/buildbarn/README.md#build-keys-for-buck2) for turning them on.
+
 Buck2 doesn't expand `${VAR}`, and ignores `http_headers` given with `-c`. The headers go only to remote addresses with `tls = true`, and the program that `buck2 run` starts doesn't get the variables.
 
 ## What it reports
