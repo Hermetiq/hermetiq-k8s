@@ -607,7 +607,9 @@ spec:
                             description: |-
                               KeyLocationMapMaximumGetAttempts caps linear/robin-hood probe attempts
                               when looking up a digest in the worker-local CAS key_location_map.
+                              Buildbarn stores this limit in an unsigned 8-bit integer.
                             format: int32
+                            maximum: 255
                             minimum: 1
                             type: integer
                           keyLocationMapMaximumPutAttempts:

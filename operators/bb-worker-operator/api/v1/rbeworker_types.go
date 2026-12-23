@@ -273,9 +273,11 @@ type CASCacheSpec struct {
 
 	// KeyLocationMapMaximumGetAttempts caps linear/robin-hood probe attempts
 	// when looking up a digest in the worker-local CAS key_location_map.
+	// Buildbarn stores this limit in an unsigned 8-bit integer.
 	// +optional
 	// +kubebuilder:default=16
 	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=255
 	KeyLocationMapMaximumGetAttempts *int32 `json:"keyLocationMapMaximumGetAttempts,omitempty"`
 
 	// KeyLocationMapMaximumPutAttempts caps probe displacements when inserting
