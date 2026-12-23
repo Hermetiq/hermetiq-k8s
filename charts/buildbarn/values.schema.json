@@ -251,6 +251,16 @@
                   "cacheEvents": {
                     "type": "object",
                     "properties": {"trackingMode": {"type": "string", "enum": ["on", "off", "header"]}}
+                  },
+                  "buildKey": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {"type": "boolean"},
+                      "tokenUrl": {"type": "string", "pattern": "^(https://[^/]+.*)?$"},
+                      "scope": {"type": "string"},
+                      "audience": {"type": "string"},
+                      "cacheTtl": {"type": "string", "pattern": "^[1-9][0-9]*(s|m|h)$"}
+                    }
                   }
                 }
               }

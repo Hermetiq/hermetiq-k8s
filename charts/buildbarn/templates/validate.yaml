@@ -403,6 +403,18 @@
 {{- end -}}
 {{- end -}}
 {{- if $full -}}
+{{- $buildKey := default (dict) .Values.frontend.grpcCacheProxy.buildKey -}}
+{{- if $buildKey.enabled -}}
+{{- if not .Values.frontend.grpcCacheProxy.enabled -}}
+{{- fail "frontend.grpcCacheProxy.enabled must be true when frontend.grpcCacheProxy.buildKey.enabled=true: the sidecar is what accepts build keys" -}}
+{{- end -}}
+{{- if not (hasPrefix "https://" (toString $buildKey.tokenUrl)) -}}
+{{- fail "frontend.grpcCacheProxy.buildKey.tokenUrl must be your identity provider's https token endpoint when frontend.grpcCacheProxy.buildKey.enabled=true" -}}
+{{- end -}}
+{{- if not (or .Values.frontend.jwks.enabled .Values.frontend.grpcCacheProxy.enforceAuth) -}}
+{{- fail "frontend.grpcCacheProxy.buildKey needs frontend.jwks.enabled=true or frontend.grpcCacheProxy.enforceAuth=true: without them nothing checks the token a build key is traded for" -}}
+{{- end -}}
+{{- end -}}
 {{- if .Values.frontend.grpcCacheProxy.enabled -}}
 {{/* An empty natsUrl is legal: it runs the sidecar as a pure pass-through with
      cache-event capture disabled. The subject prefix only matters when events

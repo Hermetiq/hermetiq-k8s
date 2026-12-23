@@ -1378,6 +1378,24 @@ frontend:
       # mounted when enforceAuth=true, since the proxy reads STYTCH_* only then.
       # Set to "" to skip.
       existingSecret: stytch-secret
+    # Accept a client ID and secret in place of a token, for clients such as
+    # Buck2 that can only send a fixed header:
+    #   x-hermetiq-build-key: <client ID>:<client secret>
+    # The sidecar trades them for a short-lived token at tokenUrl (the OAuth2
+    # client credentials grant) and passes on only the token, which
+    # frontend.jwks then checks like any other. Needs a grpc-cache-proxy image
+    # newer than v1.2.1, and frontend.jwks.enabled or enforceAuth.
+    buildKey:
+      enabled: false
+      # Your identity provider's token endpoint, https only.
+      tokenUrl: ""
+      # Sent with the token request when set. Entra ID needs scope
+      # ("api://<Buildbarn API>/.default"); Auth0 needs audience.
+      scope: ""
+      audience: ""
+      # How often a key is checked again with the identity provider. A deleted
+      # secret stops working within this time.
+      cacheTtl: 5m
     otel:
       # OTLP endpoint for the sidecar's OTEL_* env vars. Set this explicitly for
       # a non-standard collector, or to override the chart-level tracing

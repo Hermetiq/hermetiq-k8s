@@ -12,6 +12,8 @@ annotations:
   artifacthub.io/displayName: Buildbarn Helm Chart
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
+    - kind: added
+      description: "Experimental: frontend.grpcCacheProxy.buildKey, off by default, lets clients that can only send a fixed header, such as Buck2, log in with a client ID and secret. The sidecar trades them for short-lived tokens, so builds aren't limited by a token's lifetime. It needs a grpc-cache-proxy image newer than v1.2.1"
     - kind: changed
       description: "The storage, scheduler, worker and runner installer images default to Hermetiq's signed v1.2.1-beta.2 release. If you alert on the eviction metrics of remote authenticators or authorizers, their label values are now RemoteAuthenticator and RemoteAuthorizer"
     - kind: added
