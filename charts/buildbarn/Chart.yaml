@@ -13,6 +13,8 @@ annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
     - kind: changed
+      description: "Prepare December upstream schema and remote-asset/portal images; retain coordinated Hermetiq fork defaults for storage and execution, and reject incompatible dated worker/runner overrides. See docs/buildbarn-december-upgrade.md"
+    - kind: changed
       description: "The storage, scheduler, worker and runner installer images default to Hermetiq's signed v1.2.1-beta.2 release. If you alert on the eviction metrics of remote authenticators or authorizers, their label values are now RemoteAuthenticator and RemoteAuthorizer"
     - kind: added
       description: "Experimental: persistentWorkers.pools gives a container image, or any other platform, a persistent worker pool of its own, so its compiles run in the image they ask for. Other platforms keep using the shared pool. It needs bb-scheduler v1.2.1-beta.2 or later"

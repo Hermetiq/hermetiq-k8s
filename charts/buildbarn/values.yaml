@@ -228,8 +228,8 @@ images:
     pullPolicy: IfNotPresent
   remoteAsset:
     repository: ghcr.io/buildbarn/bb-remote-asset
-    tag: 20261103T155306Z-e72be5e
-    digest: "" # sha256:1915a3570f34be3b3fb7c623e171933d03861794a398b76fdd53f4d978bafbd0
+    tag: 20261209T003011Z-14fbab0
+    digest: ""
     pullPolicy: IfNotPresent
   busybox:
     image: busybox:1.31.1-uclibc
@@ -250,8 +250,8 @@ images:
   # serves the embedded web UI, the gRPC-Web APIs, and the BES gRPC endpoint.
   portal:
     repository: ghcr.io/buildbarn/bb-portal
-    tag: 20261113T170311Z-a408733
-    digest: "" # sha256:a5360dc83061005ec999c32ddea607ea6cf16a9fbc90684cf5bee7582bc4a88b
+    tag: 20261211T134819Z-96a729e
+    digest: ""
     pullPolicy: IfNotPresent
 
 secrets:
