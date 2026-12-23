@@ -110,6 +110,12 @@ Check how the Buildbarn Worker Operator is installed:
 - For a **namespace-scoped** operator, set `rbac.mode: namespace` and `metrics.secure: false`, have a cluster administrator apply the `RbeWorker` CRD from the operator's release tag, and install `bb-worker-operator` into `<namespace>` with `--skip-crds`. See the operator README's "RBAC scope".
 - Never delete the `RbeWorker` CRD: that deletes every `RbeWorker` and its worker Deployments in every namespace.
 
+For optional worker scale-down protection, follow “Protect busy pods during
+scale-down” in `charts/bb-worker-operator/README.md`. Verify the CRD and
+operator image support it, the operator can reach BuildQueueState on 8984,
+and KEDA's backend scrapes the operator before enabling individual pools.
+Check `bb_worker_operator_busy_pods` after opt-in. Keep the worker grace period.
+
 ## 3. Gateway API routing — check what's actually installed
 
 Don't assume GKE Gateway (`gke-l7-*` GatewayClass) is available just because

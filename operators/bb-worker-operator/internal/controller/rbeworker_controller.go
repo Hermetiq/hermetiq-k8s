@@ -928,6 +928,9 @@ func validateDockerSpec(worker *bbv1.RbeWorker) error {
 }
 
 func validateAutoscalingSpec(worker *bbv1.RbeWorker, policy SpecPolicy) error {
+	if err := validateScaleDownProtection(worker, policy); err != nil {
+		return err
+	}
 	if worker.Spec.Autoscaling != nil && worker.Spec.Autoscaling.Enabled {
 		if strings.TrimSpace(worker.Spec.Autoscaling.Prometheus.ServerAddress) == "" {
 			return &configNotReadyError{reason: reasonSpecInvalid, message: "spec.autoscaling.prometheus.serverAddress is required when autoscaling is enabled"}
@@ -1664,6 +1667,9 @@ func scaledObjectSpec(worker *bbv1.RbeWorker) (map[string]any, error) {
 	}
 	for _, trigger := range autoscaling.AdditionalTriggers {
 		triggers = append(triggers, additionalTrigger(trigger))
+	}
+	if autoscaling.ScaleDownProtection {
+		triggers = append(triggers, busyPodsTrigger(worker))
 	}
 	spec := map[string]any{
 		"scaleTargetRef": map[string]any{
