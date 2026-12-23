@@ -57,6 +57,9 @@ Qualify in EKS `test-use2`, namespace `hermetiq`, using cloud-native's
 including `persistent-workers-rbe-ubuntu/buildbarn-values.yaml`. This environment
 replaced GKE `test-uss1`. Record the imported worker overlay checkout commit and
 review both rendered Buildbarn and RbeWorker resources before applying.
+The environment's normal values disable portal and remote asset, so that
+render does not exercise either updated image. Test them with reviewed test
+overrides as well, or leave their live qualification explicitly outstanding.
 
 The user schedules the test-cluster maintenance window and decides when these
 PRs merge. Do not merge, publish, or perform a live upgrade during branch/CI
