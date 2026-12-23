@@ -587,6 +587,48 @@ spec:
                       GeneratedConfigSpec renders standard Buildbarn worker Jsonnet from common
                       worker-pool inputs.
                     properties:
+                      casCache:
+                        description: |-
+                          CASCache sizes the worker-local read-caching CAS (/storage-worker-cas)
+                          that sits in front of the cluster CAS. When unset, the generated config
+                          uses a 1 GiB key_location_map (maximumGetAttempts=16,
+                          maximumPutAttempts=64) and a 16 GiB blocks file.
+                        properties:
+                          blocksSizeBytes:
+                            default: 17179869184
+                            description: |-
+                              BlocksSizeBytes sizes the circular on-disk blocks file that stores
+                              cached chunks in the worker-local CAS.
+                            format: int64
+                            minimum: 1
+                            type: integer
+                          keyLocationMapMaximumGetAttempts:
+                            default: 16
+                            description: |-
+                              KeyLocationMapMaximumGetAttempts caps linear/robin-hood probe attempts
+                              when looking up a digest in the worker-local CAS key_location_map.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          keyLocationMapMaximumPutAttempts:
+                            default: 64
+                            description: |-
+                              KeyLocationMapMaximumPutAttempts caps probe displacements when inserting
+                              a digest into the worker-local CAS key_location_map.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          keyLocationMapSizeBytes:
+                            default: 1073741824
+                            description: |-
+                              KeyLocationMapSizeBytes sizes the on-disk lossy hash map that indexes
+                              chunks stored in the worker-local CAS. A map that fills before the
+                              backing blocks file rotates old blocks cannot evict entries as expired
+                              and starts dropping new insertions once probe attempts are exhausted.
+                            format: int64
+                            minimum: 1
+                            type: integer
+                        type: object
                       commonConfigMapName:
                         minLength: 1
                         type: string

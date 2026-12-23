@@ -231,6 +231,10 @@ func schemaTestFixtures(t *testing.T) []schemaFixture {
 	sizeClass := int32(4)
 	nativeMaxFileCount := int64(500000)
 	nativeMaxSizeBytes := int64(20 * 1024 * 1024 * 1024)
+	casKeyLocationMapBytes := int64(2 * 1024 * 1024 * 1024)
+	casMaxGetAttempts := int32(16)
+	casMaxPutAttempts := int32(64)
+	casBlocksBytes := int64(32 * 1024 * 1024 * 1024)
 	filePoolSize := int64(34359738368)
 	maxFilePoolFiles := int64(200000)
 	maxFilePoolBytes := int64(25769803776)
@@ -295,6 +299,12 @@ func schemaTestFixtures(t *testing.T) []schemaFixture {
 							NativeBuildDirectory: &bbv1.NativeBuildDirectorySpec{
 								MaximumCacheFileCount: &nativeMaxFileCount,
 								MaximumCacheSizeBytes: &nativeMaxSizeBytes,
+							},
+							CASCache: &bbv1.CASCacheSpec{
+								KeyLocationMapSizeBytes:          &casKeyLocationMapBytes,
+								KeyLocationMapMaximumGetAttempts: &casMaxGetAttempts,
+								KeyLocationMapMaximumPutAttempts: &casMaxPutAttempts,
+								BlocksSizeBytes:                  &casBlocksBytes,
 							},
 							Runner: bbv1.GeneratedRunnerConfigSpec{
 								SetTmpdirEnvironmentVariable: &falseVal,

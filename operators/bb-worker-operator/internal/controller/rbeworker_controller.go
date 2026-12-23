@@ -2056,6 +2056,9 @@ func generatedWorkerConfigJSON(worker *bbv1.RbeWorker) (string, error) {
 	if native := generatedNativeBuildDirectory(generated); native != nil {
 		config["nativeBuildDirectory"] = native
 	}
+	if casCache := generatedCASCache(generated.CASCache); casCache != nil {
+		config["casCache"] = casCache
+	}
 	if generated.InstanceNamePrefix != "" {
 		config["instanceNamePrefix"] = generated.InstanceNamePrefix
 	}
@@ -2158,6 +2161,32 @@ func generatedRunnerConfigJSON(worker *bbv1.RbeWorker) (string, error) {
 		return "", fmt.Errorf("marshal generated runner config: %w", err)
 	}
 	return string(data), nil
+}
+
+// Default limits of the worker-local read-caching CAS (/storage-worker-cas).
+// A 1 GiB key_location_map (~16M entries) keeps occupancy comfortably below
+// the probe limit across a 16 GiB blocks store even when workloads are
+// dominated by small (<5 KB) chunks and directory blobs.
+const (
+	defaultCASKeyLocationMapSizeBytes          = 1024 * 1024 * 1024
+	defaultCASKeyLocationMapMaximumGetAttempts = 16
+	defaultCASKeyLocationMapMaximumPutAttempts = 64
+	defaultCASBlocksSizeBytes                  = 16 * 1024 * 1024 * 1024
+)
+
+// generatedCASCache renders the worker-local CAS sizing overrides when the pool
+// sets spec.config.generated.casCache, and nil otherwise so pools that leave it
+// unset emit no casCache key in their config JSON.
+func generatedCASCache(cc *bbv1.CASCacheSpec) any {
+	if cc == nil {
+		return nil
+	}
+	return map[string]any{
+		"keyLocationMapSizeBytes":          defaultInt64(cc.KeyLocationMapSizeBytes, defaultCASKeyLocationMapSizeBytes),
+		"keyLocationMapMaximumGetAttempts": defaultInt32(cc.KeyLocationMapMaximumGetAttempts, defaultCASKeyLocationMapMaximumGetAttempts),
+		"keyLocationMapMaximumPutAttempts": defaultInt32(cc.KeyLocationMapMaximumPutAttempts, defaultCASKeyLocationMapMaximumPutAttempts),
+		"blocksSizeBytes":                  defaultInt64(cc.BlocksSizeBytes, defaultCASBlocksSizeBytes),
+	}
 }
 
 // Default limits of the hardlinking cache behind a native build directory.
@@ -2678,6 +2707,11 @@ const generatedWorkerCommonLibsonnet = `local common = import 'common.libsonnet'
       }
     );
     local commonCAS = common.blobstore.contentAddressableStorage;
+    local casCache = if std.objectHas(config, 'casCache') && config.casCache != null then config.casCache else {};
+    local casKeyLocationMapSizeBytes = if std.objectHas(casCache, 'keyLocationMapSizeBytes') then casCache.keyLocationMapSizeBytes else 1024 * 1024 * 1024;
+    local casKeyLocationMapMaximumGetAttempts = if std.objectHas(casCache, 'keyLocationMapMaximumGetAttempts') then casCache.keyLocationMapMaximumGetAttempts else 16;
+    local casKeyLocationMapMaximumPutAttempts = if std.objectHas(casCache, 'keyLocationMapMaximumPutAttempts') then casCache.keyLocationMapMaximumPutAttempts else 64;
+    local casBlocksSizeBytes = if std.objectHas(casCache, 'blocksSizeBytes') then casCache.blocksSizeBytes else 16 * 1024 * 1024 * 1024;
     local casConfig = {
       chunkStorage: {
         readCaching: {
@@ -2688,11 +2722,11 @@ const generatedWorkerCommonLibsonnet = `local common = import 'common.libsonnet'
                 onBlockDevice: {
                   file: {
                     path: casMountPath + '/key_location_map',
-                    sizeBytes: 200 * 1024 * 1024,
+                    sizeBytes: casKeyLocationMapSizeBytes,
                   },
                 },
-                maximumGetAttempts: 8,
-                maximumPutAttempts: 32,
+                maximumGetAttempts: casKeyLocationMapMaximumGetAttempts,
+                maximumPutAttempts: casKeyLocationMapMaximumPutAttempts,
               },
               oldBlocks: 2,
               currentBlocks: 12,
@@ -2701,7 +2735,7 @@ const generatedWorkerCommonLibsonnet = `local common = import 'common.libsonnet'
                 source: {
                   file: {
                     path: casMountPath + '/blocks',
-                    sizeBytes: 16 * 1024 * 1024 * 1024,
+                    sizeBytes: casBlocksSizeBytes,
                   },
                 },
                 spareBlocks: 1,
