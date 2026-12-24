@@ -423,6 +423,10 @@ The size-class analyzer does not adjust for load; see
 
 ## Draining on scale-down
 
+The examples leave [scale-down protection](../../charts/bb-worker-operator/README.md#protect-busy-pods-during-scale-down)
+off. With a compatible operator, enable it on the chart and selected pools
+to prefer idle pods for removal and keep a replica for each busy pod.
+
 Every pool sets `spec.pod.terminationGracePeriodSeconds: 1860`. When KEDA
 scales a pool down, a rollout replaces its Pods, or a node drains, each
 removed worker stops taking work and finishes the actions it is running;
