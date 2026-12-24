@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	bqs "github.com/buildbarn/bb-remote-execution/pkg/proto/buildqueuestate"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
@@ -554,6 +555,114 @@ var _ = Describe("RbeWorker Controller", func() {
 		Expect(query).NotTo(ContainSubstring("hermetiq_project_id"))
 		Expect(query).To(ContainSubstring(fmt.Sprintf(`\"name\":\"%s\"`, platformPropertyPool)))
 		Expect(query).To(ContainSubstring(fmt.Sprintf(`\"value\":\"%s\"`, ubuntu2204Platform)))
+	})
+
+	It("adds and removes the busy-pod trigger without changing Deployment replicas or rolling the pool", func() {
+		createCommonConfigMap(ctx, namespace)
+		worker := generatedWorker("worker-protected", namespace)
+		worker.Spec.Config.Generated.PlatformProperties = envoyPool
+		worker.Spec.Autoscaling = &bbv1.AutoscalingSpec{
+			Enabled: true, MinReplicas: int32Ptr(1),
+			Prometheus: bbv1.PrometheusAutoscalingSpec{ServerAddress: victoriaMetricsAddress},
+		}
+		Expect(k8sClient.Create(ctx, worker)).To(Succeed())
+		key := client.ObjectKeyFromObject(worker)
+		reconcileWorker(ctx, worker)
+		deployment := getDeployment(ctx, namespace, worker.Name)
+		deployment.Spec.Replicas = int32Ptr(5)
+		Expect(k8sClient.Update(ctx, deployment)).To(Succeed())
+		policy := SpecPolicy{ScaleDownProtection: true}
+		triggers := func() []any {
+			obj := &unstructured.Unstructured{}
+			obj.SetGroupVersionKind(kedaScaledObjectGVK)
+			Expect(k8sClient.Get(ctx, key, obj)).To(Succeed())
+			items, found, err := unstructured.NestedSlice(obj.Object, "spec", "triggers")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(found).To(BeTrue())
+			return items
+		}
+		initial := triggers()
+		Expect(initial).To(HaveLen(1))
+		Expect(k8sClient.Get(ctx, key, worker)).To(Succeed())
+		worker.Spec.Autoscaling.ScaleDownProtection = true
+		Expect(k8sClient.Update(ctx, worker)).To(Succeed())
+		reconcileWorker(ctx, worker)
+		Expect(k8sClient.Get(ctx, key, worker)).To(Succeed())
+		Expect(meta.FindStatusCondition(worker.Status.Conditions, conditionReady).Reason).To(Equal(reasonSpecInvalid))
+		Expect(triggers()).To(Equal(initial))
+		reconcileWorkerWithPolicy(ctx, worker, policy)
+		protected := triggers()
+		Expect(protected).To(HaveLen(2))
+		Expect(protected[0]).To(Equal(initial[0]))
+		Expect(protected[1].(map[string]any)[metadataKey].(map[string]any)["query"]).To(ContainSubstring(string(worker.UID)))
+		Expect(k8sClient.Get(ctx, key, worker)).To(Succeed())
+		worker.Spec.Autoscaling.ScaleDownProtection = false
+		Expect(k8sClient.Update(ctx, worker)).To(Succeed())
+		reconcileWorkerWithPolicy(ctx, worker, policy)
+		Expect(triggers()).To(Equal(initial))
+		current := getDeployment(ctx, namespace, worker.Name)
+		Expect(current.Spec.Template).To(Equal(deployment.Spec.Template))
+		Expect(*current.Spec.Replicas).To(Equal(int32(5)))
+	})
+
+	It("patches only managed cost annotations through the Kubernetes API", func() {
+		createCommonConfigMap(ctx, namespace)
+		w := generatedWorker("worker-cost", namespace)
+		w.Spec.Config.Generated.PlatformProperties = envoyPool
+		w.Spec.Autoscaling = &bbv1.AutoscalingSpec{
+			Enabled: true, ScaleDownProtection: true, MinReplicas: int32Ptr(1),
+			Prometheus: bbv1.PrometheusAutoscalingSpec{ServerAddress: victoriaMetricsAddress},
+		}
+		Expect(k8sClient.Create(ctx, w)).To(Succeed())
+		reconcileWorkerWithPolicy(ctx, w, SpecPolicy{ScaleDownProtection: true})
+		deploy := getDeployment(ctx, namespace, w.Name)
+		// envtest has no Deployment or ReplicaSet controller.
+		rs := &appsv1.ReplicaSet{
+			Name: "worker-rs", Namespace: namespace, Labels: selectorLabels(w),
+			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(deploy, appsv1.SchemeGroupVersion.WithKind("Deployment"))},
+			Spec:            appsv1.ReplicaSetSpec{Selector: deploy.Spec.Selector, Template: deploy.Spec.Template},
+		}
+		Expect(k8sClient.Create(ctx, rs)).To(Succeed())
+		pod := &corev1.Pod{
+			Name: "worker-pod", Namespace: namespace, Labels: selectorLabels(w),
+			Annotations:     map[string]string{"test.example.com/keep": "yes"},
+			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(rs, appsv1.SchemeGroupVersion.WithKind("ReplicaSet"))},
+			Spec:            corev1.PodSpec{NodeName: activityNode, Containers: []corev1.Container{{Name: "test", Image: "example.com/worker:test"}}},
+		}
+		Expect(k8sClient.Create(ctx, pod)).To(Succeed())
+		now := time.Now()
+		scheduler := &schedulerStub{list: func(_ *bqs.ListWorkersRequest) (*bqs.ListWorkersResponse, error) {
+			return &bqs.ListWorkersResponse{
+				PaginationInfo: &bqs.PaginationInfo{TotalEntries: 2},
+				Workers:        []*bqs.WorkerState{threadState(pod.Name, "0", false), threadState(pod.Name, "1", false)},
+			}, nil
+		}}
+		r := &protectionReconciler{Client: k8sClient, reader: k8sClient, now: func() time.Time { return now },
+			scheduler: scheduler, pools: make(map[types.NamespacedName]activitySnapshot)}
+		req := reconcile.Request{NamespacedName: client.ObjectKeyFromObject(w)}
+		for _, want := range []string{busyCost, busyCost, idleCost} {
+			result, err := r.Reconcile(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.RequeueAfter).To(Equal(activityPoll))
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(pod), pod)).To(Succeed())
+			Expect(pod.Annotations).To(HaveKeyWithValue(corev1.PodDeletionCost, want))
+			Expect(pod.Annotations).To(HaveKeyWithValue("test.example.com/keep", "yes"))
+			now = now.Add(activityPoll)
+		}
+		// Simulate a conflicting update between listing the pod and patching.
+		stale := pod.DeepCopy()
+		pod.Annotations[corev1.PodDeletionCost] = "81"
+		Expect(k8sClient.Update(ctx, pod)).To(Succeed())
+		Expect(apierrors.IsConflict(r.setCost(ctx, stale, busyCost))).To(BeTrue())
+		Expect(k8sClient.Get(ctx, req.NamespacedName, w)).To(Succeed())
+		w.Spec.Autoscaling.ScaleDownProtection = false
+		Expect(k8sClient.Update(ctx, w)).To(Succeed())
+		reconcileWorker(ctx, w)
+		_, err := r.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(pod), pod)).To(Succeed())
+		Expect(pod.Annotations).NotTo(HaveKey(managedCost))
+		Expect(pod.Annotations).To(HaveKeyWithValue(corev1.PodDeletionCost, "81"))
 	})
 
 	It("registers a private pool and scales it on its generated instance name prefix", func() {

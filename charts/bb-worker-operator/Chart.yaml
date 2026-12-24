@@ -13,6 +13,8 @@ annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
     - kind: added
+      description: "Opt-in scale-down protection prefers idle worker pods for deletion and adds a KEDA replica floor for busy pods. Update the CRD and operator image before enabling it"
+    - kind: added
       description: "Link directly to the Apache-2.0 operator source and the Helm chart source"
     - kind: added
       description: "Experimental: spec.config.generated.persistentWorkers lets a pool keep compilers and other build tools running between actions. Such pools can be shared or private, like any other. They need bb-worker and bb-runner-installer images built from Hermetiq's fork of bb-remote-execution; the operator reports SpecInvalid for upstream's. Apply the updated CRD before upgrading"

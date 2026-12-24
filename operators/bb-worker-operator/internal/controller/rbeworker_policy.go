@@ -47,6 +47,10 @@ const (
 // FUSE and Docker. Namespace Pod Security admission still applies to every
 // generated pod.
 type SpecPolicy struct {
+	// ScaleDownProtection allows pools to use the operator's configured
+	// BuildQueueState client and pod annotation permissions.
+	ScaleDownProtection bool
+
 	// OperatorServiceAccount and OperatorNamespace identify the operator's own
 	// ServiceAccount. An RbeWorker may never run as it, whatever
 	// AllowedServiceAccounts says. An empty namespace matches every namespace.

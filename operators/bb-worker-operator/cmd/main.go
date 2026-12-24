@@ -19,12 +19,15 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	pathpkg "path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,8 +37,12 @@ import (
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
+	bqs "github.com/buildbarn/bb-remote-execution/pkg/proto/buildqueuestate"
 	zaplib "go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -68,7 +75,7 @@ func init() {
 
 // nolint:gocyclo
 func main() {
-	var metricsAddr string
+	var metricsAddr, queueStateAddress, queueStateTLSDir string
 	var metricsCertPath, metricsCertName, metricsCertKey string
 	var webhookCertPath, webhookCertName, webhookCertKey string
 	var enableLeaderElection bool
@@ -89,6 +96,10 @@ func main() {
 	allowPrivilegedExtraContainers := envBool("ALLOW_PRIVILEGED_EXTRA_CONTAINERS", false)
 	allowedHostPathPrefixes := os.Getenv("ALLOWED_HOST_PATH_PREFIXES")
 	allowedClusterTriggerAuthentications := os.Getenv("ALLOWED_CLUSTER_TRIGGER_AUTHENTICATIONS")
+	flag.StringVar(&queueStateAddress, "build-queue-state-address", "",
+		"BuildQueueState host:port for pools opting into scale-down protection. Empty disables it.")
+	flag.StringVar(&queueStateTLSDir, "build-queue-state-tls-dir", "",
+		"Directory with ca.crt, tls.crt and tls.key for mutual TLS to BuildQueueState.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
@@ -286,6 +297,22 @@ func main() {
 		os.Exit(1)
 	}
 
+	conn, err := schedulerConnection(queueStateAddress, queueStateTLSDir, metricsAddr)
+	if err != nil {
+		setupLog.Error(err, "Invalid BuildQueueState configuration")
+		shutdownTelemetry()
+		os.Exit(1)
+	}
+	if conn != nil {
+		defer func() { _ = conn.Close() }()
+		if err := controller.SetupScaleDownProtection(mgr, bqs.NewBuildQueueStateClient(conn)); err != nil {
+			setupLog.Error(err, "Failed to create scale-down protection controller")
+			shutdownTelemetry()
+			os.Exit(1)
+		}
+		specPolicy.ScaleDownProtection = true
+	}
+
 	if err := (&controller.RbeWorkerReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
@@ -448,4 +475,39 @@ func splitList(value string) []string {
 		}
 	}
 	return items
+}
+
+// Only the operator administrator chooses the scheduler and credentials.
+// Never dial an address supplied in an RbeWorker or its ConfigMaps.
+func schedulerConnection(address, tlsDir, metricsAddr string) (*grpc.ClientConn, error) {
+	if address == "" && tlsDir == "" {
+		return nil, nil
+	}
+	host, port, err := net.SplitHostPort(address)
+	number, parseErr := strconv.ParseUint(port, 10, 16)
+	if err != nil || host == "" || parseErr != nil || number == 0 {
+		return nil, fmt.Errorf("--build-queue-state-address must be a host:port")
+	}
+	if metricsAddr == "0" {
+		return nil, fmt.Errorf("scale-down protection requires the operator metrics endpoint")
+	}
+	creds := insecure.NewCredentials()
+	if tlsDir != "" {
+		ca, err := os.ReadFile(filepath.Join(tlsDir, "ca.crt"))
+		if err != nil {
+			return nil, err
+		}
+		roots := x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(ca) {
+			return nil, fmt.Errorf("no CA certificates in %s/ca.crt", tlsDir)
+		}
+		cert, err := tls.LoadX509KeyPair(filepath.Join(tlsDir, "tls.crt"), filepath.Join(tlsDir, "tls.key"))
+		if err != nil {
+			return nil, err
+		}
+		creds = credentials.NewTLS(&tls.Config{
+			MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: host, Certificates: []tls.Certificate{cert},
+		})
+	}
+	return grpc.NewClient(address, grpc.WithTransportCredentials(creds))
 }
