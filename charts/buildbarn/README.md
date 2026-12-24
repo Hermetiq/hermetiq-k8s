@@ -111,6 +111,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Remote Asset API](#remote-asset-api)
 - [bb-portal](#bb-portal)
 - [Hermetiq grpc-cache-proxy sidecar](#hermetiq-grpc-cache-proxy-sidecar)
+  - [Build keys for Buck2](#build-keys-for-buck2)
   - [How lookups are classified](#how-lookups-are-classified)
   - [Which builds are captured](#which-builds-are-captured)
   - [Project attribution](#project-attribution)
@@ -3120,6 +3121,52 @@ supported: there are no values for NATS credentials, nkeys, or TLS.
 Tuning beyond the modelled values goes through `frontend.grpcCacheProxy.env`, e.g.
 `CACHE_EVENT_BATCH_SIZE`, `CACHE_EVENT_FLUSH_INTERVAL`, `SHUTDOWN_DRAIN_DELAY`,
 `SHUTDOWN_TIMEOUT`.
+
+### Build keys for Buck2
+
+Buck2 can't run a credential helper. It sends fixed headers that it reads once,
+when its daemon starts, so a build fails when the token in them expires. With
+`buildKey` on, the sidecar accepts a client ID and secret in the
+`x-hermetiq-build-key` header instead, gets a token for them from your identity
+provider, and renews it for as long as the build runs:
+
+```yaml
+frontend:
+  jwks:
+    enabled: true # checks the token, as for any other client
+  grpcCacheProxy:
+    enabled: true
+    buildKey:
+      enabled: true
+      tokenUrl: https://login.microsoftonline.com/<tenant ID>/oauth2/v2.0/token
+      scope: api://<Buildbarn API client ID>/.default
+```
+
+Auth0 takes `audience` instead of `scope`. The client needs the client
+credentials grant and the same permissions your CI uses with a credential
+helper. In the project's `.buckconfig`:
+
+```ini
+[buck2_re_client]
+http_headers = x-hermetiq-build-key: $HERMETIQ_BUILD_KEY
+```
+
+Set `HERMETIQ_BUILD_KEY` to `<client ID>:<client secret>` before Buck2's daemon
+starts. After changing it, run `buck2 kill`. The secret can't contain a comma,
+which Buck2 uses to separate headers.
+
+A build key is a password: anyone who has it can use the cache and run actions
+until you delete the secret. Give each CI system its own client so you can
+revoke one without the others. A deleted secret stops working within
+`buildKey.cacheTtl` (default `5m`), once your identity provider refuses it. The
+sidecar never logs or forwards the key, but whatever ends TLS in front of it
+sees the header, so don't log request headers there.
+
+If your identity provider can't be reached, running builds keep their current
+token until it expires. The sidecar refuses a call that has both a build key and
+a token, and slows down repeated wrong secrets for one client ID.
+
+This needs a `grpc-cache-proxy` image newer than `v1.2.1`.
 
 ### How lookups are classified
 

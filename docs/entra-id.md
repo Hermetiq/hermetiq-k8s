@@ -191,6 +191,11 @@ CI sets `HERMETIQ_ENTRA_MODE=ci-federated`, `HERMETIQ_ENTRA_CLIENT_ID` and
 `HERMETIQ_ENTRA_CLIENT_SECRET`. The helper never falls back from one mode to the
 other.
 
+Buck2 can't run the helper. It can send the CI application's client ID and
+secret as a [build key](../charts/buildbarn/README.md#build-keys-for-buck2).
+Developers who sign in with the browser have no client secret, so they need an
+application of their own, with the same Buildbarn roles, to use one.
+
 ## Things to know
 
 - Cache and execution permissions apply to the whole installation. Buildbarn

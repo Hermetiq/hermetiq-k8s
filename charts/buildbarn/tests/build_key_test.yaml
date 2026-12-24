@@ -1,0 +1,79 @@
+suite: build keys in the grpc-cache-proxy sidecar
+templates:
+  - templates/deployment-frontend.yaml
+  - templates/validate.yaml
+capabilities:
+  majorVersion: 1
+  minorVersion: 34
+set:
+  frontend.jwks.enabled: true
+  frontend.grpcCacheProxy.enabled: true
+  frontend.grpcCacheProxy.buildKey.enabled: true
+  frontend.grpcCacheProxy.buildKey.tokenUrl: https://login.example.com/oauth2/token
+tests:
+  - it: is off by default
+    template: templates/deployment-frontend.yaml
+    set:
+      frontend.grpcCacheProxy.buildKey.enabled: false
+      frontend.grpcCacheProxy.buildKey.tokenUrl: ""
+    asserts:
+      - notMatchRegexRaw:
+          pattern: BUILD_KEY_
+
+  - it: passes the settings to the sidecar
+    template: templates/deployment-frontend.yaml
+    set:
+      frontend.grpcCacheProxy.buildKey.scope: api://buildbarn/.default
+      frontend.grpcCacheProxy.buildKey.audience: buildbarn
+      frontend.grpcCacheProxy.buildKey.cacheTtl: 2m
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: BUILD_KEY_TOKEN_URL, value: https://login.example.com/oauth2/token}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: BUILD_KEY_SCOPE, value: api://buildbarn/.default}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: BUILD_KEY_AUDIENCE, value: buildbarn}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: BUILD_KEY_CACHE_TTL, value: 2m}
+
+  - it: leaves out an unset scope and audience
+    template: templates/deployment-frontend.yaml
+    asserts:
+      - notMatchRegexRaw:
+          pattern: BUILD_KEY_(SCOPE|AUDIENCE)
+
+  - it: needs the sidecar
+    template: templates/validate.yaml
+    set:
+      frontend.grpcCacheProxy.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: grpcCacheProxy.enabled must be true
+
+  - it: needs a token endpoint
+    template: templates/validate.yaml
+    set:
+      frontend.grpcCacheProxy.buildKey.tokenUrl: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: tokenUrl must be your identity provider's https token endpoint
+
+  - it: refuses a plaintext token endpoint
+    template: templates/validate.yaml
+    set:
+      frontend.grpcCacheProxy.buildKey.tokenUrl: http://login.example.com/token
+    asserts:
+      - failedTemplate:
+          errorPattern: tokenUrl
+
+  - it: needs something that checks the token
+    template: templates/validate.yaml
+    set:
+      frontend.jwks.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: nothing checks the token

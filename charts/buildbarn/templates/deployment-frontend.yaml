@@ -72,6 +72,22 @@ spec:
             - name: STYTCH_API_HOST
               value: {{ . | quote }}
             {{- end }}
+            {{- with $proxy.buildKey }}
+            {{- if .enabled }}
+            - name: BUILD_KEY_TOKEN_URL
+              value: {{ .tokenUrl | quote }}
+            {{- with .scope }}
+            - name: BUILD_KEY_SCOPE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .audience }}
+            - name: BUILD_KEY_AUDIENCE
+              value: {{ . | quote }}
+            {{- end }}
+            - name: BUILD_KEY_CACHE_TTL
+              value: {{ .cacheTtl | quote }}
+            {{- end }}
+            {{- end }}
             - name: DEBUG
               value: {{ $proxy.debug | quote }}
             - name: GRPC_PORT
