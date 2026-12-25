@@ -178,6 +178,12 @@ going, scope them so the storage StatefulSet doesn't get them
 (`storage.tolerations` overrides the release-wide `k8sNodeScheduling`), and
 record that they are temporary.
 
+For optional worker scale-down protection, follow “Protect busy pods during
+scale-down” in `charts/bb-worker-operator/README.md`. Verify the CRD and
+operator image support it, the operator can reach BuildQueueState on 8984,
+and KEDA's backend scrapes the operator before enabling individual pools.
+Check `bb_worker_operator_busy_pods` after opt-in. Keep the worker grace period.
+
 ## 7. Verify
 
 ```bash

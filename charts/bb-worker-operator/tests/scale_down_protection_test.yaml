@@ -1,0 +1,127 @@
+suite: worker scale-down protection
+templates:
+  - templates/deployment.yaml
+  - templates/rbac.yaml
+  - templates/validate.yaml
+tests:
+  - it: leaves pod and ReplicaSet permissions out of the default role
+    template: templates/rbac.yaml
+    documentIndex: 0
+    asserts:
+      - notContains:
+          path: rules
+          content:
+            resources: [pods]
+          any: true
+      - notContains:
+          path: rules
+          content:
+            resources: [replicasets]
+          any: true
+  - it: leaves the scheduler client off by default
+    template: templates/deployment.yaml
+    set:
+      scaleDownProtection.schedulerAddress: scheduler:8984
+      scaleDownProtection.tlsSecretName: ignored-secret
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --build-queue-state-address=scheduler:8984
+      - notExists:
+          path: spec.template.spec.volumes
+  - it: grants the manager only the required extra verbs in namespace mode
+    template: templates/rbac.yaml
+    documentIndex: 0
+    set:
+      rbac.mode: namespace
+      metrics.secure: false
+      scaleDownProtection.enabled: true
+      scaleDownProtection.schedulerAddress: scheduler:8984
+    asserts:
+      - isKind:
+          of: Role
+      - contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: [pods]
+            verbs: [list, patch]
+      - contains:
+          path: rules
+          content:
+            apiGroups: [apps]
+            resources: [replicasets]
+            verbs: [list]
+  - it: mounts a scheduler client certificate independently of the metrics certificate
+    template: templates/deployment.yaml
+    set:
+      scaleDownProtection.enabled: true
+      scaleDownProtection.schedulerAddress: scheduler.buildbarn.svc:8984
+      scaleDownProtection.tlsSecretName: operator-mtls
+      metrics.cert.existingSecret: metrics-tls
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --build-queue-state-address=scheduler.buildbarn.svc:8984
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --build-queue-state-tls-dir=/certs/build-queue-state
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: build-queue-state-tls
+            readOnly: true
+            mountPath: /certs/build-queue-state
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: build-queue-state-tls
+            secret:
+              secretName: operator-mtls
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 2
+  - it: rejects a missing scheduler endpoint
+    template: templates/validate.yaml
+    set:
+      scaleDownProtection.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "scaleDownProtection.schedulerAddress must be"
+  - it: rejects disabling the floor metric
+    template: templates/validate.yaml
+    set:
+      scaleDownProtection.enabled: true
+      scaleDownProtection.schedulerAddress: scheduler:8984
+      metrics.enabled: false
+      metrics.service.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "scaleDownProtection requires the operator metrics endpoint"
+
+  - it: prevents dropping operator support before the pools opt out
+    template: templates/validate.yaml
+    capabilities:
+      apiVersions:
+        - bb.hermetiq.com/v1/RbeWorker
+    kubernetesProvider:
+      scheme:
+        "bb.hermetiq.com/v1/RbeWorker":
+          gvr:
+            group: bb.hermetiq.com
+            version: v1
+            resource: rbeworkers
+          namespaced: true
+      objects:
+        - apiVersion: bb.hermetiq.com/v1
+          kind: RbeWorker
+          metadata:
+            name: worker-linux
+            namespace: buildbarn
+          spec:
+            autoscaling:
+              enabled: true
+              scaleDownProtection: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "disable spec.autoscaling.scaleDownProtection on this pool"

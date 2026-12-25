@@ -812,6 +812,13 @@ type AutoscalingSpec struct {
 	// +optional
 	Enabled bool `json:"enabled,omitempty"`
 
+	// ScaleDownProtection prefers idle pods for removal and adds a KEDA
+	// replica floor based on the number of pods still running actions.
+	// Requires generated workers, operator support and a scrape of the
+	// operator metrics endpoint by the pool's Prometheus backend.
+	// +optional
+	ScaleDownProtection bool `json:"scaleDownProtection,omitempty"`
+
 	// +optional
 	// +kubebuilder:validation:MaxProperties=64
 	ScaledObjectAnnotations map[string]string `json:"scaledObjectAnnotations,omitempty"`

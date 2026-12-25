@@ -109,6 +109,16 @@ tests:
           path: metadata.name
           value: oauth2-proxy-config-web-ui
 
+  - it: hides the oauth2-proxy version on error pages
+    template: templates/configmaps.yaml
+    documentSelector:
+      path: metadata.name
+      value: oauth2-proxy-config-web-ui
+    asserts:
+      - equal:
+          path: data.OAUTH2_PROXY_FOOTER
+          value: "-"
+
   - it: lets explicit grafana.oauth2Proxy.env overrides replace token defaults without duplicates
     template: templates/deployment-grafana-oauth2-proxy.yaml
     documentSelector:

@@ -510,6 +510,13 @@ spec:
                     required:
                     - serverAddress
                     type: object
+                  scaleDownProtection:
+                    description: |-
+                      ScaleDownProtection prefers idle pods for removal and adds a KEDA
+                      replica floor based on the number of pods still running actions.
+                      Requires generated workers, operator support and a scrape of the
+                      operator metrics endpoint by the pool's Prometheus backend.
+                    type: boolean
                   scaledObjectAnnotations:
                     additionalProperties:
                       type: string

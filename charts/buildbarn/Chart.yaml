@@ -28,6 +28,8 @@ annotations:
       description: "browser.oauth2Proxy defaults to oauth2-proxy v7.15.6, which fixes authentication bypasses in settings the chart doesn't use by default, such as skip-auth routes and trusted IPs"
     - kind: security
       description: "The optional frontend.grpcCacheProxy sidecar defaults to grpc-cache-proxy v1.2.1, with patched dependencies. It also stops accepting a service account token as soon as the token expires"
+    - kind: changed
+      description: "With browser.oauth2Proxy.existingConfigMap set to \"\", the browser sign-in proxy's error pages no longer show the oauth2-proxy name and version, and the browser restarts once on upgrade"
 keywords:
   - buildbarn
   - kgateway
