@@ -142,6 +142,7 @@ How this README is organized:
 - [Cache-event analytics](#cache-event-analytics)
 - [Per-action detail without remote execution](#per-action-detail-without-remote-execution)
 - [RBE Infrastructure](#rbe-infrastructure)
+  - [Drain and replace a worker](#drain-and-replace-a-worker)
 - [Barn Owl AI assistant](#barn-owl-ai-assistant)
   - [Enable Barn Owl](#enable-barn-owl)
   - [Anthropic-compatible gateways](#anthropic-compatible-gateways)
