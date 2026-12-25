@@ -719,6 +719,8 @@ proxy
 {{- define "buildbarn.frontendGrpcTargetPort" -}}
 {{- if .Values.frontend.grpcCacheProxy.enabled -}}
 {{- .Values.frontend.grpcCacheProxy.port -}}
+{{- else if .Values.frontend.remoteAuthentication.enabled -}}
+{{- .Values.frontend.remoteAuthentication.port -}}
 {{- else -}}
 8980
 {{- end -}}

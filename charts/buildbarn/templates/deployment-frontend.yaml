@@ -168,6 +168,11 @@ spec:
               name: metrics
             - containerPort: 8980
               protocol: TCP
+            {{- if .Values.frontend.remoteAuthentication.enabled }}
+            - containerPort: {{ .Values.frontend.remoteAuthentication.port }}
+              protocol: TCP
+              name: grpc-auth
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /-/healthy

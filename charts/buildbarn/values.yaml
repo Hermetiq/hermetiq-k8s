@@ -1184,6 +1184,34 @@ frontend:
         limits:
           cpu: 200m
           memory: 128Mi
+  # Asks a gRPC service of yours who each client is, using Buildbarn's `remote`
+  # authentication policy. The service implements
+  # buildbarn.auth.Authentication/Authenticate. When enabled, the frontend opens
+  # a second port that needs this authentication and frontend-grpc points at it.
+  # Port 8980 stays open to in-cluster callers through internalService; they get
+  # the metadata `private.internal: true`.
+  #
+  # This only establishes who is calling. The authorizers below default to
+  # `allow`, so set them to `custom` to check the metadata your service returns,
+  # and leave `internal` out of the write and execute ones. See the README's
+  # "Authentication with your own service". Can't be combined with jwks or
+  # grpcCacheProxy.
+  remoteAuthentication:
+    enabled: false
+    # Port the frontend listens on for authenticated clients. The frontend-grpc
+    # Service port stays 8980. When moving from grpcCacheProxy, keep the proxy's
+    # port: old Pods then keep authenticating through the proxy during the
+    # rollout.
+    port: 50081
+    # Request headers sent to the service.
+    headers:
+      - authorization
+    # Buildbarn gRPC client configuration, for example:
+    #   address: my-auth.my-namespace.svc.cluster.local:50051
+    endpoint: {}
+    # Answers kept in memory per replica. The service sets how long each one
+    # may be reused.
+    maximumCacheSize: 1000
   actionCache:
     getAuthorizer:
       # Supported modes: allow, deny, custom. Used when mode=custom: inserted as

@@ -25,7 +25,9 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "f
     {{- if not .Values.browser.oauth2Proxy.enabled }}
     {{- fail "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) need browser.oauth2Proxy.enabled: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in" }}
     {{- end }}
-    {{- if or (default dict .Values.portal).enabled (default dict .Values.remoteAsset).enabled }}
+    {{- /* Remote authentication guards the frontend's client port only, as the
+    README says, so it does not vouch for what these two read. */}}
+    {{- if and (not .Values.frontend.remoteAuthentication.enabled) (or (default dict .Values.portal).enabled (default dict .Values.remoteAsset).enabled) }}
     {{- fail "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) can't be combined with portal.enabled or remoteAsset.enabled: they read storage directly without authentication" }}
     {{- end }}
     {{- end }}
@@ -75,6 +77,9 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "f
       },
       {{- end }}
     },
+    {{- else if .Values.frontend.remoteAuthentication.enabled }}
+    // In-cluster callers need no token. Authorizers tell them apart by this.
+    authenticationPolicy: { allow: { private: { internal: true } } },
     {{- else }}
     authenticationPolicy: { allow: {} },
     {{- end }}
@@ -88,7 +93,32 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "f
       },
     },
     {{- end }}
-  }],
+  }{{ if .Values.frontend.remoteAuthentication.enabled }}{{ $remote := .Values.frontend.remoteAuthentication }}, {
+    // The client port, behind the frontend-grpc Service.
+    listenAddresses: [':{{ int $remote.port }}'],
+    stopGracefully: true,
+    // gRPC's default closes connections that send keepalive pings more often
+    // than every 5 minutes, which clients and gateways commonly do.
+    keepaliveEnforcementPolicy: { minTime: '5s' },
+    authenticationPolicy: {
+      remote: {
+        headers: {{ $remote.headers | toJson }},
+        endpoint: {{ $remote.endpoint | toJson }},
+        maximumCacheSize: {{ int64 $remote.maximumCacheSize }},
+        cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+      },
+    },
+    {{- if .Values.frontend.tracingAttributes.actionCacheDigests.enabled }}
+    tracing: {
+      '/build.bazel.remote.execution.v2.ActionCache/GetActionResult': {
+        attributesFromFirstRequestMessage: ['action_digest.hash'],
+      },
+      '/build.bazel.remote.execution.v2.ActionCache/UpdateActionResult': {
+        attributesFromFirstRequestMessage: ['action_digest.hash'],
+      },
+    },
+    {{- end }}
+  }{{ end }}],
   schedulers: {
     '': {
       endpoint: {

@@ -1,0 +1,116 @@
+suite: frontend remote authentication
+templates:
+  - templates/configmaps.yaml
+  - templates/deployment-frontend.yaml
+  - templates/services.yaml
+  - templates/service-frontend-internal.yaml
+  - templates/validate.yaml
+set:
+  frontend.remoteAuthentication.enabled: true
+  frontend.remoteAuthentication.headers: [x-access-token, authorization]
+  frontend.remoteAuthentication.endpoint.address: my-auth.auth.svc:50051
+tests:
+  - it: adds nothing by default
+    set:
+      frontend.remoteAuthentication.enabled: false
+    asserts:
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        notMatchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "remote:|internal: true|50081"
+      - template: templates/services.yaml
+        documentSelector: {path: metadata.name, value: frontend-grpc}
+        equal: {path: "spec.ports[0].targetPort", value: 8980}
+
+  - it: authenticates clients on their own port and marks internal callers
+    template: templates/configmaps.yaml
+    documentSelector: {path: metadata.name, value: buildbarn-config}
+    asserts:
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "listenAddresses: \\[':8980'\\],\\s*stopGracefully: true,\\s*//[^\\n]*\\s*authenticationPolicy: \\{ allow: \\{ private: \\{ internal: true \\} \\} \\}"
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "listenAddresses: \\[':50081'\\],[^}]*\\},\\s*authenticationPolicy: \\{\\s*remote: \\{\\s*headers: \\[\"x-access-token\",\"authorization\"\\],\\s*endpoint: \\{\"address\":\"my-auth\\.auth\\.svc:50051\"\\},\\s*maximumCacheSize: 1000,"
+
+  - it: sends clients to the authenticated port and keeps the internal Service on 8980
+    set:
+      frontend.remoteAuthentication.port: 50099
+    asserts:
+      - template: templates/services.yaml
+        documentSelector: {path: metadata.name, value: frontend-grpc}
+        equal: {path: "spec.ports[0].targetPort", value: 50099}
+      - template: templates/service-frontend-internal.yaml
+        equal: {path: "spec.ports[0].targetPort", value: 8980}
+      - template: templates/deployment-frontend.yaml
+        contains:
+          path: spec.template.spec.containers[?(@.name == "frontend")].ports
+          content: {containerPort: 50099, protocol: TCP, name: grpc-auth}
+
+  - it: allows closed reads alongside bb-portal and Remote Asset
+    template: templates/configmaps.yaml
+    set:
+      frontend.actionCache.getAuthorizer: {mode: custom, custom: "deny: {},"}
+      browser.oauth2Proxy.enabled: true
+      portal.enabled: true
+      remoteAsset.enabled: true
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: still needs a browser sign-in when reads are closed
+    # The deployment renders frontend.jsonnet first, for its checksum.
+    template: templates/deployment-frontend.yaml
+    set:
+      frontend.actionCache.getAuthorizer: {mode: custom, custom: "deny: {},"}
+    asserts:
+      - failedTemplate: {errorPattern: need browser.oauth2Proxy.enabled}
+
+  - it: refuses the cache proxy, which would forward clients to the open port
+    template: templates/validate.yaml
+    set:
+      frontend.grpcCacheProxy.enabled: true
+    asserts:
+      - failedTemplate: {errorPattern: can't be combined with frontend.grpcCacheProxy.enabled}
+
+  - it: refuses a second way to authenticate clients
+    template: templates/validate.yaml
+    set:
+      frontend.jwks.enabled: true
+    asserts:
+      - failedTemplate: {errorPattern: can't be combined with frontend.jwks.enabled}
+
+  - it: refuses a replaced frontend.jsonnet
+    template: templates/validate.yaml
+    set:
+      configOverrides: {frontend.jsonnet: "{}"}
+    asserts:
+      - failedTemplate: {errorPattern: needs the chart's own frontend.jsonnet}
+
+  - it: refuses a missing endpoint
+    template: templates/validate.yaml
+    set:
+      frontend.remoteAuthentication.endpoint: null
+    asserts:
+      - failedTemplate: {errorPattern: endpoint.address is required}
+
+  - it: refuses an empty header list
+    template: templates/validate.yaml
+    set:
+      frontend.remoteAuthentication.headers: []
+    asserts:
+      - failedTemplate: {errorPattern: must name at least one request header}
+
+  - it: refuses the unauthenticated port
+    template: templates/validate.yaml
+    set:
+      frontend.remoteAuthentication.port: 8980
+    asserts:
+      - failedTemplate: {errorPattern: can't be 8980}
+
+  - it: needs the internal Service for bb-browser
+    template: templates/validate.yaml
+    set:
+      frontend.internalService.enabled: false
+    asserts:
+      - failedTemplate: {errorPattern: frontend.internalService.enabled must be true when frontend.remoteAuthentication}

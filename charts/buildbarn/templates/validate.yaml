@@ -422,6 +422,30 @@
 {{- fail "frontend.internalService.enabled must be true when frontend.grpcCacheProxy.enforceAuth=true and bb-browser is enabled: bb-browser reads CAS through the frontend without proxy credentials and cannot use the authenticated frontend-grpc fallback" -}}
 {{- end -}}
 {{- end -}}
+{{- $remoteAuth := .Values.frontend.remoteAuthentication -}}
+{{- if $remoteAuth.enabled -}}
+{{- if .Values.frontend.grpcCacheProxy.enabled -}}
+{{- fail "frontend.remoteAuthentication.enabled can't be combined with frontend.grpcCacheProxy.enabled: the proxy forwards client traffic to the frontend's internal port, which needs no token" -}}
+{{- end -}}
+{{- if .Values.frontend.jwks.enabled -}}
+{{- fail "frontend.remoteAuthentication.enabled can't be combined with frontend.jwks.enabled: choose one way to authenticate clients" -}}
+{{- end -}}
+{{- if index (default (dict) .Values.configOverrides) "frontend.jsonnet" -}}
+{{- fail "frontend.remoteAuthentication.enabled needs the chart's own frontend.jsonnet, which opens the client port; remove configOverrides[\"frontend.jsonnet\"]" -}}
+{{- end -}}
+{{- if not (default (dict) $remoteAuth.endpoint).address -}}
+{{- fail "frontend.remoteAuthentication.endpoint.address is required when frontend.remoteAuthentication.enabled=true" -}}
+{{- end -}}
+{{- if not $remoteAuth.headers -}}
+{{- fail "frontend.remoteAuthentication.headers must name at least one request header, or the authentication service can't tell callers apart" -}}
+{{- end -}}
+{{- if has (int $remoteAuth.port) (list 8980 9980) -}}
+{{- fail (printf "frontend.remoteAuthentication.port can't be %d: the frontend already uses that port" (int $remoteAuth.port)) -}}
+{{- end -}}
+{{- if and (not .Values.frontend.internalService.enabled) (gt (int .Values.browser.replicas) 0) (not (hasKey (default (dict) .Values.configOverrides) "browser.jsonnet")) -}}
+{{- fail "frontend.internalService.enabled must be true when frontend.remoteAuthentication.enabled=true and bb-browser is enabled: bb-browser reads CAS through the frontend without a token" -}}
+{{- end -}}
+{{- end -}}
 {{- if and .Values.browser.oauth2Proxy.enabled .Values.browser.service.targetPortOverride -}}
 {{- fail "browser.service.targetPortOverride is mutually exclusive with browser.oauth2Proxy.enabled — both claim the browser Service port" -}}
 {{- end -}}
