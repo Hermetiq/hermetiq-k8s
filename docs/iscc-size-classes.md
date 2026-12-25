@@ -11,6 +11,55 @@ For how size classes fit with the rest of action routing, see
 
 The ISCC key is a reduced action digest: command digest plus platform. It intentionally ignores the input root, timeout, and `do_not_cache`. In practice, that means it learns from repeated actions with the same command/platform shape, not from every source-file change.
 
+## Do you need size classes?
+
+**For a new deployment, try one pool on large instances first.** Keep separate
+pools where platforms, instance name prefixes or isolation requirements differ.
+Within each group, use identical workers with a fixed number of slots per pod.
+KEDA can still change the pod count. For a uniform pool, leave
+`spec.config.generated.sizeClass` at `0`. If the pool can scale to zero,
+[predeclare its platform queue](#2-enable-scheduler-analysis) with
+`sizeClasses: [0]`. Leave `scheduler.sizeClassAnalysis.enabled` at its default
+of `false` unless another platform needs it. The ISCC store can stay enabled.
+
+Run representative builds, including bursts, and change one setting at a time.
+
+1. **Size the two containers.** Set CPU and memory requests under
+   `spec.worker.resources.requests` for file serving, transfers and caches, and
+   `spec.runner.resources.requests` for the actions. Check that the pod fits
+   on the node and the runner's limits can accommodate the heaviest supported
+   action alongside other running actions.
+2. **Tune slots per pod.** If work waits with all slots busy and both containers
+   have CPU and memory to spare, raise `spec.config.generated.concurrency` in
+   small steps. Watch CPU throttling, memory pressure, action duration and
+   failures. [CPU per action](../custom-values/rbeworkers/README.md#cpu-per-action)
+   shows how to estimate a starting value.
+3. **Tune scaling separately.** With the operator's generated query, KEDA
+   targets the average number of queued plus executing actions per pod.
+   `spec.autoscaling.prometheus.threshold` defaults to the slot count. Try a
+   lower target if bursts regularly outrun scale-up, or a higher one if pods
+   sit idle after short bursts and the extra wait is acceptable. Set the
+   threshold explicitly to hold it steady while testing concurrency.
+
+Check the pod template before testing changes in production. Changing resource
+requests replaces pods. A generated configuration change can also replace them
+when `spec.config.rolloutOnChange` is true. Use a test pool for changes that
+would force a rollout of active workers.
+
+**Try ISCC when recurring actions need very different resources.** For example,
+a few memory-heavy links might force you to limit concurrency for every compile.
+A second class can give links more memory per slot while compiles run at higher
+concurrency. Each class has its own queue. The [analyzer](#what-the-analyzer-learns)
+uses execution history and cannot send a waiting compile to a larger class just
+because a slot there is free.
+
+**Already using ISCC?** Tune each existing class first. To check for stranded
+capacity, look for intervals when one class had queued work and another had
+idle slots capable of running it. Compare layouts on the same workload and
+resource budget. Track pod utilization, throughput, queue waits, end-to-end
+build time, retries and failures. A shorter queue in one workload's replay
+doesn't establish that other workloads will benefit from consolidation.
+
 ## 1. Enable ISCC Storage
 
 ISCC is a bb-storage store served by the storage pod. It is enabled by default
@@ -145,7 +194,7 @@ scheduler:
       sizeClasses: [1, 2]
 ```
 
-`sizeClasses` must be positive and increasing. The largest class is special: it retries actions that failed on smaller classes, so it needs to be capable of running the full workload.
+For a multi-class queue, `sizeClasses` must be positive and increasing. The largest class retries actions that failed on smaller classes, so it needs to be capable of running the full workload.
 
 `predeclaredPlatformQueues` is required for multiple size classes. It keeps one queue alive per class even when a class temporarily has no workers, and it tells the scheduler which class is the largest retry class.
 
