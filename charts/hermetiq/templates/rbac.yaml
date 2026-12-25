@@ -135,6 +135,11 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "hermetiq-core.serviceAccountName" . }}
     namespace: {{ include "hermetiq-core.namespace" . }}
+  {{- if .Values.rbe.workerReplacement.enabled }}
+  - kind: ServiceAccount
+    name: {{ include "hermetiq-core.apiServiceAccountName" . }}
+    namespace: {{ include "hermetiq-core.namespace" . }}
+  {{- end }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: {{ if eq .Values.rbac.mode "namespace" }}Role{{ else }}ClusterRole{{ end }}
@@ -182,6 +187,11 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "hermetiq-core.serviceAccountName" . }}
     namespace: {{ include "hermetiq-core.namespace" . }}
+  {{- if .Values.rbe.workerReplacement.enabled }}
+  - kind: ServiceAccount
+    name: {{ include "hermetiq-core.apiServiceAccountName" . }}
+    namespace: {{ include "hermetiq-core.namespace" . }}
+  {{- end }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role

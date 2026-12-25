@@ -38,6 +38,8 @@ expect_schema_failure 'indexProvisioning.enable=true' "enable.*(not allowed|addi
 expect_schema_success \
   --set-json 'api.scim={"enabled":true,"issuer":"https://issuer.example","existingSecret":"scim-token","existingSecretKey":"token","groups":[{"id":"directory-builders","displayName":"Directory Builders"}]}' \
   --set-json 'authorization.groupBindings=[{"projectId":"p","issuer":"https://issuer.example","group":"directory-builders","source":"scim","roles":["builder"]},{"projectId":"p","issuer":"https://issuer.example","group":"jwt-builders","source":"jwt","roles":["builder"]},{"projectId":"p","issuer":"https://issuer.example","group":"legacy-builders","roles":["builder"]}]'
+expect_schema_failure 'rbe.workerReplacement.enabled="true"' "workerReplacement.*enabled.*(boolean|type)"
+expect_schema_failure 'rbe.workerReplacement.namespace="bad.name"' "workerReplacement.*namespace.*(pattern|match)"
 expect_schema_failure 'rbe.accessPolicy.projects={"":{"enabled":true,"minimum_role":"viewer"}}' \
   "Property name of \"\" does not match|invalid propertyName ''"
 expect_schema_failure 'rbe.accessPolicy.projects={"0":{"enabled":true,"minimum_role":"owner"}}' \

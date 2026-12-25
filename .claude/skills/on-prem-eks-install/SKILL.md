@@ -108,6 +108,13 @@ Apply the list in `docs/eks.md`, "Values for EKS", to the copied values:
   the copied values, worker manifests and `project-settings.json` to it; a
   leftover one still renders and sends data to another installation.
 
+Leave `rbe.workerReplacement.enabled` off unless the operator needs to
+drain and replace individual workers. Enabling it requires the exact
+`rbe.workerReplacement.namespace`, RBE Infrastructure, fleet reads, and
+scheduler access on TCP 8984. The API then uses `<release>-rbe-api`.
+Check EKS Pod Identity associations or IRSA trust for the additional account.
+See “Drain and replace a worker” in the Hermetiq chart README.
+
 Then look for leftover placeholders across every values file you will pass:
 
 ```bash

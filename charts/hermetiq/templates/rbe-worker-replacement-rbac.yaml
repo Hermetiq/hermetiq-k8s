@@ -1,0 +1,57 @@
+{{- if and .Values.rbac.enabled .Values.rbe.workerReplacement.enabled }}
+{{- $name := printf "%s-rbe-worker-replacement" .Release.Name }}
+{{- $target := .Values.rbe.workerReplacement.namespace }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $target | quote }}
+  labels:
+    {{- include "hermetiq-core.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods/eviction]
+    verbs: [create]
+  {{- if ne $target (include "hermetiq-core.namespace" .) }}
+  # For a separate Buildbarn namespace, grant only coordination and
+  # discovery there. Never bind the release's full runtime role across namespaces.
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [hermetiq-rbe-worker-replacement]
+    verbs: [get, update]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [pods, configmaps]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets]
+    verbs: [get, list]
+  - apiGroups: [bb.hermetiq.com]
+    resources: [rbeworkers]
+    verbs: [get, list]
+  - apiGroups: [keda.sh]
+    resources: [scaledobjects]
+    verbs: [get, list]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $target | quote }}
+  labels:
+    {{- include "hermetiq-core.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "hermetiq-core.apiServiceAccountName" . }}
+    namespace: {{ include "hermetiq-core.namespace" . }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+{{- end }}
