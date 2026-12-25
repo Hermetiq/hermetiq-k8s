@@ -301,6 +301,14 @@ taints, runtime, and scratch-storage needs.
   path must be under one of the operator's `specPolicy.allowedHostPathPrefixes`;
   the default allows GKE's `/mnt/stateful_partition/kube-ephemeral-ssd`. See
   [RbeWorker Spec Policy](../../charts/bb-worker-operator/README.md#rbeworker-spec-policy).
+- Budget for the full file pool when it shares the CAS volume. The Codex,
+  Envoy and Drake examples request and limit ephemeral storage to 52 GiB.
+  The 16 GiB CAS blocks, 1 GiB index and 32 GiB file pool leave 3 GiB for
+  logs, writable layers and scratch space. Each worker thread has its own
+  24 GiB quota, so concurrent actions can fill the shared file pool.
+  Recheck node capacity and volume limits when changing
+  `spec.config.generated.casCache` or `virtualBuildDirectory.filePoolSizeBytes`.
+  A persistent CAS volume can start cold after an index resize.
 - Docker-in-Docker workers need nodes and Pod policies that permit their
   privileged Docker container. Sysbox workers need Sysbox installed on the
   selected nodes and the `sysbox-runc` RuntimeClass. Configure RuntimeClass
@@ -332,8 +340,8 @@ no cleanup sidecar; a FUSE pool can explicitly opt out with
 
 Each worker Pod divides its memory between the runner container, where actions
 execute, and the worker container, which runs bb_worker. bb_worker memory-maps
-the operator-generated 16 GiB local CAS and, in pools with a virtual build
-directory, the file pool. The kernel charges the page cache for those reads to
+the local CAS block file and its index, plus the file pool for virtual build
+directories. The kernel charges the page cache for those reads to
 the worker container, so its limit must hold that cache as well as bb_worker's
 heap. When the limit is too small, cached data is read from disk again and
 again: the node reports a high major page-fault rate (for example, the

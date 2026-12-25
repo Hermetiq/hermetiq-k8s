@@ -7,7 +7,7 @@ agents:
 steps:
   - group: ":golang: worker operator"
     if: build.tag == null
-    if_changed: "{operators/bb-worker-operator/**,charts/bb-worker-operator/crds/**,.buildkite/pipeline.yml,.buildkite/scripts/operator-e2e.sh,.buildkite/scripts/operator/**,.buildkite/tests/test_operator_release.py}"
+    if_changed: "{operators/bb-worker-operator/**,charts/bb-worker-operator/crds/**,custom-values/rbeworkers/**,.buildkite/pipeline.yml,.buildkite/scripts/operator-e2e.sh,.buildkite/scripts/operator/**,.buildkite/tests/test_operator_release.py}"
     steps:
       - label: ":golangci-lint: operator lint"
         command: "cd operators/bb-worker-operator && make lint-config lint"
