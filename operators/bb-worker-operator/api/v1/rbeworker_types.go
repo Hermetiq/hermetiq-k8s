@@ -248,8 +248,51 @@ type GeneratedConfigSpec struct {
 	// +optional
 	PersistentWorkers *PersistentWorkersSpec `json:"persistentWorkers,omitempty"`
 
+	// CASCache sizes the worker-local read-caching CAS (/storage-worker-cas)
+	// that sits in front of the cluster CAS. When unset, the generated config
+	// uses a 1 GiB key_location_map (maximumGetAttempts=16,
+	// maximumPutAttempts=64) and a 16 GiB blocks file.
+	// +optional
+	CASCache *CASCacheSpec `json:"casCache,omitempty"`
+
 	// +optional
 	Runner GeneratedRunnerConfigSpec `json:"runner,omitempty"`
+}
+
+// CASCacheSpec sizes the worker-local read-caching CAS in generated Buildbarn
+// worker Jsonnet.
+type CASCacheSpec struct {
+	// KeyLocationMapSizeBytes sizes the on-disk lossy hash map that indexes
+	// chunks stored in the worker-local CAS. A map that fills before the
+	// backing blocks file rotates old blocks cannot evict entries as expired
+	// and starts dropping new insertions once probe attempts are exhausted.
+	// +optional
+	// +kubebuilder:default=1073741824
+	// +kubebuilder:validation:Minimum=1
+	KeyLocationMapSizeBytes *int64 `json:"keyLocationMapSizeBytes,omitempty"`
+
+	// KeyLocationMapMaximumGetAttempts caps linear/robin-hood probe attempts
+	// when looking up a digest in the worker-local CAS key_location_map.
+	// Buildbarn stores this limit in an unsigned 8-bit integer.
+	// +optional
+	// +kubebuilder:default=16
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=255
+	KeyLocationMapMaximumGetAttempts *int32 `json:"keyLocationMapMaximumGetAttempts,omitempty"`
+
+	// KeyLocationMapMaximumPutAttempts caps probe displacements when inserting
+	// a digest into the worker-local CAS key_location_map.
+	// +optional
+	// +kubebuilder:default=64
+	// +kubebuilder:validation:Minimum=1
+	KeyLocationMapMaximumPutAttempts *int32 `json:"keyLocationMapMaximumPutAttempts,omitempty"`
+
+	// BlocksSizeBytes sizes the circular on-disk blocks file that stores
+	// cached chunks in the worker-local CAS.
+	// +optional
+	// +kubebuilder:default=17179869184
+	// +kubebuilder:validation:Minimum=1
+	BlocksSizeBytes *int64 `json:"blocksSizeBytes,omitempty"`
 }
 
 // PersistentWorkersSpec configures the persistent workers of a pool. They run

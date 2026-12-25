@@ -72,6 +72,22 @@ var _ = Describe("RbeWorker Controller", func() {
 		}))).To(Succeed())
 	})
 
+	It("bounds CAS cache get attempts to Buildbarn's uint8 range", func() {
+		for _, attempts := range []int32{0, 1, 255, 256} {
+			worker := generatedWorker(fmt.Sprintf("worker-cas-%d", attempts), namespace)
+			worker.Spec.Config.Generated.CASCache = &bbv1.CASCacheSpec{
+				KeyLocationMapMaximumGetAttempts: &attempts,
+			}
+			err := k8sClient.Create(ctx, worker)
+			if attempts == 0 || attempts == 256 {
+				Expect(apierrors.IsInvalid(err)).To(BeTrue(), "attempts=%d, create error: %v", attempts, err)
+				Expect(err.Error()).To(ContainSubstring("keyLocationMapMaximumGetAttempts"))
+			} else {
+				Expect(err).To(Succeed(), "attempts=%d", attempts)
+			}
+		}
+	})
+
 	It("renders generated config into a managed ConfigMap and Deployment", func() {
 		createCommonConfigMap(ctx, namespace)
 		worker := generatedWorker("worker-ubuntu22-04", namespace)

@@ -170,6 +170,11 @@ Run the Hermetiq chart's pre-flight checks, then install, in this order:
    Kustomize overlay onto the worker nodes (node selector and the workers'
    taint toleration) so the starter manifests stay unchanged.
 
+Check node ephemeral storage before applying the worker overlay. The Codex,
+Envoy and Drake examples each request 52 GiB per pod. If you override cache
+sizes, budget for the CAS blocks, index and full shared file pool plus room
+for logs and scratch files. Check any separate CAS volume limit too.
+
 Use `--timeout 15m`: Buildbarn's storage can take several minutes on a first
 install, and a Helm timeout alone isn't proof of failure. Check the Pods.
 

@@ -132,11 +132,11 @@ spec:
       requests:
         cpu: 1000m
         memory: 9Gi
-        ephemeral-storage: 42Gi
+        ephemeral-storage: 52Gi
       limits:
         cpu: 1000m
         memory: 9Gi
-        ephemeral-storage: 42Gi
+        ephemeral-storage: 52Gi
     securityContext:
       allowPrivilegeEscalation: true
       privileged: true

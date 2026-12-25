@@ -301,6 +301,11 @@ gateway:
 
 Deploy `RbeWorker` pools using a Kustomize overlay (`kubectl apply -n <namespace> --kustomize <environment>-custom-values/rbeworkers`) so `prometheus.serverAddress`, `completedActionLoggerAddress` (`bep-nats-pub:50091`), `nodeSelector`, and `tolerations` are patched consistently across all worker pools.
 
+Check node ephemeral storage before applying the worker overlay. The Codex,
+Envoy and Drake examples each request 52 GiB per pod. If you override cache
+sizes, budget for the CAS blocks, index and full shared file pool plus room
+for logs and scratch files. Check any separate CAS volume limit too.
+
 If the target chart version predates an official release, check whether the
 brief specifies a temporary image override (unreleased `bep-nats` tags are
 common during PR testing):
