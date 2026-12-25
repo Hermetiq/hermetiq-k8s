@@ -62,7 +62,7 @@ spec:
         hermetiq.com/oauth2-proxy-secret-checksum: {{ include "hermetiq-core.oauth2ProxySecretChecksum" . }}
         {{- end }}
     spec:
-      serviceAccountName: {{ include "hermetiq-core.serviceAccountName" . }}
+      serviceAccountName: {{ include "hermetiq-core.apiServiceAccountName" . }}
       {{- include "hermetiq-core.automountServiceAccountToken" .Values.api | nindent 6 }}
       terminationGracePeriodSeconds: {{ .Values.app.terminationGracePeriodSeconds }}
       dnsPolicy: ClusterFirst
@@ -227,6 +227,12 @@ spec:
             {{- if or .Values.rbe.accessPolicy.projects .Values.rbe.accessPolicy.existingConfigMap }}
             - name: RBE_ACCESS_POLICY_CONFIG
               value: /etc/hermetiq/rbe-access/policy.json
+            {{- end }}
+            {{- if .Values.rbe.workerReplacement.enabled }}
+            - name: RBE_WORKER_REPLACEMENT_ENABLED
+              value: "true"
+            - name: RBE_WORKER_REPLACEMENT_NAMESPACE
+              value: {{ .Values.rbe.workerReplacement.namespace | quote }}
             {{- end }}
             - name: MCP_ENABLED
               value: "true"

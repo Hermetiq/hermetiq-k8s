@@ -333,6 +333,27 @@
     {{- end -}}
   {{- end -}}
 {{- end -}}
+{{- if .Values.rbe.workerReplacement.enabled -}}
+  {{- if not .Values.rbe.enabled -}}
+    {{- fail "rbe.workerReplacement.enabled requires rbe.enabled=true" -}}
+  {{- end -}}
+  {{- if not (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" .Values.rbe.workerReplacement.namespace) -}}
+    {{- fail "rbe.workerReplacement.namespace must name the managed Buildbarn namespace" -}}
+  {{- end -}}
+  {{- if eq (include "hermetiq-core.apiServiceAccountName" .) (include "hermetiq-core.serviceAccountName" .) -}}
+    {{- fail "worker replacement needs a dedicated API service account. Change serviceAccount.name to avoid a collision" -}}
+  {{- end -}}
+  {{- if or (eq .Values.api.automountServiceAccountToken false) (and (eq .Values.api.automountServiceAccountToken nil) .Values.serviceAccount.create (not .Values.serviceAccount.automountServiceAccountToken)) -}}
+    {{- fail "worker replacement requires a mounted API service account token" -}}
+  {{- end -}}
+  {{- if .Values.rbac.enabled -}}
+    {{- range $key := list "deployments" "pods" "rbeWorkers" "rbeFleet" "configMaps" "leases" -}}
+      {{- if not (get $.Values.rbac.rules $key) -}}
+        {{- fail (printf "worker replacement requires rbac.rules.%s=true" $key) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
 {{- if and .Values.rbe.enabled (not (or .Values.rbe.accessPolicy.projects .Values.rbe.accessPolicy.existingConfigMap)) -}}
 {{- fail "rbe.enabled=true requires explicit rbe.accessPolicy.projects or rbe.accessPolicy.existingConfigMap" -}}
 {{- end -}}
@@ -348,7 +369,7 @@
 {{- fail "app.openCostUrl is required when app.costReportTickerEnabled=true" -}}
 {{- end -}}
 
-{{- $apiFeatureSettings := dict "COST_REPORT_TICKER_ENABLED" "use app.costReportTickerEnabled" "OPEN_COST_URL" "use app.openCostUrl" "VICTORIA_LOGS_ENABLED" "use app.victoriaLogsEnabled" -}}
+{{- $apiFeatureSettings := dict "COST_REPORT_TICKER_ENABLED" "use app.costReportTickerEnabled" "OPEN_COST_URL" "use app.openCostUrl" "VICTORIA_LOGS_ENABLED" "use app.victoriaLogsEnabled" "RBE_WORKER_REPLACEMENT_ENABLED" "use rbe.workerReplacement.enabled" "RBE_WORKER_REPLACEMENT_NAMESPACE" "use rbe.workerReplacement.namespace" -}}
 {{- range $key, $setting := $apiFeatureSettings -}}
   {{- if hasKey $.Values.api.env $key -}}
   {{- fail (printf "api.env must not set %s; %s" $key $setting) -}}

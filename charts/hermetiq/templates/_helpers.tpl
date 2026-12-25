@@ -283,6 +283,14 @@ true
 {{- default "bep-nats" .Values.serviceAccount.name -}}
 {{- end -}}
 
+{{- define "hermetiq-core.apiServiceAccountName" -}}
+{{- if .Values.rbe.workerReplacement.enabled -}}
+{{- printf "%s-rbe-api" .Release.Name -}}
+{{- else -}}
+{{- include "hermetiq-core.serviceAccountName" . -}}
+{{- end -}}
+{{- end -}}
+
 {{/* Top-level OIDC issuer URL preserved as-is (trailing slash matters for
      OIDC issuer comparison — Auth0 JWTs include it). */}}
 {{- define "hermetiq-core.oidcIssuerUrl" -}}

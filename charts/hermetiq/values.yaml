@@ -1313,6 +1313,12 @@ assistant:
 # endpoint. Keys must be project IDs, not Kubernetes namespace names.
 rbe:
   enabled: false
+  # Optional operator-only action for a single worker. Set namespace to the
+  # project's saved Buildbarn namespace. Also enable rbac.rules.rbeFleet.
+  # When enabled only the API uses the <release>-rbe-api service account.
+  workerReplacement:
+    enabled: false
+    namespace: ""
   accessPolicy:
     # Explicit per-project access is required when the RBE page is enabled.
     # Example: {"0": {enabled: true, minimum_role: viewer}}

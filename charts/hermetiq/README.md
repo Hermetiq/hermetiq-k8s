@@ -3982,6 +3982,56 @@ fleet data, then that a disabled project or an insufficient role is denied.
 With `assistant.enabled` as well, Barn Owl is available from the page and
 from its worker-pool views.
 
+### Drain and replace a worker
+
+Worker replacement is off by default. It requires compatible API and dashboard
+images and an installation administrator with project write access. After
+enabling RBE Infrastructure and fleet reads as above, add this block under
+the existing `rbe` key, preserving the project access policy.
+
+```yaml
+rbe:
+  workerReplacement:
+    enabled: true
+    namespace: example-workers
+```
+
+Replace `example-workers` with the project's saved Buildbarn namespace.
+The API uses plaintext gRPC to reach the scheduler's BuildQueueState
+service on TCP port 8984. Leave replacement disabled if the scheduler
+requires client credentials, including Buildbarn's `security.grpcMtls`.
+When scheduler ingress is restricted, add a rule permitting only pods
+with `app: grpc-api` in the API namespace to reach `app: scheduler` on
+TCP 8984. The action does not need the client or worker gRPC ports.
+
+The API moves to the dedicated `<release>-rbe-api` ServiceAccount and
+keeps its runtime and license permissions. When the chart creates service
+accounts, both use the configured identity annotations. Configure any
+external workload identity trust for this additional account before upgrading.
+With `serviceAccount.create=false`, provide that account yourself. Keep
+the API's service account token mounted.
+
+The chart binds a separate Role in the selected namespace to the API
+account only. It allows creating Pod evictions. Kubernetes cannot restrict
+that permission by pod labels, so the API checks pool ownership and pod
+identity. When the namespace differs from the release namespace, this
+Role also grants fleet reads and access to the worker replacement Lease.
+If you manage RBAC externally, provide the same permissions, including
+`get` and `update` on the `hermetiq-rbe-worker-replacement` Lease and
+`create` on Leases in the worker namespace. Kubernetes cannot limit
+Lease creation by name. Neither pod deletion nor `pods/exec` is required.
+
+In RBE Ops, select a pool with an operator-generated configuration and
+choose **Drain and replace pod**. Select one Ready pod and confirm. The
+pool needs at least two desired replicas and a free scheduler slot on
+another Ready pod. The scheduler stops assigning work to the selected pod
+and allows running actions to finish before the API requests eviction.
+
+Wait for the replacement to register before selecting another pod. If
+progress stops after draining, check the pod, its scheduler registrations
+and the disruption budget. The pod may still be drained even if eviction
+failed.
+
 ## Barn Owl AI assistant
 
 **Values:** `assistant`. Commented out in the starter.

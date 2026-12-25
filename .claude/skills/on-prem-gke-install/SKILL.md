@@ -166,6 +166,13 @@ cd <pr-worktree>
 cp -R custom-values <environment>-custom-values
 ```
 
+Leave `rbe.workerReplacement.enabled` off unless the operator needs to
+drain and replace individual workers. Enabling it requires the exact
+`rbe.workerReplacement.namespace`, RBE Infrastructure, fleet reads, and
+scheduler access on TCP 8984. The API then uses `<release>-rbe-api`.
+Check GKE Workload Identity bindings for the additional account.
+See “Drain and replace a worker” in the Hermetiq chart README.
+
 Minimum values to set explicitly in `hermetiq-values.yaml`:
 
 ```yaml
