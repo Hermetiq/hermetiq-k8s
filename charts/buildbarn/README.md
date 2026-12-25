@@ -83,6 +83,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Frontend authentication and writes](#frontend-authentication-and-writes):
   JWT validation, write authorizers, JWKS sync
   - [Reads are open by default](#reads-are-open-by-default)
+  - [Authentication with your own service](#authentication-with-your-own-service)
   - [CAS read efficiency](#cas-read-efficiency)
   - [JWKS ConfigMap management](#jwks-configmap-management)
 - [Browser SSO](#browser-sso)
