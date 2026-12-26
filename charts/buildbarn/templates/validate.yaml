@@ -425,7 +425,7 @@
 {{- $remoteAuth := .Values.frontend.remoteAuthentication -}}
 {{- if $remoteAuth.enabled -}}
 {{- if .Values.frontend.grpcCacheProxy.enabled -}}
-{{- fail "frontend.remoteAuthentication.enabled can't be combined with frontend.grpcCacheProxy.enabled: the proxy forwards client traffic to the frontend's internal port, which needs no token" -}}
+{{- fail "frontend.remoteAuthentication.enabled can't be combined with frontend.grpcCacheProxy.enabled: both would serve frontend-grpc's clients, and the frontend would authenticate the proxy's calls again" -}}
 {{- end -}}
 {{- if .Values.frontend.jwks.enabled -}}
 {{- fail "frontend.remoteAuthentication.enabled can't be combined with frontend.jwks.enabled: choose one way to authenticate clients" -}}

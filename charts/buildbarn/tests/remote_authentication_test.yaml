@@ -106,7 +106,7 @@ tests:
     asserts:
       - notFailedTemplate: {}
 
-  - it: refuses the cache proxy, which would forward clients to the open port
+  - it: refuses the cache proxy, which would serve the same clients
     template: templates/validate.yaml
     set:
       frontend.grpcCacheProxy.enabled: true
