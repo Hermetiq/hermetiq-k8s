@@ -168,10 +168,17 @@ spec:
               name: metrics
             - containerPort: 8980
               protocol: TCP
-            {{- if .Values.frontend.remoteAuthentication.enabled }}
-            - containerPort: {{ .Values.frontend.remoteAuthentication.port }}
+            {{- with .Values.frontend.remoteAuthentication }}
+            {{- if .enabled }}
+            - containerPort: {{ include "buildbarn.frontendInternalTargetPort" $ }}
+              protocol: TCP
+              name: grpc-internal
+            {{- if ne (int .port) 8980 }}
+            - containerPort: {{ int .port }}
               protocol: TCP
               name: grpc-auth
+            {{- end }}
+            {{- end }}
             {{- end }}
           readinessProbe:
             httpGet:

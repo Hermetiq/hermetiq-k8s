@@ -9,6 +9,7 @@ set:
   frontend.remoteAuthentication.enabled: true
   frontend.remoteAuthentication.headers: [x-access-token, authorization]
   frontend.remoteAuthentication.endpoint.address: my-auth.auth.svc:50051
+  browser.oauth2Proxy.enabled: true
 tests:
   - it: adds nothing by default
     set:
@@ -22,6 +23,8 @@ tests:
       - template: templates/services.yaml
         documentSelector: {path: metadata.name, value: frontend-grpc}
         equal: {path: "spec.ports[0].targetPort", value: 8980}
+      - template: templates/service-frontend-internal.yaml
+        equal: {path: "spec.ports[0].targetPort", value: 8980}
 
   - it: authenticates clients on their own port and marks internal callers
     template: templates/configmaps.yaml
@@ -29,12 +32,12 @@ tests:
     asserts:
       - matchRegex:
           path: data["frontend.jsonnet"]
-          pattern: "listenAddresses: \\[':8980'\\],\\s*stopGracefully: true,\\s*//[^\\n]*\\s*authenticationPolicy: \\{ allow: \\{ private: \\{ internal: true \\} \\} \\}"
+          pattern: "listenAddresses: \\[':8979'\\],\\s*stopGracefully: true,\\s*//[^\\n]*\\s*authenticationPolicy: \\{ allow: \\{ private: \\{ internal: true \\} \\} \\}"
       - matchRegex:
           path: data["frontend.jsonnet"]
-          pattern: "listenAddresses: \\[':50081'\\],[^}]*\\},\\s*authenticationPolicy: \\{\\s*remote: \\{\\s*headers: \\[\"x-access-token\",\"authorization\"\\],\\s*endpoint: \\{\"address\":\"my-auth\\.auth\\.svc:50051\"\\},\\s*maximumCacheSize: 1000,"
+          pattern: "listenAddresses: \\[':8980', ':50081'\\],[^}]*\\},\\s*authenticationPolicy: \\{\\s*remote: \\{\\s*headers: \\[\"x-access-token\",\"authorization\"\\],\\s*endpoint: \\{\"address\":\"my-auth\\.auth\\.svc:50051\"\\},\\s*maximumCacheSize: 1000,"
 
-  - it: sends clients to the authenticated port and keeps the internal Service on 8980
+  - it: sends clients to the authenticated port and in-cluster callers to their own
     set:
       frontend.remoteAuthentication.port: 50099
     asserts:
@@ -42,29 +45,66 @@ tests:
         documentSelector: {path: metadata.name, value: frontend-grpc}
         equal: {path: "spec.ports[0].targetPort", value: 50099}
       - template: templates/service-frontend-internal.yaml
-        equal: {path: "spec.ports[0].targetPort", value: 8980}
+        equal: {path: "spec.ports[0].targetPort", value: 8979}
       - template: templates/deployment-frontend.yaml
         contains:
           path: spec.template.spec.containers[?(@.name == "frontend")].ports
           content: {containerPort: 50099, protocol: TCP, name: grpc-auth}
+      - template: templates/deployment-frontend.yaml
+        contains:
+          path: spec.template.spec.containers[?(@.name == "frontend")].ports
+          content: {containerPort: 8979, protocol: TCP, name: grpc-internal}
+
+  - it: can keep clients on the port that unproxied Pods already serve
+    set:
+      frontend.remoteAuthentication.port: 8980
+    asserts:
+      - template: templates/services.yaml
+        documentSelector: {path: metadata.name, value: frontend-grpc}
+        equal: {path: "spec.ports[0].targetPort", value: 8980}
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "listenAddresses: \\[':8980'\\],[^}]*\\},\\s*authenticationPolicy: \\{\\s*remote:"
+      - template: templates/deployment-frontend.yaml
+        notContains:
+          path: spec.template.spec.containers[?(@.name == "frontend")].ports
+          content: {name: grpc-auth}
+          any: true
 
   - it: allows closed reads alongside bb-portal and Remote Asset
     template: templates/configmaps.yaml
     set:
       frontend.actionCache.getAuthorizer: {mode: custom, custom: "deny: {},"}
-      browser.oauth2Proxy.enabled: true
       portal.enabled: true
       remoteAsset.enabled: true
     asserts:
       - notFailedTemplate: {}
 
-  - it: still needs a browser sign-in when reads are closed
+  - it: needs a browser sign-in even with the default read authorizers
     # The deployment renders frontend.jsonnet first, for its checksum.
     template: templates/deployment-frontend.yaml
     set:
-      frontend.actionCache.getAuthorizer: {mode: custom, custom: "deny: {},"}
+      browser.oauth2Proxy.enabled: false
     asserts:
       - failedTemplate: {errorPattern: need browser.oauth2Proxy.enabled}
+
+  - it: accepts a sign-in sidecar of your own in front of bb-browser
+    set:
+      frontend.actionCache.getAuthorizer: {mode: custom, custom: "deny: {},"}
+      browser.oauth2Proxy.enabled: false
+      browser.service.targetPortOverride: 9191
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: needs no browser sign-in without bb-browser
+    set:
+      frontend.actionCache.getAuthorizer: {mode: custom, custom: "deny: {},"}
+      browser.oauth2Proxy.enabled: false
+      browser.replicas: 0
+    asserts:
+      - notFailedTemplate: {}
 
   - it: refuses the cache proxy, which would forward clients to the open port
     template: templates/validate.yaml
@@ -101,12 +141,12 @@ tests:
     asserts:
       - failedTemplate: {errorPattern: must name at least one request header}
 
-  - it: refuses the unauthenticated port
+  - it: refuses the port that needs no token
     template: templates/validate.yaml
     set:
-      frontend.remoteAuthentication.port: 8980
+      frontend.remoteAuthentication.port: 8979
     asserts:
-      - failedTemplate: {errorPattern: can't be 8980}
+      - failedTemplate: {errorPattern: can't be 8979}
 
   - it: needs the internal Service for bb-browser
     template: templates/validate.yaml

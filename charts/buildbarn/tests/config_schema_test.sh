@@ -942,5 +942,20 @@ assert {key for key in before if before[key] != after[key]} == {main_config, ("D
 assert {name for name, value in before[main_config]["data"].items() if after[main_config]["data"][name] != value} == {"frontend.jsonnet"}
 print("PASS storage-replication: changing frontend repair rolls only the frontend")
 
+# 15. Remote authentication, with the authorizers from the README. Only the
+# in-cluster port skips authentication, and frontend-grpc never targets it.
+readme = (chart / "README.md").read_text().split("### Authentication with your own service", 1)[1]
+remote_auth = yaml.safe_load(readme.split("```yaml\n", 1)[1].split("```", 1)[0])
+remote_auth["browser"] = {"oauth2Proxy": {"enabled": True}}
+configs = render_and_validate("remote-authentication", value_files=[ci_values], inline_overrides=remote_auth)
+internal, clients = configs["frontend.jsonnet"]["grpcServers"]
+assert internal["listenAddresses"] == [":8979"], internal
+assert internal["authenticationPolicy"] == {"allow": {"private": {"internal": True}}}, internal
+assert clients["listenAddresses"] == [":8980", ":50081"], clients
+assert list(clients["authenticationPolicy"]) == ["remote"], clients
+for authorizer in ("getAuthorizer", "putAuthorizer"):
+    assert "jmespathExpression" in configs["frontend.jsonnet"]["actionCache"][authorizer], authorizer
+print("PASS remote-authentication: only the in-cluster port skips authentication")
+
 print("All Buildbarn Jsonnet configurations validated against protobuf descriptors.")
 PY
