@@ -716,9 +716,19 @@ proxy
 {{- end -}}
 {{- end -}}
 
+{{/*
+Container port for in-cluster callers of the frontend. With remote
+authentication clients own 8980, so these callers get a port of their own.
+*/}}
+{{- define "buildbarn.frontendInternalTargetPort" -}}
+{{- if .Values.frontend.remoteAuthentication.enabled }}8979{{ else }}8980{{ end -}}
+{{- end -}}
+
 {{- define "buildbarn.frontendGrpcTargetPort" -}}
 {{- if .Values.frontend.grpcCacheProxy.enabled -}}
 {{- .Values.frontend.grpcCacheProxy.port -}}
+{{- else if .Values.frontend.remoteAuthentication.enabled -}}
+{{- .Values.frontend.remoteAuthentication.port -}}
 {{- else -}}
 8980
 {{- end -}}

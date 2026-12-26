@@ -83,6 +83,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Frontend authentication and writes](#frontend-authentication-and-writes):
   JWT validation, write authorizers, JWKS sync
   - [Reads are open by default](#reads-are-open-by-default)
+  - [Authentication with your own service](#authentication-with-your-own-service)
   - [CAS read efficiency](#cas-read-efficiency)
   - [JWKS ConfigMap management](#jwks-configmap-management)
 - [Browser SSO](#browser-sso)
@@ -1932,6 +1933,76 @@ different permission. The
 [Microsoft Entra ID guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/entra-id.md)
 and `custom-values/buildbarn-values-entra.yaml` derive them from Entra app
 roles.
+
+### Authentication with your own service
+
+If Buildbarn can't verify your clients' credentials itself, for example because
+they arrive in a header other than `authorization`, have the frontend ask a gRPC
+service you run. The service implements
+[`buildbarn.auth.Authentication`](https://github.com/buildbarn/bb-storage/blob/main/pkg/proto/auth/auth.proto).
+It receives the headers you list and answers with the caller's metadata, or a
+refusal. Buildbarn's authorizers then decide what that caller may do:
+
+```yaml
+frontend:
+  remoteAuthentication:
+    enabled: true
+    headers: [authorization]
+    endpoint:
+      address: my-auth.my-namespace.svc.cluster.local:50051
+  actionCache:
+    getAuthorizer: &read
+      mode: custom
+      custom: |
+        jmespathExpression: { expression: |||
+          authenticationMetadata.private.internal ||
+          contains(authenticationMetadata.private.scopes || `[]`, 'read:cache')
+        ||| },
+    putAuthorizer: &write
+      mode: custom
+      custom: |
+        jmespathExpression: { expression: |||
+          contains(authenticationMetadata.private.scopes || `[]`, 'write:cache')
+        ||| },
+  contentAddressableStorage:
+    getAuthorizer: *read
+    findMissingAuthorizer: *read
+    putAuthorizer: *write
+  executeAuthorizer:
+    mode: custom
+    custom: |
+      jmespathExpression: { expression: |||
+        contains(authenticationMetadata.private.scopes || `[]`, 'exec:rbe')
+      ||| },
+```
+
+`private.scopes` is whatever your service returned in this example. An
+expression can also use `instanceName`, for example to keep each tenant to its
+own instance name.
+
+- **Set the authorizers too.** They default to `allow`, which lets every
+  authenticated client read, write and execute.
+- **In-cluster callers.** Clients come in through `frontend-grpc` and always need
+  authentication. Callers of `frontend-internal` don't. They get
+  `private.internal: true`, so the authorizers above let them read but not write
+  or execute. Never route `frontend-internal` externally.
+- **When the service fails.** Buildbarn refuses a request it can't get an answer
+  for, unless it still holds one from earlier. The service sets how long each
+  answer may be reused with `cache_expiration_time`.
+- **bb-portal and Remote Asset** read storage directly, so this doesn't protect
+  what they serve. Give them their own sign-in or keep them inside the cluster.
+  bb-browser reads the Action Cache the same way, so it needs
+  `browser.oauth2Proxy.enabled` or a [sign-in sidecar of your own](#custom-auth-sidecar-hook),
+  or `browser.replicas: 0`.
+- **Turning it on.** `remoteAuthentication.port` is where `frontend-grpc` sends
+  clients, and old Pods must already serve it or they refuse clients until they
+  are replaced. Set it to `8980`, or to the proxy's port (default `50081`) when
+  you move from `grpcCacheProxy`. Never use `8980` in that move, because old Pods
+  serve it without a token. The option can't be combined with `grpcCacheProxy` or
+  `frontend.jwks`.
+- **Turning it on or off** also moves the container port behind
+  `frontend-internal`, so bb-browser can fail to load commands, files and logs
+  until the frontend rollout finishes.
 
 ### CAS read efficiency
 
@@ -4137,9 +4208,12 @@ either in the release through `extraObjects` or alongside it.
   load from storage. Admit any other in-cluster client of `frontend-internal`
   as well.
 - NetworkPolicy ports are pod ports. Through `frontend-internal` callers
-  reach the frontend container on `8980`. Through `frontend-grpc` with
+  reach the frontend container on `8980`, or on `8979` with
+  `frontend.remoteAuthentication.enabled`. Through `frontend-grpc` with
   `frontend.grpcCacheProxy.enabled` they reach the proxy sidecar on
-  `frontend.grpcCacheProxy.port` (default `50081`).
+  `frontend.grpcCacheProxy.port` (default `50081`). With
+  `frontend.remoteAuthentication.enabled` they reach the frontend on
+  `frontend.remoteAuthentication.port` (default `50081`).
 
 Once any ingress policy selects a pod, traffic that no policy allows is
 dropped, so list every caller before you enable one.
