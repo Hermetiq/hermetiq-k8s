@@ -72,6 +72,13 @@ bootstrap:
   # User-facing overview dashboard URL. Empty defaults to
   # https://<hosts.grafana or grafana.domainBase>/d/hermetiq-demo.
   namespaceDashboardUrl: ""
+  # Public Buildbarn hosts, without a scheme, that Bazel uses as --remote_cache.
+  # Bazel records trace profiles and other outputs under this host, and Hermetiq
+  # refuses to read them unless it is listed. Empty defaults to the host in
+  # dashboard.remoteCacheUrl, or bb.<hosts.domainBase>. Applies only when
+  # Buildbarn runs in the "hermetiq" namespace and, like the URLs above, only on
+  # first bootstrap. Afterwards, use Admin > Managed Namespaces.
+  namespaceBytestreamHostAliases: []
 
   # Optional automation, disabled by default and not needed for initial install.
   # Leave configMap.name empty to configure Project Settings manually in the UI.

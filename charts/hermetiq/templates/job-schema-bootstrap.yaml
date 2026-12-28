@@ -117,6 +117,9 @@ spec:
                 {{- with (include "hermetiq-core.namespaceDashboardUrl" .) }}
                 --bootstrap-namespace-dashboard-url={{ . | quote }} \
                 {{- end }}
+                {{- range (include "hermetiq-core.namespaceBytestreamHostAliases" . | fromJsonArray) }}
+                --bootstrap-cas-host-alias={{ . | quote }} \
+                {{- end }}
               {{- end }}
                 2>&1) || status=$?
               printf '%s\n' "$output"

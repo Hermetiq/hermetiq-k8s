@@ -196,6 +196,28 @@ imagePullSecrets:
 {{- end -}}
 {{- end -}}
 
+{{- /* JSON list of the hosts the bootstrapped CAS client accepts in ByteStream
+     URIs. dbadmin seeds a CAS client only for the "hermetiq" namespace, and
+     rejects aliases for any other. */ -}}
+{{- define "hermetiq-core.namespaceBytestreamHostAliases" -}}
+{{- $aliases := list -}}
+{{- $seedsCasClient := eq (include "hermetiq-core.buildbarnNamespace" .) "hermetiq" -}}
+{{- with .Values.bootstrap.namespaceBytestreamHostAliases -}}
+  {{- if not $seedsCasClient -}}
+    {{- fail "bootstrap.namespaceBytestreamHostAliases needs Buildbarn in the \"hermetiq\" namespace, the only one bootstrap creates a CAS client for. For another namespace, set the CAS client and its aliases in Admin > Managed Namespaces or bootstrap.projectSettings" -}}
+  {{- end -}}
+  {{- range . -}}
+    {{- $aliases = append $aliases (tpl . $) -}}
+  {{- end -}}
+{{- else -}}
+  {{- $remoteCacheUrl := include "hermetiq-core.dashboardRemoteCacheUrl" . -}}
+  {{- if and $seedsCasClient $remoteCacheUrl -}}
+    {{- $aliases = append $aliases (regexReplaceAll "^[A-Za-z]+://|/+$" $remoteCacheUrl "") -}}
+  {{- end -}}
+{{- end -}}
+{{- $aliases | toJson -}}
+{{- end -}}
+
 {{- define "hermetiq-core.victoriaMetricsDashboardUrl" -}}
 {{- if .Values.victoriaMetrics.dashboardUrl -}}
 {{- tpl .Values.victoriaMetrics.dashboardUrl . -}}

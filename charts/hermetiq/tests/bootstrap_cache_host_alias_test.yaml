@@ -1,0 +1,60 @@
+suite: cache host alias seeded for the managed namespace
+templates:
+  - templates/job-schema-bootstrap.yaml
+values:
+  - ../ci-values/ci.yaml
+release:
+  namespace: hermetiq
+tests:
+  - it: derives the alias from domainBase, without the scheme
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--bootstrap-cas-host-alias="bb\.ci\.hermetiq\.test" \\\n'
+
+  - it: follows a custom Quickstart remote cache address
+    set:
+      dashboard.remoteCacheUrl: grpcs://cache.example.com:8443/
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--bootstrap-cas-host-alias="cache\.example\.com:8443" \\\n'
+
+  - it: passes every configured alias instead of the derived one
+    set:
+      bootstrap.namespaceBytestreamHostAliases:
+        - cache.example.com
+        - bb.{{ .Values.hosts.domainBase }}.internal
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--bootstrap-cas-host-alias="cache\.example\.com" \\\n\s*--bootstrap-cas-host-alias="bb\.ci\.hermetiq\.test\.internal" \\\n'
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'host-alias="bb\.ci\.hermetiq\.test"'
+
+  # dbadmin exits with an error when it gets an alias but seeds no CAS client.
+  - it: passes no alias when Buildbarn runs in another namespace
+    set:
+      bootstrap.projectNamespace: buildbarn
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'bootstrap-cas-host-alias'
+
+  - it: rejects configured aliases when Buildbarn runs in another namespace
+    set:
+      bootstrap.projectNamespace: buildbarn
+      bootstrap.namespaceBytestreamHostAliases: [cache.example.com]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'bootstrap\.namespaceBytestreamHostAliases needs Buildbarn in the "hermetiq" namespace'
+
+  - it: passes no alias when bootstrap creates no project
+    set:
+      bootstrap.projectId: ""
+      bootstrap.projectName: ""
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'bootstrap-cas-host-alias'
