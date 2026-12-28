@@ -228,12 +228,6 @@ spec:
             - name: RBE_ACCESS_POLICY_CONFIG
               value: /etc/hermetiq/rbe-access/policy.json
             {{- end }}
-            {{- if .Values.rbe.workerReplacement.enabled }}
-            - name: RBE_WORKER_REPLACEMENT_ENABLED
-              value: "true"
-            - name: RBE_WORKER_REPLACEMENT_NAMESPACE
-              value: {{ .Values.rbe.workerReplacement.namespace | quote }}
-            {{- end }}
             - name: MCP_ENABLED
               value: "true"
             - name: MCP_RESOURCE_METADATA_URL

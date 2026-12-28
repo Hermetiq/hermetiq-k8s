@@ -283,8 +283,19 @@ true
 {{- default "bep-nats" .Values.serviceAccount.name -}}
 {{- end -}}
 
+{{/* Only the API may submit replacement requests. Keep the shared identity
+     when an installation omits the page, fleet reads or API credentials. */}}
+{{- define "hermetiq-core.workerReplacementAccess" -}}
+{{- $rules := .Values.rbac.rules -}}
+{{- $token := .Values.api.automountServiceAccountToken -}}
+{{- $mounted := or (eq $token true) (and (eq $token nil) (or (not .Values.serviceAccount.create) .Values.serviceAccount.automountServiceAccountToken)) -}}
+{{- if and .Values.rbe.enabled $rules.rbeFleet $rules.deployments $rules.pods $rules.rbeWorkers $rules.configMaps $mounted -}}
+true
+{{- end -}}
+{{- end -}}
+
 {{- define "hermetiq-core.apiServiceAccountName" -}}
-{{- if .Values.rbe.workerReplacement.enabled -}}
+{{- if include "hermetiq-core.workerReplacementAccess" . -}}
 {{- printf "%s-rbe-api" .Release.Name -}}
 {{- else -}}
 {{- include "hermetiq-core.serviceAccountName" . -}}

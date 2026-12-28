@@ -107,7 +107,7 @@ surface this.
 
 Check how the Buildbarn Worker Operator is installed:
 - If `bb-worker-operator` is already running **cluster-wide** (`rbac.mode=cluster`, the chart default; the starter `custom-values/bb-worker-operator-values.yaml` sets no overrides), do not install a second one for a new namespace: it reconciles `RbeWorker` CRs across all namespaces, and two operators watching one namespace both reconcile it.
-- For a **namespace-scoped** operator, set `rbac.mode: namespace` and `metrics.secure: false`, have a cluster administrator apply the `RbeWorker` CRD from the operator's release tag, and install `bb-worker-operator` into `<namespace>` with `--skip-crds`. See the operator README's "RBAC scope".
+- For a **namespace-scoped** operator, set `rbac.mode: namespace` and `metrics.secure: false`, have a cluster administrator apply the CRDs from the operator's release tag, and install `bb-worker-operator` into `<namespace>` with `--skip-crds`. See the operator README's "RBAC scope".
 - Never delete the `RbeWorker` CRD: that deletes every `RbeWorker` and its worker Deployments in every namespace.
 
 For optional worker scale-down protection, follow “Protect busy pods during
@@ -166,11 +166,15 @@ cd <pr-worktree>
 cp -R custom-values <environment>-custom-values
 ```
 
-Leave `rbe.workerReplacement.enabled` off unless the operator needs to
-drain and replace individual workers. Enabling it requires the exact
-`rbe.workerReplacement.namespace`, RBE Infrastructure, fleet reads, and
-scheduler access on TCP 8984. The API then uses `<release>-rbe-api`.
-Check GKE Workload Identity bindings for the additional account.
+The worker operator supports manual replacement whenever
+`scaleDownProtection.schedulerAddress` is configured, even without KEDA
+protection. Apply both operator CRDs and use a compatible image first.
+Check operator access to BuildQueueState (TCP 8984), its TLS Secret if
+needed and the scope of its pod eviction permission. With RBE Infrastructure
+and fleet reads enabled, the API uses `<release>-rbe-api` and creates
+replacement requests in `bootstrap.projectNamespace` (release namespace
+by default). Verify the project's saved namespace and GKE Workload Identity
+bindings for the additional account before upgrading.
 See “Drain and replace a worker” in the Hermetiq chart README.
 
 Minimum values to set explicitly in `hermetiq-values.yaml`:

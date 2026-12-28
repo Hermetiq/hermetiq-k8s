@@ -135,7 +135,7 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "hermetiq-core.serviceAccountName" . }}
     namespace: {{ include "hermetiq-core.namespace" . }}
-  {{- if .Values.rbe.workerReplacement.enabled }}
+  {{- if include "hermetiq-core.workerReplacementAccess" . }}
   - kind: ServiceAccount
     name: {{ include "hermetiq-core.apiServiceAccountName" . }}
     namespace: {{ include "hermetiq-core.namespace" . }}
@@ -187,7 +187,7 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "hermetiq-core.serviceAccountName" . }}
     namespace: {{ include "hermetiq-core.namespace" . }}
-  {{- if .Values.rbe.workerReplacement.enabled }}
+  {{- if include "hermetiq-core.workerReplacementAccess" . }}
   - kind: ServiceAccount
     name: {{ include "hermetiq-core.apiServiceAccountName" . }}
     namespace: {{ include "hermetiq-core.namespace" . }}

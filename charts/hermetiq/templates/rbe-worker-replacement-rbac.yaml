@@ -1,6 +1,6 @@
-{{- if and .Values.rbac.enabled .Values.rbe.workerReplacement.enabled }}
+{{- if and .Values.rbac.enabled (include "hermetiq-core.workerReplacementAccess" .) }}
 {{- $name := printf "%s-rbe-worker-replacement" .Release.Name }}
-{{- $target := .Values.rbe.workerReplacement.namespace }}
+{{- $target := include "hermetiq-core.buildbarnNamespace" . }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -9,19 +9,11 @@ metadata:
   labels:
     {{- include "hermetiq-core.labels" . | nindent 4 }}
 rules:
-  - apiGroups: [""]
-    resources: [pods/eviction]
-    verbs: [create]
+  - apiGroups: [bb.hermetiq.com]
+    resources: [rbeworkerreplacements]
+    verbs: [get, list, create]
   {{- if ne $target (include "hermetiq-core.namespace" .) }}
-  # For a separate Buildbarn namespace, grant only coordination and
-  # discovery there. Never bind the release's full runtime role across namespaces.
-  - apiGroups: [coordination.k8s.io]
-    resources: [leases]
-    resourceNames: [hermetiq-rbe-worker-replacement]
-    verbs: [get, update]
-  - apiGroups: [coordination.k8s.io]
-    resources: [leases]
-    verbs: [create]
+  # Keep the runtime Role in its own namespace. Grant only fleet reads here.
   - apiGroups: [""]
     resources: [pods, configmaps]
     verbs: [get, list]

@@ -15,7 +15,7 @@ annotations:
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
     - kind: added
-      description: "Add optional operator-only worker replacement from RBE Ops with a dedicated API service account and namespaced eviction permission."
+      description: "With RBE and fleet reads enabled, the API uses a dedicated service account to submit and read worker replacement requests in the Buildbarn namespace."
     - kind: changed
       description: "Update Hermetiq application images to v1.2.1"
     - kind: security

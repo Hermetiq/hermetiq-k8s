@@ -3543,8 +3543,10 @@ unknown fields and never renders raw HTML from this file.
 **Values:** `serviceAccount`, `rbac`. The starter keeps
 `rbac.mode: namespace`.
 
-All workloads share one ServiceAccount, `bep-nats`, except the optional
-administrator roster Job, which has its own.
+Workloads normally share the `bep-nats` ServiceAccount. The optional
+administrator roster Job has its own account. When the RBE page and fleet
+reads are enabled, [worker replacement](#drain-and-replace-a-worker)
+uses a dedicated API account.
 
 ### Token mounting
 
@@ -3587,8 +3589,9 @@ Namespace UID. Switching an existing release from `cluster` to `namespace`
 removes its former ClusterRole, so that upgrade needs an installer allowed to
 delete it.
 
-Review each rule under `rbac.rules`. Every grant is bound in the release
-namespace only.
+Review each rule under `rbac.rules`. The runtime Role is bound only in the
+release namespace. The [worker replacement Role](#drain-and-replace-a-worker)
+is bound in the Buildbarn namespace.
 
 | Rule | Default | Grants | Needed for |
 |---|---|---|---|
@@ -3603,13 +3606,13 @@ namespace only.
 | `secrets` | `false` | `get` on Secrets in the namespace | Application-managed client certificates |
 | `certManager` | `false` | Read and write cert-manager Certificates | Application-managed client certificates |
 
-The read-only discovery rules cannot read another namespace, read Secrets, or
-modify resources. Disabling `deployments` and `configMaps` leaves metrics
+The discovery rules grant no Secret access or write permissions. Disabling `deployments` and `configMaps` leaves metrics
 queries available but removes the installed-component inventory and Buildbarn
 configuration context from MCP diagnostics. Tools that depend on a disabled
 rule report it as unavailable or not permitted instead of failing. If
-Buildbarn runs in another namespace, these grants do not reach it: grant the
-`bep-nats` ServiceAccount equivalent reads there.
+Buildbarn runs in another namespace, the worker replacement Role includes
+the fleet reads there for the API only. Provide any additional discovery
+access separately.
 
 `certManager` and `secrets` control the application's optional
 client-certificate management, not route TLS. If you enable them, set
@@ -3943,17 +3946,14 @@ victoriaMetrics:
   projectLabel: namespace
 ```
 
-The example uses the default `bootstrap.projectId: "0"`. These settings are
-independent of one another:
+The example uses the default `bootstrap.projectId: "0"`.
 
-- `rbe.enabled` shows the page and requires a project access policy. It grants
-  no Kubernetes permissions.
-- `rbac.rules.rbeFleet` grants the API the read access it needs for fleet
-  ownership and scaler state; see
-  [RBAC rules](#rbac-rules). On its own it leaves the page hidden, and it
-  cannot bypass the access policy. The default workload, Pod, ConfigMap, and
-  RbeWorker reads remain necessary. No node, `pods/exec`, or write grants are
-  added.
+- `rbe.enabled` shows the page and requires a project access policy.
+- `rbac.rules.rbeFleet` grants read access for fleet ownership and scaler
+  state. It cannot bypass the access policy. Keep the default workload,
+  Pod, ConfigMap and RbeWorker reads. With the page and fleet reads enabled,
+  the API can also submit [worker replacement](#drain-and-replace-a-worker)
+  requests. Review the API account change before upgrading.
 - The `victoriaMetrics` settings supply namespace-scoped metrics; see
   [Metrics-backed infrastructure tools](#metrics-backed-infrastructure-tools).
   Unscoped metrics are reported as unavailable.
@@ -3985,53 +3985,32 @@ from its worker-pool views.
 
 ### Drain and replace a worker
 
-Worker replacement is off by default. It requires compatible API and dashboard
-images and an installation administrator with project write access. After
-enabling RBE Infrastructure and fleet reads as above, add this block under
-the existing `rbe` key, preserving the project access policy.
+With compatible API and Dashboard images, **Drain and replace pod** appears
+automatically for installation administrators with project write access
+and full fleet access when the worker operator advertises support. Configure
+the operator's [scheduler connection and CRDs](../bb-worker-operator/README.md#drain-and-replace-a-worker).
+Only the operator needs scheduler credentials and pod eviction permission.
 
-```yaml
-rbe:
-  workerReplacement:
-    enabled: true
-    namespace: example-workers
-```
+With the page and fleet reads configured as above and an API token mounted,
+the chart moves the API to the `<release>-rbe-api` ServiceAccount. **Before
+upgrading**, configure external workload identity trust for this account,
+even if the worker operator has no scheduler configured yet. The chart copies
+the shared identity annotations and preserves runtime and license grants.
+With `serviceAccount.create=false`, provision the API account yourself.
 
-Replace `example-workers` with the project's saved Buildbarn namespace.
-The API uses plaintext gRPC to reach the scheduler's BuildQueueState
-service on TCP port 8984. Leave replacement disabled if the scheduler
-requires client credentials, including Buildbarn's `security.grpcMtls`.
-When scheduler ingress is restricted, add a rule permitting only pods
-with `app: grpc-api` in the API namespace to reach `app: scheduler` on
-TCP 8984. The action does not need the client or worker gRPC ports.
+A separate Role grants only this account `create`, `get` and `list` on
+`rbeworkerreplacements.bb.hermetiq.com`. It uses `bootstrap.projectNamespace`,
+which defaults to the release namespace. Set it to the project's saved
+Buildbarn namespace. When the namespaces differ the Role also grants fleet
+reads there. If you manage RBAC externally, supply these permissions and
+the API's existing runtime grants yourself. The API never needs to evict
+pods or coordinate replacements through Leases.
 
-The API moves to the dedicated `<release>-rbe-api` ServiceAccount and
-keeps its runtime and license permissions. When the chart creates service
-accounts, both use the configured identity annotations. Configure any
-external workload identity trust for this additional account before upgrading.
-With `serviceAccount.create=false`, provide that account yourself. Keep
-the API's service account token mounted.
-
-The chart binds a separate Role in the selected namespace to the API
-account only. It allows creating Pod evictions. Kubernetes cannot restrict
-that permission by pod labels, so the API checks pool ownership and pod
-identity. When the namespace differs from the release namespace, this
-Role also grants fleet reads and access to the worker replacement Lease.
-If you manage RBAC externally, provide the same permissions, including
-`get` and `update` on the `hermetiq-rbe-worker-replacement` Lease and
-`create` on Leases in the worker namespace. Kubernetes cannot limit
-Lease creation by name. Neither pod deletion nor `pods/exec` is required.
-
-In RBE Ops, select a pool with an operator-generated configuration and
-choose **Drain and replace pod**. Select one Ready pod and confirm. The
-pool needs at least two desired replicas and a free scheduler slot on
-another Ready pod. The scheduler stops assigning work to the selected pod
-and allows running actions to finish before the API requests eviction.
-
-Wait for the replacement to register before selecting another pod. If
-progress stops after draining, check the pod, its scheduler registrations
-and the disruption budget. The pod may still be drained even if eviction
-failed.
+In RBE Ops, open a pool with a generated configuration, choose **Drain and
+replace pod**, select a Ready pod and confirm. The operator stops new work,
+waits for active actions to finish, evicts the pod and verifies the new
+worker. Check progress in the Dashboard or with
+`kubectl -n <worker-namespace> get rbeworkerreplacements`.
 
 ## Barn Owl AI assistant
 
