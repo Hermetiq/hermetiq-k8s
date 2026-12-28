@@ -3,8 +3,8 @@
 #
 #   helm upgrade buildbarn ... -f buildbarn-values.yaml -f buildbarn-values-entra.yaml
 #
-# Replace <tenant-id>, <buildbarn-api-client-id>, <browser-client-id> and the
-# Secret name. docs/entra-id.md explains each value and the Entra setup.
+# Replace <tenant-id> and <buildbarn-api-client-id>. docs/entra-id.md explains
+# each value and the Entra setup.
 # frontend.jwks.issuer and audience in buildbarn-values.yaml are not used once
 # claimsValidationExpression below is set: it checks issuer and audience itself.
 frontend:
@@ -66,20 +66,22 @@ frontend:
     mode: custom
     custom: "jmespathExpression: { expression: 'authenticationMetadata.private.execute == `true`' },"
 
-# The browser reads CAS through the frontend, so it needs its own token: an
-# Entra application assigned the Cache.Read role, with a client secret.
 browser:
   # The browser reads the Action Cache from storage directly, so its web UI
   # needs sign-in once anonymous access is off.
   oauth2Proxy:
     enabled: true
-  backendAuth:
-    oauth2:
-      enabled: true
-      # The frontend's public TLS address: tokens are only sent over TLS.
-      address: bb.<domain>:443
-      tokenEndpointUrl: https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token
-      clientId: <browser-client-id>
-      scopes: ["api://<buildbarn-api-client-id>/.default"]
-      existingSecret: buildbarn-browser-entra
-      existingSecretKey: client-secret
+  # The browser reads CAS through frontend-internal, which needs no token. Only
+  # with frontend.internalService.enabled: false, or on Buildbarn chart 1.2.0 or
+  # 1.2.1, does it need its own: an Entra application assigned the Cache.Read
+  # role, with a client secret.
+  # backendAuth:
+  #   oauth2:
+  #     enabled: true
+  #     # The frontend's public TLS address: tokens are only sent over TLS.
+  #     address: bb.<domain>:443
+  #     tokenEndpointUrl: https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token
+  #     clientId: <browser-client-id>
+  #     scopes: ["api://<buildbarn-api-client-id>/.default"]
+  #     existingSecret: buildbarn-browser-entra
+  #     existingSecretKey: client-secret

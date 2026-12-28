@@ -1927,17 +1927,20 @@ ignores tokens, so in-cluster clients that write or execute must use
 `allowAnonymous` off or on moves the container port behind `frontend-internal`,
 so its callers can fail until the frontend rollout finishes.
 
-Before closing reads, check every public caller.
-`bb-browser` reads CAS through the frontend, so give it a token with
+Before closing reads, make sure every public caller presents a token for reads
+too, including CI. bb-browser reads CAS through `frontend-internal`, so it needs
+no token. If you disable that Service, give bb-browser a token with
 `browser.backendAuth.oauth2` (OAuth2 client credentials, the secret from an
 existing Secret; the browser then dials the frontend's public TLS address,
-because gRPC sends tokens only over TLS), and make sure CI presents a token
-for reads too. bb-browser also reads the Action Cache from storage directly,
-so the chart requires `browser.oauth2Proxy.enabled` and
-`browser.backendAuth.oauth2.enabled` in this mode, and a claims check
-(`claimsValidationExpression`, or both `issuer` and `audience`).
-`allowAnonymous: false` also requires `frontend.jwks.enabled: true`. bb-portal reads the storage
-shards directly and is not affected.
+because gRPC sends tokens only over TLS).
+
+The chart also requires `frontend.jwks.enabled: true` and a claims check
+(`claimsValidationExpression`, or both `issuer` and `audience`). bb-browser
+reads the Action Cache from storage directly, so it needs
+`browser.oauth2Proxy.enabled`, a [sign-in sidecar of your own](#custom-auth-sidecar-hook)
+on a port other than bb-browser's 7984, or `browser.replicas: 0`. bb-portal and
+Remote Asset read storage directly too, so the chart refuses to combine them
+with closed reads.
 
 `frontend.jwks.metadataExtractionExpression` replaces the fixed
 `canWriteToCache` metadata with your own expression over the token, and

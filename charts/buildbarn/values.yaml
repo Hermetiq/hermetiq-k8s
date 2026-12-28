@@ -1133,8 +1133,8 @@ frontend:
     # its callers get `private.internal: true` and can read, not write or execute.
     # Custom write and execute authorizers must refuse that metadata themselves.
     # Anonymous callers carry no authentication metadata, so authorizers that
-    # read it refuse them either way. false requires enabled: true and
-    # browser.backendAuth.oauth2.
+    # read it refuse them either way. false requires enabled: true, and
+    # browser.backendAuth.oauth2 when internalService is disabled.
     allowAnonymous: true
     # Optional override for the JMESPath expression that turns a verified
     # token into authentication metadata for the authorizers. Empty keeps
@@ -1784,7 +1784,9 @@ persistentWorkers:
 browser:
   replicas: 1
   # OAuth2 client credentials for the browser's CAS reads through the
-  # frontend. Needed once frontend.jwks.allowAnonymous is false: the token's
+  # frontend's public address. The browser reads through
+  # frontend.internalService by default, which needs no token. Without that
+  # Service it needs these once clients must authenticate: the token's
   # identity needs read permission (for Microsoft Entra ID, an application
   # with the Cache.Read role; see docs/entra-id.md). The client secret comes
   # from existingSecret and never appears in the rendered configuration.

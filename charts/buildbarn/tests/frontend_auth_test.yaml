@@ -177,7 +177,7 @@ tests:
       - failedTemplate:
           errorMessage: "frontend.jwks.allowAnonymous=false needs frontend.jwks.enabled=true; without it the frontend accepts every request"
 
-  - it: refuses closed mode while bb-browser has no token for its CAS reads
+  - it: refuses closed mode while bb-browser has neither a token nor the internal Service
     template: templates/configmaps.yaml
     set:
       frontend.jwks.enabled: true
@@ -185,6 +185,31 @@ tests:
       frontend.jwks.issuer: https://login.example.com/tenant/v2.0
       frontend.jwks.audience: bb-app
       browser.oauth2Proxy.enabled: true
+      frontend.internalService.enabled: false
     asserts:
       - failedTemplate:
-          errorMessage: "frontend.jwks.allowAnonymous=false needs browser.backendAuth.oauth2.enabled: bb-browser reads CAS through the frontend and would otherwise be refused every read"
+          errorMessage: "frontend.jwks.allowAnonymous=false with frontend.internalService.enabled=false needs browser.backendAuth.oauth2.enabled: bb-browser then reads CAS through frontend-grpc and would be refused every read without a token"
+
+  - it: lets bb-browser read through the internal Service without a token in closed mode
+    template: templates/configmaps.yaml
+    documentSelector: {path: metadata.name, value: buildbarn-config}
+    set: &closedNoBrowserToken
+      frontend.jwks.enabled: true
+      frontend.jwks.allowAnonymous: false
+      frontend.jwks.issuer: https://login.example.com/tenant/v2.0
+      frontend.jwks.audience: bb-app
+      browser.oauth2Proxy.enabled: true
+    asserts:
+      - matchRegex:
+          path: data["browser.jsonnet"]
+          pattern: "address: 'frontend-internal:8980'"
+
+  - it: needs neither in closed mode without bb-browser
+    template: templates/configmaps.yaml
+    set:
+      <<: *closedNoBrowserToken
+      browser.oauth2Proxy.enabled: false
+      browser.replicas: 0
+      frontend.internalService.enabled: false
+    asserts:
+      - notFailedTemplate: {}

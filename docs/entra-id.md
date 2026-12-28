@@ -98,13 +98,16 @@ token exactly and can't use wildcards, so choose a subject claim that tells
 your main branch apart from pull requests. A client secret works where
 federation isn't available.
 
-**Buildbarn Browser.** An application assigned `Cache.Read`, with a client
-secret in a Secret named in `browser.backendAuth.oauth2`. The browser reads CAS
-through the frontend, so it needs a token once anonymous access is off, and it
-dials the frontend's public TLS address (`browser.backendAuth.oauth2.address`)
-because gRPC sends tokens only over TLS. It reads the Action Cache from storage
-directly, so its web UI must sit behind sign-in: the chart requires
-`browser.oauth2Proxy.enabled` when anonymous access is off.
+**Buildbarn Browser.** The browser reads CAS through `frontend-internal`, which
+needs no token, so there is no application to register for those reads. It reads
+the Action Cache from storage directly, so its web UI must sit behind sign-in:
+set `browser.oauth2Proxy.enabled` when anonymous access is off.
+
+It needs an application only if you set `frontend.internalService.enabled: false`
+or run Buildbarn chart 1.2.0 or 1.2.1. Assign the application `Cache.Read` and
+name the Secret that holds its client secret in `browser.backendAuth.oauth2`. The
+browser then dials the frontend's public TLS address
+(`browser.backendAuth.oauth2.address`), because gRPC sends tokens only over TLS.
 
 **Hermetiq's cache reader.** Hermetiq reads build logs and profiles from the
 cache. In the same cluster it uses `frontend-internal:8980`, which needs no

@@ -30,10 +30,8 @@ README says, so it does not vouch for what these two read. */}}
 {{- fail "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) can't be combined with portal.enabled or remoteAsset.enabled: they read storage directly without authentication" }}
 {{- end }}
 {{- end }}
-{{- if $closedByJWT }}
-{{- if not ((.Values.browser.backendAuth | default dict).oauth2 | default dict).enabled }}
-{{- fail "frontend.jwks.allowAnonymous=false needs browser.backendAuth.oauth2.enabled: bb-browser reads CAS through the frontend and would otherwise be refused every read" }}
-{{- end }}
+{{- if and $closedByJWT (not .Values.frontend.internalService.enabled) (include "buildbarn.browserReadsWithoutToken" .) }}
+{{- fail "frontend.jwks.allowAnonymous=false with frontend.internalService.enabled=false needs browser.backendAuth.oauth2.enabled: bb-browser then reads CAS through frontend-grpc and would be refused every read without a token" }}
 {{- end }}
 {{- /* When clients must authenticate, the first server takes calls without a
 token, so it exists only while frontend-internal does. Its callers may read,
