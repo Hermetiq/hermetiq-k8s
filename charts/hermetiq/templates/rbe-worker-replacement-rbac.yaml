@@ -1,4 +1,4 @@
-{{- if and .Values.rbac.enabled (include "hermetiq-core.workerReplacementAccess" .) }}
+{{- if and .Values.rbac.enabled (include "hermetiq-core.workerReplacementEnabled" .) }}
 {{- $name := printf "%s-rbe-worker-replacement" .Release.Name }}
 {{- $target := include "hermetiq-core.buildbarnNamespace" . }}
 apiVersion: rbac.authorization.k8s.io/v1

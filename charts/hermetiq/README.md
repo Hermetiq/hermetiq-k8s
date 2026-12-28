@@ -3551,9 +3551,9 @@ unknown fields and never renders raw HTML from this file.
 `rbac.mode: namespace`.
 
 Workloads normally share the `bep-nats` ServiceAccount. The optional
-administrator roster Job has its own account. When the RBE page and fleet
-reads are enabled, [worker replacement](#drain-and-replace-a-worker)
-uses a dedicated API account.
+administrator roster Job has its own account. The optional
+[worker replacement](#drain-and-replace-a-worker) setting gives the API a
+dedicated account.
 
 ### Token mounting
 
@@ -3597,8 +3597,9 @@ removes its former ClusterRole, so that upgrade needs an installer allowed to
 delete it.
 
 Review each rule under `rbac.rules`. The runtime Role is bound only in the
-release namespace. The [worker replacement Role](#drain-and-replace-a-worker)
-is bound in the Buildbarn namespace.
+release namespace. The optional
+[worker replacement Role](#drain-and-replace-a-worker) is bound in the
+Buildbarn namespace.
 
 | Rule | Default | Grants | Needed for |
 |---|---|---|---|
@@ -3617,9 +3618,9 @@ The discovery rules grant no Secret access or write permissions. Disabling `depl
 queries available but removes the installed-component inventory and Buildbarn
 configuration context from MCP diagnostics. Tools that depend on a disabled
 rule report it as unavailable or not permitted instead of failing. If
-Buildbarn runs in another namespace, the worker replacement Role includes
-the fleet reads there for the API only. Provide any additional discovery
-access separately.
+Buildbarn runs in another namespace, these grants do not reach it: grant the
+`bep-nats` ServiceAccount equivalent reads there. With worker replacement
+enabled, its Role gives the API the fleet reads there.
 
 `certManager` and `secrets` control the application's optional
 client-certificate management, not route TLS. If you enable them, set
@@ -3958,9 +3959,10 @@ The example uses the default `bootstrap.projectId: "0"`.
 - `rbe.enabled` shows the page and requires a project access policy.
 - `rbac.rules.rbeFleet` grants read access for fleet ownership and scaler
   state. It cannot bypass the access policy. Keep the default workload,
-  Pod, ConfigMap and RbeWorker reads. With the page and fleet reads enabled,
-  the API can also submit [worker replacement](#drain-and-replace-a-worker)
-  requests. Review the API account change before upgrading.
+  Pod, ConfigMap and RbeWorker reads. It adds no write access.
+- `rbe.workerReplacement.enabled` lets administrators
+  [drain and replace a worker](#drain-and-replace-a-worker). It is off by
+  default.
 - The `victoriaMetrics` settings supply namespace-scoped metrics; see
   [Metrics-backed infrastructure tools](#metrics-backed-infrastructure-tools).
   Unscoped metrics are reported as unavailable.
@@ -3992,18 +3994,32 @@ from its worker-pool views.
 
 ### Drain and replace a worker
 
-With compatible API and Dashboard images, **Drain and replace pod** appears
-automatically for installation administrators with project write access
-and full fleet access when the worker operator advertises support. Configure
-the operator's [scheduler connection and CRDs](../bb-worker-operator/README.md#drain-and-replace-a-worker).
-Only the operator needs scheduler credentials and pod eviction permission.
+Worker replacement is off by default. It needs the page and fleet reads
+configured as above, a mounted API token, and compatible API and Dashboard
+images. Configure the operator's
+[scheduler connection and CRDs](../bb-worker-operator/README.md#drain-and-replace-a-worker)
+first. Only the operator needs scheduler credentials and pod eviction
+permission.
 
-With the page and fleet reads configured as above and an API token mounted,
-the chart moves the API to the `<release>-rbe-api` ServiceAccount. **Before
-upgrading**, configure external workload identity trust for this account,
-even if the worker operator has no scheduler configured yet. The chart copies
+Turning it on moves the API from the shared `bep-nats` ServiceAccount to
+`<release>-rbe-api`. **Before you turn it on**, give the new account the same
+cloud access as `bep-nats`: its EKS Pod Identity association or IRSA trust,
+GKE Workload Identity binding, or Azure federated credential. Without it the
+API loses that access, for example to its storage bucket. The chart copies
 the shared identity annotations and preserves runtime and license grants.
 With `serviceAccount.create=false`, provision the API account yourself.
+
+Then add the setting under the existing `rbe` key:
+
+```yaml
+rbe:
+  workerReplacement:
+    enabled: true
+```
+
+**Drain and replace pod** then appears for installation administrators with
+project write access and full fleet access when the worker operator
+advertises support.
 
 A separate Role grants only this account `create`, `get` and `list` on
 `rbeworkerreplacements.bb.hermetiq.com`. It uses `bootstrap.projectNamespace`,

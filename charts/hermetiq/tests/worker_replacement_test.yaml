@@ -41,26 +41,71 @@ tests:
     set:
       rbac.rules.rbeFleet: true
     asserts: *noReplacement
-  - it: honors disabled pod reads even in a separate namespace
+  # Cloud identity trust is bound to the account name, so moving the API on
+  # upgrade cuts it off from its storage. Only the opt-in may do that.
+  - it: leaves the API identity alone with the RBE page and fleet reads
+    set:
+      rbe.enabled: true
+      rbe.accessPolicy.existingConfigMap: policy
+      rbac.rules.rbeFleet: true
+    asserts: &unchanged
+      - hasDocuments: {count: 0}
+        template: templates/rbe-worker-replacement-rbac.yaml
+      - hasDocuments: {count: 1}
+        template: templates/serviceaccount.yaml
+      - equal: {path: spec.template.spec.serviceAccountName, value: bep-nats}
+        template: templates/deployment-api.yaml
+  - it: renders with values saved by a chart that predates the setting
+    set:
+      rbe.enabled: true
+      rbe.accessPolicy.existingConfigMap: policy
+      rbac.rules.rbeFleet: true
+      rbe.workerReplacement: null
+    asserts: *unchanged
+  - it: requires the RBE page
+    template: templates/validate.yaml
+    set:
+      rbe.workerReplacement.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: rbe.workerReplacement.enabled=true requires rbe.enabled=true
+  - it: requires fleet reads
+    template: templates/validate.yaml
+    set:
+      rbe.enabled: true
+      rbe.accessPolicy.existingConfigMap: policy
+      rbe.workerReplacement.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: rbe.workerReplacement.enabled=true requires rbac.rules.rbeFleet=true
+  - it: requires pod reads
+    template: templates/validate.yaml
     set:
       rbe.enabled: true
       rbe.accessPolicy.existingConfigMap: policy
       rbac.rules.rbeFleet: true
       rbac.rules.pods: false
-      bootstrap.projectNamespace: workers
-    asserts: *noReplacement
-  - it: skips the grant when the API token is disabled
+      rbe.workerReplacement.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: rbe.workerReplacement.enabled=true requires rbac.rules.pods=true
+  - it: requires a mounted API token
+    template: templates/validate.yaml
     set:
       rbe.enabled: true
       rbe.accessPolicy.existingConfigMap: policy
       rbac.rules.rbeFleet: true
       api.automountServiceAccountToken: false
-    asserts: *noReplacement
+      rbe.workerReplacement.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: rbe.workerReplacement.enabled=true requires a mounted API service account token
   - it: rejects an identity shared with other workloads
     template: templates/validate.yaml
     set:
       rbe.enabled: true
       rbe.accessPolicy.existingConfigMap: policy
+      rbe.workerReplacement.enabled: true
       rbac.rules.rbeFleet: true
       serviceAccount.name: ops-rbe-api
     asserts:
@@ -71,6 +116,7 @@ tests:
     set:
       rbe.enabled: true
       rbe.accessPolicy.existingConfigMap: policy
+      rbe.workerReplacement.enabled: true
       rbac.rules.rbeFleet: true
       bootstrap.projectNamespace: bad.name
     asserts:
@@ -80,8 +126,8 @@ tests:
     set:
       rbe.enabled: true
       rbe.accessPolicy.existingConfigMap: policy
+      rbe.workerReplacement.enabled: true
       bootstrap.projectNamespace: workers
-      rbac.rules.rbeFleet: true
       rbac.enabled: false
       serviceAccount.create: false
     asserts:
@@ -95,10 +141,11 @@ tests:
           path: spec.template.spec.serviceAccountName
           value: ops-rbe-api
         template: templates/deployment-api.yaml
-  - it: automatically grants only request access to the API in the release namespace
+  - it: grants only request access to the API in the release namespace
     set:
       rbe.enabled: true
       rbe.accessPolicy.existingConfigMap: policy
+      rbe.workerReplacement.enabled: true
       rbac.rules.rbeFleet: true
       serviceAccount.annotations.identity: api-storage
       rbac.rules.leases: false
@@ -154,6 +201,7 @@ tests:
     set:
       rbe.enabled: true
       rbe.accessPolicy.existingConfigMap: policy
+      rbe.workerReplacement.enabled: true
       bootstrap.projectNamespace: workers
       rbac.rules.rbeFleet: true
       rbac.mode: cluster

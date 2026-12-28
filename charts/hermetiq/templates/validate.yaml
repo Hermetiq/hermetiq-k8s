@@ -333,7 +333,20 @@
     {{- end -}}
   {{- end -}}
 {{- end -}}
-{{- if include "hermetiq-core.workerReplacementAccess" . -}}
+{{- if include "hermetiq-core.workerReplacementEnabled" . -}}
+  {{- if not .Values.rbe.enabled -}}
+    {{- fail "rbe.workerReplacement.enabled=true requires rbe.enabled=true" -}}
+  {{- end -}}
+  {{- if .Values.rbac.enabled -}}
+    {{- range $key := list "configMaps" "deployments" "pods" "rbeFleet" "rbeWorkers" -}}
+      {{- if not (get $.Values.rbac.rules $key) -}}
+        {{- fail (printf "rbe.workerReplacement.enabled=true requires rbac.rules.%s=true" $key) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if or (eq .Values.api.automountServiceAccountToken false) (and (eq .Values.api.automountServiceAccountToken nil) .Values.serviceAccount.create (not .Values.serviceAccount.automountServiceAccountToken)) -}}
+    {{- fail "rbe.workerReplacement.enabled=true requires a mounted API service account token" -}}
+  {{- end -}}
   {{- if not (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" (include "hermetiq-core.buildbarnNamespace" .)) -}}
     {{- fail "bootstrap.projectNamespace must name the managed Buildbarn namespace" -}}
   {{- end -}}

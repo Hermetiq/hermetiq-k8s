@@ -620,7 +620,8 @@ needs `get` and `list` on pods, `list` on ReplicaSets, `create` on
 `pods/eviction`, `get`, `list`, `watch` and `delete` on `rbeworkerreplacements`
 and `get`, `patch` and `update` on their status. Supply these permissions
 when managing RBAC externally. Restrict request creation to trusted
-administrators and the [RBE Ops API](../hermetiq/README.md#drain-and-replace-a-worker).
+administrators and the [RBE Ops API](../hermetiq/README.md#drain-and-replace-a-worker),
+which needs `rbe.workerReplacement.enabled` in the Hermetiq chart.
 
 To replace a single Ready pod, use RBE Ops or submit a namespaced request.
 To start a drain, the pool needs two or more desired replicas and a free
