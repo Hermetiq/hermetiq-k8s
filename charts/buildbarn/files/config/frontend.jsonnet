@@ -1,8 +1,9 @@
 local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "frontend") }};
 
-{{- /* Reads are closed when tokens are mandatory, a service decides who
-may connect, or a read authorizer is anything but allow. bb-browser, bb-portal and Remote Asset read storage
-directly, past the frontend's authentication and authorizers. */}}
+{{- /* Reads are closed when tokens are mandatory, a service decides who may
+connect, or a read authorizer is anything but allow. bb-browser, bb-portal and
+Remote Asset read storage directly, past the frontend's authentication and
+authorizers. */}}
 {{- $anonymousOff := eq (toString .Values.frontend.jwks.allowAnonymous) "false" }}
 {{- if and $anonymousOff (not .Values.frontend.jwks.enabled) }}
 {{- fail "frontend.jwks.allowAnonymous=false needs frontend.jwks.enabled=true; without it the frontend accepts every request" }}
@@ -35,9 +36,11 @@ README says, so it does not vouch for what these two read. */}}
 {{- end }}
 {{- end }}
 {{- /* When clients must authenticate, the first server takes calls without a
-token, so it exists only while frontend-internal does. */}}
+token, so it exists only while frontend-internal does. Its callers may read,
+so an authorizer left at allow refuses them writes and execution. */}}
 {{- $remote := .Values.frontend.remoteAuthentication }}
 {{- $jwtClients := include "buildbarn.frontendJwtClients" . }}
+{{- $internalReadsOnly := or $jwtClients (and $remote.enabled .Values.frontend.internalService.enabled) }}
 
 {
   grpcServers: [{{ if or (not $remote.enabled) .Values.frontend.internalService.enabled }}{
@@ -77,8 +80,9 @@ token, so it exists only while frontend-internal does. */}}
     {{- end }}
   }{{ if or $jwtClients $remote.enabled }}, {{ end }}{{ end }}{{ if or $jwtClients $remote.enabled }}{
     // Clients, through the frontend-grpc Service. 8980 is always one of the
-    // ports: without this option frontend-grpc targets it, so a rollout that
-    // turns the option off never sends clients to a port that needs no token.
+    // ports: frontend-grpc targets it when authentication is optional, so a
+    // rollout that goes back to that never sends clients to a port that needs
+    // no token.
     listenAddresses: [':8980'{{ if and $remote.enabled (ne (int $remote.port) 8980) }}, ':{{ int $remote.port }}'{{ end }}],
     stopGracefully: true,
     // gRPC's default closes connections that send keepalive pings more often
@@ -217,7 +221,7 @@ token, so it exists only while frontend-internal does. */}}
     {{- fail "frontend.contentAddressableStorage.getAuthorizer.mode must be one of allow, deny, custom" }}
     {{- end }}
     putAuthorizer: {
-      {{- if and $jwtClients (eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "allow") }}
+      {{- if and $internalReadsOnly (eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "allow") }}
       jmespathExpression: { expression: 'authenticationMetadata.private.internal != `true`' },
       {{- else if eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "allow" }}
       allow: {},
@@ -262,7 +266,7 @@ token, so it exists only while frontend-internal does. */}}
     {{- fail "frontend.actionCache.getAuthorizer.mode must be one of allow, deny, custom" }}
     {{- end }}
     putAuthorizer: {
-      {{- if and $jwtClients (eq .Values.frontend.actionCache.putAuthorizer.mode "allow") }}
+      {{- if and $internalReadsOnly (eq .Values.frontend.actionCache.putAuthorizer.mode "allow") }}
       jmespathExpression: { expression: 'authenticationMetadata.private.internal != `true`' },
       {{- else if eq .Values.frontend.actionCache.putAuthorizer.mode "allow" }}
       allow: {},
@@ -280,7 +284,7 @@ token, so it exists only while frontend-internal does. */}}
     },
   },
   executeAuthorizer: {
-    {{- if and $jwtClients (eq .Values.frontend.executeAuthorizer.mode "allow") }}
+    {{- if and $internalReadsOnly (eq .Values.frontend.executeAuthorizer.mode "allow") }}
     jmespathExpression: { expression: 'authenticationMetadata.private.internal != `true`' },
     {{- else if eq .Values.frontend.executeAuthorizer.mode "allow" }}
     allow: {},

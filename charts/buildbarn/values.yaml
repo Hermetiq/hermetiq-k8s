@@ -1131,6 +1131,7 @@ frontend:
     # default `any: [jwt, allow]` policy; false makes a valid JWT mandatory on
     # frontend-grpc, the public address. frontend-internal never needs a token:
     # its callers get `private.internal: true` and can read, not write or execute.
+    # Custom write and execute authorizers must refuse that metadata themselves.
     # Anonymous callers carry no authentication metadata, so authorizers that
     # read it refuse them either way. false requires enabled: true and
     # browser.backendAuth.oauth2.
@@ -1196,8 +1197,10 @@ frontend:
   # enabled.
   #
   # This only establishes who is calling. The authorizers below default to
-  # `allow`, so set them to `custom` to check the metadata your service returns,
-  # and leave `internal` out of the write and execute ones. See the README's
+  # `allow`, which refuses internal callers writes and execution but lets every
+  # authenticated client do everything. Set them to `custom` to check the
+  # metadata your service returns, and leave `internal` out of the write and
+  # execute ones. See the README's
   # "Authentication with your own service". Can't be combined with jwks or
   # grpcCacheProxy.
   remoteAuthentication:
@@ -1343,7 +1346,7 @@ frontend:
   # Optional ClusterIP Service for trusted in-cluster clients that need to
   # bypass the grpc-cache-proxy. This Service always targets the Buildbarn
   # frontend container, even when grpcCacheProxy.enabled=true: on port 8980, or
-  # 8979 when remoteAuthentication.enabled=true.
+  # 8979 when remoteAuthentication.enabled=true or jwks.allowAnonymous=false.
   # It performs no authentication and does not emit grpc-cache-proxy events;
   # do not attach an external route to it. bb-browser reads CAS through it;
   # when it is disabled bb-browser dials frontend-grpc:8980 instead.

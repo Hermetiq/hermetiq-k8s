@@ -37,6 +37,14 @@ tests:
           path: data["frontend.jsonnet"]
           pattern: "listenAddresses: \\[':8980', ':50081'\\],[^}]*\\},\\s*authenticationPolicy: \\{\\s*remote: \\{\\s*headers: \\[\"x-access-token\",\"authorization\"\\],\\s*endpoint: \\{\"address\":\"my-auth\\.auth\\.svc:50051\"\\},\\s*maximumCacheSize: 1000,"
 
+  - it: lets callers without a token read but not write or execute by default
+    template: templates/configmaps.yaml
+    documentSelector: {path: metadata.name, value: buildbarn-config}
+    asserts:
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "(?s)putAuthorizer: \\{\\s*jmespathExpression: \\{ expression: 'authenticationMetadata\\.private\\.internal != `true`' \\}.*putAuthorizer: \\{\\s*jmespathExpression: \\{ expression: 'authenticationMetadata\\.private\\.internal != `true`' \\}.*executeAuthorizer: \\{\\s*jmespathExpression: \\{ expression: 'authenticationMetadata\\.private\\.internal != `true`' \\}"
+
   - it: sends clients to the authenticated port and in-cluster callers to their own
     set:
       frontend.remoteAuthentication.port: 50099

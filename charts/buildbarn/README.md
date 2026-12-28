@@ -1918,7 +1918,11 @@ read, not write or execute.
 
 They get the metadata `private.internal: true`. If you set a read authorizer to
 `custom`, accept it there, as `custom-values/buildbarn-values-entra.yaml` does,
-or those callers are refused. Never route `frontend-internal` externally. With
+or those callers are refused. If you set a write or execute authorizer to
+`custom`, make sure it refuses them. One that checks the token's metadata does,
+but one that only checks the instance name lets them in. `frontend-internal`
+ignores tokens, so in-cluster clients that write or execute must use
+`frontend-grpc`. Never route `frontend-internal` externally. With
 `frontend.internalService.enabled: false`, no port skips the token. Turning
 `allowAnonymous` off or on moves the container port behind `frontend-internal`,
 so its callers can fail until the frontend rollout finishes.
@@ -1997,7 +2001,8 @@ own instance name.
 - **In-cluster callers.** Clients come in through `frontend-grpc` and always need
   authentication. Callers of `frontend-internal` don't. They get
   `private.internal: true`, so the authorizers above let them read but not write
-  or execute. Never route `frontend-internal` externally. Set
+  or execute. `allow` does the same, but a `custom` write or execute authorizer
+  has to refuse them itself. Never route `frontend-internal` externally. Set
   `frontend.internalService.enabled: false` to serve no one without a token. If
   bb-browser runs, it then needs `browser.backendAuth.oauth2`.
 - **When the service fails.** Buildbarn refuses a request it can't get an answer
@@ -4223,7 +4228,8 @@ either in the release through `extraObjects` or alongside it.
   as well.
 - NetworkPolicy ports are pod ports. Through `frontend-internal` callers
   reach the frontend container on `8980`, or on `8979` with
-  `frontend.remoteAuthentication.enabled` or `frontend.jwks.allowAnonymous: false`. Through `frontend-grpc` with
+  `frontend.remoteAuthentication.enabled` or
+  `frontend.jwks.allowAnonymous: false`. Through `frontend-grpc` with
   `frontend.grpcCacheProxy.enabled` they reach the proxy sidecar on
   `frontend.grpcCacheProxy.port` (default `50081`). With
   `frontend.remoteAuthentication.enabled` they reach the frontend on

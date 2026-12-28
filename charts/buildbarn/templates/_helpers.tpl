@@ -717,10 +717,6 @@ proxy
 {{- end -}}
 
 {{/*
-Container port for in-cluster callers of the frontend. With remote
-authentication clients own 8980, so these callers get a port of their own.
-*/}}
-{{/*
 "true" unless bb-browser is explicitly scaled to zero. A blank replica count
 runs one Pod, because Kubernetes defaults it.
 */}}
@@ -778,6 +774,10 @@ jwt: {
 },
 {{- end -}}
 
+{{/*
+Container port for in-cluster callers of the frontend. When every client must
+authenticate, clients own 8980, so these callers get a port of their own.
+*/}}
 {{- define "buildbarn.frontendInternalTargetPort" -}}
 {{- if or .Values.frontend.remoteAuthentication.enabled (include "buildbarn.frontendJwtClients" .) }}8979{{ else }}8980{{ end -}}
 {{- end -}}
