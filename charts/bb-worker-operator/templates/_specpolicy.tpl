@@ -46,6 +46,9 @@ lookup, so it returns nothing when Helm renders without a cluster.
 {{- $id := printf "%s/%s" $worker.metadata.namespace $worker.metadata.name -}}
 {{- $spec := $worker.spec | default dict -}}
 {{- $problems := list -}}
+{{- if and (dig "autoscaling" "scaleDownProtection" false $spec) (not $.Values.scaleDownProtection.enabled) -}}
+{{- $problems = append $problems "disable spec.autoscaling.scaleDownProtection on this pool before disabling it on the operator" -}}
+{{- end -}}
 
 {{- /* ServiceAccount and token mounts */ -}}
 {{- $serviceAccount := dig "pod" "serviceAccountName" "" $spec | default "default" -}}

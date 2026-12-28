@@ -170,6 +170,11 @@ Run the Hermetiq chart's pre-flight checks, then install, in this order:
    Kustomize overlay onto the worker nodes (node selector and the workers'
    taint toleration) so the starter manifests stay unchanged.
 
+Check node ephemeral storage before applying the worker overlay. The Codex,
+Envoy and Drake examples each request 52 GiB per pod. If you override cache
+sizes, budget for the CAS blocks, index and full shared file pool plus room
+for logs and scratch files. Check any separate CAS volume limit too.
+
 Use `--timeout 15m`: Buildbarn's storage can take several minutes on a first
 install, and a Helm timeout alone isn't proof of failure. Check the Pods.
 
@@ -177,6 +182,12 @@ Keep the storage shards off Spot nodes. If the user adds tolerations to get
 going, scope them so the storage StatefulSet doesn't get them
 (`storage.tolerations` overrides the release-wide `k8sNodeScheduling`), and
 record that they are temporary.
+
+For optional worker scale-down protection, follow “Protect busy pods during
+scale-down” in `charts/bb-worker-operator/README.md`. Verify the CRD and
+operator image support it, the operator can reach BuildQueueState on 8984,
+and KEDA's backend scrapes the operator before enabling individual pools.
+Check `bb_worker_operator_busy_pods` after opt-in. Keep the worker grace period.
 
 ## 7. Verify
 

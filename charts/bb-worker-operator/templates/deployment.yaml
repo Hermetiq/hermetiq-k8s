@@ -74,6 +74,12 @@ spec:
             - --watch-namespace={{ . }}
             {{- end }}
             {{- end }}
+            {{- if .Values.scaleDownProtection.enabled }}
+            - {{ printf "--build-queue-state-address=%s" .Values.scaleDownProtection.schedulerAddress | quote }}
+            {{- if .Values.scaleDownProtection.tlsSecretName }}
+            - --build-queue-state-tls-dir=/certs/build-queue-state
+            {{- end }}
+            {{- end }}
             {{- if .Values.leaderElection.enabled }}
             - --leader-elect
             {{- end }}
@@ -168,8 +174,14 @@ spec:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- if or .Values.metrics.cert.existingSecret .Values.extraVolumeMounts }}
+          {{- $queueTLS := and .Values.scaleDownProtection.enabled .Values.scaleDownProtection.tlsSecretName }}
+          {{- if or .Values.metrics.cert.existingSecret .Values.extraVolumeMounts $queueTLS }}
           volumeMounts:
+            {{- if $queueTLS }}
+            - name: build-queue-state-tls
+              mountPath: /certs/build-queue-state
+              readOnly: true
+            {{- end }}
             {{- if .Values.metrics.cert.existingSecret }}
             - name: metrics-certs
               mountPath: {{ .Values.metrics.cert.mountPath | quote }}
@@ -179,8 +191,13 @@ spec:
             {{- toYaml . | nindent 12 }}
             {{- end }}
           {{- end }}
-      {{- if or .Values.metrics.cert.existingSecret .Values.extraVolumes }}
+      {{- if or .Values.metrics.cert.existingSecret .Values.extraVolumes $queueTLS }}
       volumes:
+        {{- if $queueTLS }}
+        - name: build-queue-state-tls
+          secret:
+            secretName: {{ .Values.scaleDownProtection.tlsSecretName | quote }}
+        {{- end }}
         {{- if .Values.metrics.cert.existingSecret }}
         - name: metrics-certs
           secret:

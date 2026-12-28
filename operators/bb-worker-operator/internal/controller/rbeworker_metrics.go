@@ -11,6 +11,16 @@ import (
 	"hermetiq.com/bb-worker/internal/telemetry"
 )
 
+func workerPlatform(generated *bbv1.GeneratedConfigSpec) *remoteexecution.Platform {
+	p := &remoteexecution.Platform{}
+	for _, property := range sortedPlatformProperties(generated.PlatformProperties) {
+		p.Properties = append(p.Properties, &remoteexecution.Platform_Property{
+			Name: property.Name, Value: property.Value,
+		})
+	}
+	return p
+}
+
 func poolMetricConfig(worker *bbv1.RbeWorker) *telemetry.PoolConfig {
 	generated := worker.Spec.Config.Generated
 	if !worker.DeletionTimestamp.IsZero() || worker.UID == "" ||
@@ -22,13 +32,7 @@ func poolMetricConfig(worker *bbv1.RbeWorker) *telemetry.PoolConfig {
 	if err != nil {
 		return nil
 	}
-	properties := sortedPlatformProperties(generated.PlatformProperties)
-	p := &remoteexecution.Platform{}
-	for _, property := range properties {
-		p.Properties = append(p.Properties, &remoteexecution.Platform_Property{
-			Name: property.Name, Value: property.Value,
-		})
-	}
+	p := workerPlatform(generated)
 	// Use the scheduler's marshaler, including empty platforms and escaping.
 	key, err := platform.NewKey(prefix, p)
 	if err != nil {

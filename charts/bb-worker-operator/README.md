@@ -27,6 +27,7 @@ includes the Go controller, API types, and runner network installer.
   - [Persistent workers](#persistent-workers) (experimental)
   - [Pausing a pool](#pausing-a-pool)
   - [Scaling to zero](#scaling-to-zero)
+  - [Protect busy pods during scale-down](#protect-busy-pods-during-scale-down)
   - [Tuning generated autoscaling](#tuning-generated-autoscaling)
   - [When metrics stop arriving](#when-metrics-stop-arriving)
   - [Diagnose a pool that does not scale](#diagnose-a-pool-that-does-not-scale)
@@ -783,6 +784,109 @@ pool back up. A cron window only restores capacity during the window. Either
 predeclare the queue or keep `minReplicas` at 1 or more. The
 [sample worker pools](https://github.com/Hermetiq/hermetiq-k8s/blob/main/custom-values/rbeworkers/README.md#scale-up-from-zero)
 show the Buildbarn values and how to match them to each pool.
+
+### Protect busy pods during scale-down
+
+A pool with ten running actions might have one busy pod or ten. The queue
+trigger sees the same demand in either case. Enable scale-down protection
+to keep enough replicas for the pods already running actions and to give
+Kubernetes a preference for deleting idle pods first. Both features are off
+by default.
+
+#### Enable the operator
+
+Apply the [updated CRD](#crd-lifecycle) and use an operator image built with
+this feature. The pinned v1.1.1 image predates the new flags. When testing
+an unreleased image, set `image.tag` and its matching `image.digest`, or
+clear the digest to use the tag.
+
+Merge these operator chart values into your release. The example uses the
+scheduler in the operator's namespace and VictoriaMetrics.
+
+```yaml
+scaleDownProtection:
+  enabled: true
+  schedulerAddress: scheduler:8984
+  # tlsSecretName: operator-scheduler-client
+metrics:
+  vmServiceScrape:
+    enabled: true
+    interval: 15s
+```
+
+- Use the scheduler's **BuildQueueState** endpoint. All opted-in pools
+  under one operator must use that scheduler. If the Buildbarn scheduler
+  NetworkPolicy is enabled, allow the operator to reach TCP 8984. The chart's
+  `scheduler.networkPolicy.additionalClientPeers` also admits clients on
+  8982. Use a separate ingress rule if only 8984 should be reachable.
+- For mutual TLS, set `tlsSecretName` to a Secret in the operator namespace
+  containing `ca.crt`, `tls.crt` and `tls.key`. The certificate presented by
+  the scheduler must cover the host in `schedulerAddress`. Restart the
+  operator when rotating the Secret. Without a Secret the connection uses
+  plaintext. Restrict access to trusted clients.
+- The operator needs `list` and `patch` on pods and `list` on ReplicaSets
+  in the managed namespaces. The Helm chart adds these permissions only
+  when enabled. Supply them separately for external RBAC or Kustomize.
+  Worker pods need no Kubernetes credentials.
+- Scrape the operator's `/metrics` into the **same Prometheus-compatible
+  backend and tenant** as the KEDA queue trigger. For Prometheus Operator
+  use `metrics.serviceMonitor` in place of `metrics.vmServiceScrape`.
+  See [Observability](#observability) for scrape authorization. Verify the
+  target is up before enabling a pool. OTLP export alone is insufficient.
+
+#### Enable a pool
+
+Merge this field into an existing autoscaled `RbeWorker` that uses
+`spec.config.generated`. Keep its Prometheus settings and platform properties.
+
+```yaml
+spec:
+  autoscaling:
+    enabled: true
+    scaleDownProtection: true
+```
+
+The operator polls BuildQueueState every 15 seconds. It checks each pod's
+Deployment and ReplicaSet ownership and groups scheduler threads by pod and
+node. After all expected threads have been idle for 30 seconds, it sets
+`controller.kubernetes.io/pod-deletion-cost` to `-100` on that pod. A
+running action or incomplete observation restores `100` on the next poll.
+A scheduler error protects all observed pods. Custom worker configuration
+must preserve the generated pod, node and thread identifiers. Leave deletion
+costs out of the pod template.
+
+A second KEDA Prometheus trigger requests one replica per protected pod
+(`AverageValue` threshold `1`). The HPA uses the largest recommendation
+across triggers, subject to its configured limits and stabilization.
+Unscheduled, terminating and completed pods do not count. The floor cannot
+exceed the Deployment's desired size, so temporary rollout surges do not
+drive scale-up. A pool at zero exports zero. Missing samples for 90 seconds
+raise a scaler error. If using [fallback](#when-metrics-stop-arriving),
+choose `currentReplicas` or `currentReplicasIfHigher`. Composite
+`scalingModifiers` replace independent triggers and are incompatible.
+
+Check that `bb_worker_operator_busy_pods{pool_namespace="buildbarn",pool="worker-linux"}`
+returns a value in the pool's metrics backend, substituting your namespace
+and pool. The trigger selects the pool UID to isolate recreated pools.
+Inspect the costs and the KEDA trigger with these commands.
+
+```sh
+kubectl -n buildbarn get pods -l bb.hermetiq.com/worker=worker-linux \
+  -o 'custom-columns=NAME:.metadata.name,COST:.metadata.annotations.controller\.kubernetes\.io/pod-deletion-cost'
+kubectl -n buildbarn describe scaledobject worker-linux
+```
+
+[Kubernetes deletion costs](https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#pod-deletion-cost)
+are a preference within a ReplicaSet. Assignments can change between polls,
+and pod readiness affects deletion order. Rollouts, node drains, explicit
+deletions and forced scaling can still interrupt work. Keep the
+[termination grace period](#draining-actions-on-termination) long enough for
+actions to finish.
+
+To turn this off, remove `spec.autoscaling.scaleDownProtection` from each
+pool first. Wait for the extra trigger and operator-managed pod annotations
+to disappear before disabling the chart setting. The operator leaves
+manually assigned deletion costs alone.
 
 ### Tuning generated autoscaling
 

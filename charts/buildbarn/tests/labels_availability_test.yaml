@@ -243,6 +243,13 @@ tests:
         documentSelector:
           path: metadata.name
           value: oauth2-proxy-config-browser
+      - equal:
+          path: data.OAUTH2_PROXY_FOOTER
+          value: "-"
+        template: templates/configmaps.yaml
+        documentSelector:
+          path: metadata.name
+          value: oauth2-proxy-config-browser
       - contains:
           path: spec.rules[0].filters[0].requestHeaderModifier.remove
           content: x-forwarded-client-cert

@@ -9,6 +9,14 @@ metadata:
   labels:
     {{- include "bb-worker-operator.labels" . | nindent 4 }}
 rules:
+  {{- if .Values.scaleDownProtection.enabled }}
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["list"]
+  {{- end }}
   - apiGroups:
       - ""
     resources:
