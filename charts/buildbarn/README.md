@@ -866,7 +866,7 @@ Each kgateway policy takes its name from `backendTrafficPolicy.name` or
 `commonHttpProtocolOptions.maxRequestsPerConnection`. `gateway.cors.maxAge`
 becomes whole seconds. `maxStreamDuration` and `connectionIdleTimeout` have no
 kgateway counterpart, so Envoy's defaults apply: no stream limit and a
-one-hour idle timeout.
+one-hour idle timeout for connections without open streams.
 
 What each policy is for:
 
@@ -874,7 +874,9 @@ What each policy is for:
   client finishes sending, unless a `TrafficPolicy` sets `timeouts.request`.
   Bazel finishes sending an `Execute` request or a `ByteStream` read request
   at once, so without the policy any action or download that takes longer
-  than 15 seconds fails. The frontend's `0s` removes the limit. The
+  than 15 seconds fails. The frontend's `0s` removes the limit. A route with
+  `0s` also gets `timeouts.streamIdle: 0s`, because Envoy otherwise resets a
+  stream that carries no data for 5 minutes. The
   scheduler's execution timeouts bound actions, and Bazel's
   `--remote_timeout` bounds cache calls.
 - **Circuit breaker.** Each Envoy proxy allows 1,024 requests at once to a

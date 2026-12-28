@@ -1801,13 +1801,20 @@ each request 15 seconds after the client finishes sending. On the BES route
 that cuts the end of each upload, where Bazel waits for the publisher to
 acknowledge the last events, and on the API routes it cuts long queries.
 
+A route whose request timeout is `0s` also gets `timeouts.streamIdle: 0s`, as
+on Envoy Gateway. Envoy otherwise resets a stream that carries no data for 5
+minutes. Bazel sends few or no build events while it waits for long actions,
+so on the BES route that ended the upload with
+`The Build Event Protocol upload failed: ... stream timeout`.
+
 Some Envoy Gateway settings have no kgateway counterpart in the chart, and
 none is needed:
 
 - **Health checks** (`gateway.healthChecks`). Envoy sends traffic only to
   Pods whose readiness probes pass.
 - **`maxStreamDuration` and `connectionIdleTimeout`.** Envoy's defaults
-  apply: no stream limit and a one-hour idle timeout.
+  apply: no stream limit and a one-hour idle timeout for connections without
+  open streams.
 - **Dashboard gRPC-web exception** (`gateway.dashboardGrpcWeb`). kgateway
   adds no gRPC-web filter, so the dashboard's gRPC-web calls reach it
   unchanged; see

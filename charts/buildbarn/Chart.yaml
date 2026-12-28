@@ -24,6 +24,8 @@ annotations:
       description: "scheduler.handover.coordinator.image defaults to Hermetiq's public bb-scheduler-coordinator image, v1.2.1, so scheduler handover no longer needs an image from Hermetiq support. If you override its tag, set or clear its digest too"
     - kind: fixed
       description: "Every Go container gets a GOMEMLIMIT of 90% of its memory limit, so that it is less likely to be OOMKilled. goMemLimitPercent changes the percentage and 0 turns it off; a GOMEMLIMIT in a component's env wins. This restarts every Buildbarn component once"
+    - kind: fixed
+      description: "With gateway.policies=kgateway, a remote execution or cache call that sends no data for 5 minutes, such as a long action, is no longer cut off. Routes with a 0s request timeout now get no stream idle timeout, as on Envoy Gateway"
     - kind: security
       description: "browser.oauth2Proxy defaults to oauth2-proxy v7.15.6, which fixes authentication bypasses in settings the chart doesn't use by default, such as skip-auth routes and trusted IPs"
     - kind: security

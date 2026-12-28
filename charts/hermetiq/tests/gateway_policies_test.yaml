@@ -77,6 +77,33 @@ tests:
       - isAPIVersion:
           of: gateway.networking.k8s.io/v1
 
+  # Envoy resets a stream that is quiet for 5 minutes unless streamIdle is set,
+  # which cut Bazel's build events during long actions.
+  - it: removes the stream idle timeout only with the request timeout on kgateway
+    template: templates/kgateway-policies.yaml
+    set:
+      gateway.policies: kgateway
+      gateway.timeouts.apiWeb.requestTimeout: "0s"
+    asserts:
+      - equal:
+          path: spec.timeouts
+          value: {request: "0s", streamIdle: "0s"}
+        documentSelector:
+          path: metadata.name
+          value: bep-cloud-grpc-traffic
+      - equal:
+          path: spec.timeouts
+          value: {request: "0s", streamIdle: "0s"}
+        documentSelector:
+          path: metadata.name
+          value: api-web-traffic
+      - equal:
+          path: spec.timeouts
+          value: {request: "300s"}
+        documentSelector:
+          path: metadata.name
+          value: api-cloud-grpc-traffic
+
   - it: gives each route its Envoy Gateway request timeout on kgateway
     template: templates/kgateway-policies.yaml
     set:
