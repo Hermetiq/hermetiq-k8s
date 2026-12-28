@@ -15,7 +15,7 @@ annotations:
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
     - kind: added
-      description: "Optional worker replacement from RBE Ops with rbe.workerReplacement.enabled, off by default. Turning it on gives the API a dedicated service account that can submit and read replacement requests in the Buildbarn namespace."
+      description: "With RBE Ops and fleet reads enabled, the existing API service account can submit and read worker replacement requests by default. Review shared account access or set rbe.workerReplacement.enabled=false before upgrading."
     - kind: changed
       description: "Update Hermetiq application images to v1.2.1"
     - kind: security

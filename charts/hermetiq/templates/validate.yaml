@@ -350,7 +350,10 @@
   {{- if not (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" (include "hermetiq-core.buildbarnNamespace" .)) -}}
     {{- fail "bootstrap.projectNamespace must name the managed Buildbarn namespace" -}}
   {{- end -}}
-  {{- if eq (include "hermetiq-core.apiServiceAccountName" .) (include "hermetiq-core.serviceAccountName" .) -}}
+  {{- if eq (include "hermetiq-core.apiServiceAccountName" .) "default" -}}
+    {{- fail "worker replacement cannot grant request access to the namespace default service account" -}}
+  {{- end -}}
+  {{- if and (include "hermetiq-core.dedicatedRbeApi" .) (eq (include "hermetiq-core.apiServiceAccountName" .) (include "hermetiq-core.serviceAccountName" .)) -}}
     {{- fail "worker replacement needs a dedicated API service account. Change serviceAccount.name to avoid a collision" -}}
   {{- end -}}
 {{- end -}}

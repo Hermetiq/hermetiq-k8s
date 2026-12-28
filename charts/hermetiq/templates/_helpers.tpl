@@ -283,18 +283,33 @@ true
 {{- default "bep-nats" .Values.serviceAccount.name -}}
 {{- end -}}
 
-{{/* Only the API may submit replacement requests, so opting in gives it its
-     own account. Cloud identity trust is bound to the account name: never move
-     the API without the opt-in. Parentheses keep --reuse-values upgrades from
-     older charts, which lack this key, rendering. */}}
+{{/* Auto-enable the request Role only where the API can already read the
+     fleet. A missing key on --reuse-values upgrades has the same meaning
+     as null. Explicit true keeps the prerequisite checks in validate.yaml. */}}
 {{- define "hermetiq-core.workerReplacementEnabled" -}}
-{{- if (.Values.rbe.workerReplacement).enabled -}}
+{{- $config := .Values.rbe.workerReplacement | default dict -}}
+{{- $rules := .Values.rbac.rules -}}
+{{- $token := .Values.api.automountServiceAccountToken -}}
+{{- if eq $token nil -}}
+  {{- $token = or (not .Values.serviceAccount.create) .Values.serviceAccount.automountServiceAccountToken -}}
+{{- end -}}
+{{- if or $config.enabled (and (eq $config.enabled nil) .Values.rbe.enabled .Values.rbac.enabled $token
+      $rules.configMaps $rules.deployments $rules.pods $rules.rbeFleet $rules.rbeWorkers
+      (or $config.dedicatedServiceAccount (ne (include "hermetiq-core.serviceAccountName" .) "default"))) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/* Changing the API's ServiceAccount changes its cloud identity. Keep that
+     decision separate from granting namespaced request permissions. */}}
+{{- define "hermetiq-core.dedicatedRbeApi" -}}
+{{- if and (.Values.rbe.workerReplacement).dedicatedServiceAccount (include "hermetiq-core.workerReplacementEnabled" .) -}}
 true
 {{- end -}}
 {{- end -}}
 
 {{- define "hermetiq-core.apiServiceAccountName" -}}
-{{- if include "hermetiq-core.workerReplacementEnabled" . -}}
+{{- if include "hermetiq-core.dedicatedRbeApi" . -}}
 {{- printf "%s-rbe-api" .Release.Name -}}
 {{- else -}}
 {{- include "hermetiq-core.serviceAccountName" . -}}

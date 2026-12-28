@@ -41,27 +41,128 @@ tests:
     set:
       rbac.rules.rbeFleet: true
     asserts: *noReplacement
-  # Cloud identity trust is bound to the account name, so moving the API on
-  # upgrade cuts it off from its storage. Only the opt-in may do that.
-  - it: leaves the API identity alone with the RBE page and fleet reads
-    set:
+  - it: grants request access by default without moving the API or duplicating runtime subjects
+    set: &fleet
       rbe.enabled: true
       rbe.accessPolicy.existingConfigMap: policy
       rbac.rules.rbeFleet: true
-    asserts: &unchanged
-      - hasDocuments: {count: 0}
+    asserts: &shared
+      - hasDocuments: {count: 2}
         template: templates/rbe-worker-replacement-rbac.yaml
       - hasDocuments: {count: 1}
         template: templates/serviceaccount.yaml
       - equal: {path: spec.template.spec.serviceAccountName, value: bep-nats}
         template: templates/deployment-api.yaml
-  - it: renders with values saved by a chart that predates the setting
+      - equal:
+          path: rules
+          value: [{apiGroups: [bb.hermetiq.com], resources: [rbeworkerreplacements], verbs: [get, list, create]}]
+        documentIndex: 0
+        template: templates/rbe-worker-replacement-rbac.yaml
+      - equal: &subject
+          path: subjects
+          value: [{kind: ServiceAccount, name: bep-nats, namespace: control}]
+        documentIndex: 1
+        template: templates/rbe-worker-replacement-rbac.yaml
+      - equal: *subject
+        documentIndex: 1
+        template: templates/rbac.yaml
+      - equal: *subject
+        documentIndex: 3
+        template: templates/rbac.yaml
+  - it: handles saved values that predate the worker replacement setting
     set:
-      rbe.enabled: true
-      rbe.accessPolicy.existingConfigMap: policy
-      rbac.rules.rbeFleet: true
+      <<: *fleet
       rbe.workerReplacement: null
-    asserts: *unchanged
+    asserts: *shared
+  - it: keeps the existing account with explicit enablement
+    set:
+      <<: *fleet
+      rbe.workerReplacement.enabled: true
+    asserts: *shared
+  - it: preserves a custom workload identity and its annotation
+    set:
+      <<: *fleet
+      serviceAccount.name: app-storage
+      gcpWorkloadIdentity.enabled: true
+      gcpWorkloadIdentity.serviceAccount: app@example.iam.gserviceaccount.com
+    asserts:
+      - hasDocuments: {count: 1}
+        template: templates/serviceaccount.yaml
+      - equal:
+          path: metadata.annotations["iam.gke.io/gcp-service-account"]
+          value: app@example.iam.gserviceaccount.com
+        template: templates/serviceaccount.yaml
+      - equal: {path: spec.template.spec.serviceAccountName, value: app-storage}
+        template: templates/deployment-api.yaml
+      - equal:
+          path: subjects
+          value: [{kind: ServiceAccount, name: app-storage, namespace: control}]
+        documentIndex: 1
+        template: templates/rbe-worker-replacement-rbac.yaml
+  - it: uses a pre-existing service account without creating one
+    set:
+      <<: *fleet
+      serviceAccount.create: false
+      serviceAccount.name: existing
+    asserts:
+      - hasDocuments: {count: 0}
+        template: templates/serviceaccount.yaml
+      - equal: {path: spec.template.spec.serviceAccountName, value: existing}
+        template: templates/deployment-api.yaml
+      - equal:
+          path: subjects
+          value: [{kind: ServiceAccount, name: existing, namespace: control}]
+        documentIndex: 1
+        template: templates/rbe-worker-replacement-rbac.yaml
+  - it: allows read-only upgrades even with the dedicated account option set
+    set:
+      <<: *fleet
+      rbe.workerReplacement.enabled: false
+      rbe.workerReplacement.dedicatedServiceAccount: true
+    asserts: *noReplacement
+  - it: skips automatic access with incomplete fleet permissions
+    set:
+      <<: *fleet
+      rbac.rules.pods: false
+    asserts: *noReplacement
+  - it: skips automatic access with a disabled API token
+    set:
+      <<: *fleet
+      api.automountServiceAccountToken: false
+    asserts: *noReplacement
+  - it: skips automatic access with a disabled account token
+    set:
+      <<: *fleet
+      serviceAccount.automountServiceAccountToken: false
+    asserts: *noReplacement
+  - it: honors the API token override
+    set:
+      <<: *fleet
+      serviceAccount.automountServiceAccountToken: false
+      api.automountServiceAccountToken: true
+    asserts: *shared
+  - it: leaves externally managed RBAC alone
+    set:
+      <<: *fleet
+      rbac.enabled: false
+    asserts: *noReplacement
+  - it: never grants automatic access to the namespace default account
+    set:
+      <<: *fleet
+      serviceAccount.create: false
+      serviceAccount.name: default
+    template: templates/rbe-worker-replacement-rbac.yaml
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: rejects explicit request access for the namespace default account
+    set:
+      <<: *fleet
+      serviceAccount.name: default
+      rbe.workerReplacement.enabled: true
+    template: templates/validate.yaml
+    asserts:
+      - failedTemplate:
+          errorMessage: worker replacement cannot grant request access to the namespace default service account
   - it: requires the RBE page
     template: templates/validate.yaml
     set:
@@ -107,6 +208,7 @@ tests:
       rbe.accessPolicy.existingConfigMap: policy
       rbe.workerReplacement.enabled: true
       rbac.rules.rbeFleet: true
+      rbe.workerReplacement.dedicatedServiceAccount: true
       serviceAccount.name: ops-rbe-api
     asserts:
       - failedTemplate:
@@ -129,6 +231,7 @@ tests:
       rbe.workerReplacement.enabled: true
       bootstrap.projectNamespace: workers
       rbac.enabled: false
+      rbe.workerReplacement.dedicatedServiceAccount: true
       serviceAccount.create: false
     asserts:
       - hasDocuments:
@@ -141,11 +244,11 @@ tests:
           path: spec.template.spec.serviceAccountName
           value: ops-rbe-api
         template: templates/deployment-api.yaml
-  - it: grants only request access to the API in the release namespace
+  - it: optionally isolates request access on a dedicated API account
     set:
       rbe.enabled: true
       rbe.accessPolicy.existingConfigMap: policy
-      rbe.workerReplacement.enabled: true
+      rbe.workerReplacement.dedicatedServiceAccount: true
       rbac.rules.rbeFleet: true
       serviceAccount.annotations.identity: api-storage
       rbac.rules.leases: false
@@ -201,7 +304,6 @@ tests:
     set:
       rbe.enabled: true
       rbe.accessPolicy.existingConfigMap: policy
-      rbe.workerReplacement.enabled: true
       bootstrap.projectNamespace: workers
       rbac.rules.rbeFleet: true
       rbac.mode: cluster
@@ -226,7 +328,7 @@ tests:
         documentIndex: 1
       - equal:
           path: subjects
-          value: [{kind: ServiceAccount, name: ops-rbe-api, namespace: control}]
+          value: [{kind: ServiceAccount, name: bep-nats, namespace: control}]
         documentIndex: 1
       - equal:
           path: roleRef

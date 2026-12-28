@@ -620,8 +620,8 @@ needs `get` and `list` on pods, `list` on ReplicaSets, `create` on
 `pods/eviction`, `get`, `list`, `watch` and `delete` on `rbeworkerreplacements`
 and `get`, `patch` and `update` on their status. Supply these permissions
 when managing RBAC externally. Restrict request creation to trusted
-administrators and the [RBE Ops API](../hermetiq/README.md#drain-and-replace-a-worker),
-which needs `rbe.workerReplacement.enabled` in the Hermetiq chart.
+administrators and workloads. The [RBE Ops API](../hermetiq/README.md#drain-and-replace-a-worker)
+uses the shared application ServiceAccount by default.
 
 To replace a single Ready pod, use RBE Ops or submit a namespaced request.
 To start a drain, the pool needs two or more desired replicas and a free
@@ -658,7 +658,10 @@ minutes. The operator retains the final status for 24 hours.
 
 The operator verifies ownership and capacity, checks the disruption budget
 and asks the scheduler to stop assigning actions to the selected pod.
-Once all the pod's threads are drained and idle, the operator requests
+If a thread reconnects and can take work again, the operator rechecks
+capacity and the disruption budget before repeating the drain. It waits
+for a complete registration on the expected node and for running actions
+to finish. Once all threads are drained and idle, the operator requests
 eviction even if the pool has scaled down or the other workers are busy.
 Kubernetes still enforces the disruption budget. Success requires a new
 Ready pod to register with the scheduler.

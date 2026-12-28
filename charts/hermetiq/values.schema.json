@@ -2082,6 +2082,9 @@
           "additionalProperties": false,
           "properties": {
             "enabled": {
+              "type": ["boolean", "null"]
+            },
+            "dedicatedServiceAccount": {
               "type": "boolean"
             }
           }

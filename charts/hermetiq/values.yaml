@@ -1205,6 +1205,7 @@ rbac:
     licenseState: true
     # Read-only ReplicaSets, KEDA ScaledObjects, and HPAs for RBE fleet
     # ownership and effective scaler state. Limited to the release namespace.
+    # With RBE enabled, also review the separate rbe.workerReplacement Role.
     rbeFleet: false
 
 # Applied to every pod and container the chart renders. Together they meet the
@@ -1314,12 +1315,13 @@ assistant:
 # endpoint. Keys must be project IDs, not Kubernetes namespace names.
 rbe:
   enabled: false
-  # Lets installation administrators drain and replace a worker pod. Moves the
-  # API to its own ServiceAccount, <release>-rbe-api. Before enabling it, grant
-  # that account any cloud access that bep-nats has through workload identity.
-  # Requires rbac.rules.rbeFleet.
   workerReplacement:
-    enabled: false
+    # null grants the API's existing ServiceAccount get/list/create on replacement
+    # requests when RBE, fleet reads and the API token are enabled. Other users
+    # of that account get the same permission. Set false to omit the Role.
+    enabled: null
+    # Only set true after granting <release>-rbe-api the required cloud access.
+    dedicatedServiceAccount: false
   accessPolicy:
     # Explicit per-project access is required when the RBE page is enabled.
     # Example: {"0": {enabled: true, minimum_role: viewer}}
