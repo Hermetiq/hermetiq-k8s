@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+
+# Match the upstream runner revision to the workers. Override this build
+# argument for a different worker build, including the tag and index digest.
+ARG UPSTREAM_RUNNER_INSTALLER=ghcr.io/buildbarn/bb-runner-installer:20261113T075319Z-f22e022@sha256:9261efdd72fb4e24896450104e04397402856beb5515d5891711877d0b0fc05c
+# The bb-worker-operator commit the launcher is built from.
+ARG REVISION=unknown
+FROM ${UPSTREAM_RUNNER_INSTALLER} AS upstream
+
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS builder
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /workspace
+COPY . .
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
+      go build -mod=readonly -trimpath -ldflags="-s -w" \
+      -o /out/bb_runner_network ./cmd/bb_runner_network \
+    && CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
+      go build -mod=readonly -trimpath -ldflags="-s -w" \
+      -o /out/bb_runner_network_installer ./cmd/bb_runner_network_installer
+
+FROM scratch
+ARG UPSTREAM_RUNNER_INSTALLER
+ARG REVISION
+LABEL org.opencontainers.image.title="bb-runner-network-installer" \
+      org.opencontainers.image.description="Upstream bb_runner_installer plus bb_runner_network for RbeWorker spec.runner.actionNetwork.mode loopback-only" \
+      org.opencontainers.image.source="https://github.com/Hermetiq/hermetiq-k8s" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.base.name="${UPSTREAM_RUNNER_INSTALLER}"
+COPY --from=upstream /app/bb_runner_installer /app/bb_runner_installer
+COPY --from=builder /out/bb_runner_network /app/bb_runner_network
+COPY --from=builder /out/bb_runner_network_installer /app/bb_runner_network_installer
+USER 65534:65534
+ENTRYPOINT ["/app/bb_runner_network_installer"]

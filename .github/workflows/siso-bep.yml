@@ -9,7 +9,7 @@ on:
       - tools/siso-bep/**
       - .github/workflows/siso-bep.yml
   push:
-    branches: [main]
+    branches: [main, develop]
     paths:
       - tools/siso-bep/**
       - .github/workflows/siso-bep.yml

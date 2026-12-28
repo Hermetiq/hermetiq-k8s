@@ -446,6 +446,8 @@ OAUTH2_PROXY_EMAIL_DOMAINS: {{ join "," .Values.dashboard.oauth2Proxy.emailDomai
 {{- if .Values.dashboard.oauth2Proxy.allowedGroups }}
 OAUTH2_PROXY_ALLOWED_GROUPS: {{ join "," .Values.dashboard.oauth2Proxy.allowedGroups | quote }}
 {{- end }}
+{{- /* "-" removes the footer, which names the oauth2-proxy version on every error page. */}}
+OAUTH2_PROXY_FOOTER: "-"
 OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:8888
 OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: {{ .Values.dashboard.oauth2Proxy.insecureOidcAllowUnverifiedEmail | quote }}
 OAUTH2_PROXY_INSECURE_OIDC_SKIP_ISSUER_VERIFICATION: {{ .Values.dashboard.oauth2Proxy.insecureOidcSkipIssuerVerification | quote }}

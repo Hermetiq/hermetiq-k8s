@@ -15,6 +15,17 @@ createNamespace: false
 # with "flag provided but not defined", so change this together with image.tag.
 watchNamespace: ""
 
+# Allow generated pools to opt in with spec.autoscaling.scaleDownProtection.
+# Enabling adds pod list/patch and ReplicaSet list permissions. Scrape the
+# operator's /metrics into the same backend as the pools' KEDA triggers.
+scaleDownProtection:
+  enabled: false
+  # Trusted BuildQueueState gRPC endpoint for all opted-in pools, e.g.
+  # scheduler.buildbarn.svc:8984. Use an address covered by the certificate.
+  schedulerAddress: ""
+  # Empty uses plaintext. For mutual TLS supply ca.crt, tls.crt and tls.key.
+  tlsSecretName: ""
+
 # Limits on what an RbeWorker spec may request (operator v0.3.13 and newer).
 # The operator writes worker Deployments and ScaledObjects with its own
 # credentials, so a spec outside these limits gets Ready=False with reason

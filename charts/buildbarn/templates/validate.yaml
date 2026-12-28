@@ -73,7 +73,23 @@
 {{- fail "scheduler.actionRouter.catchAll.platform.properties are not sorted by name then value (or contain duplicates); the scheduler rejects an unsorted platform and will not start" -}}
 {{- end -}}
 {{- end -}}
+{{/* Background learning limits end up in int32 scheduler fields. Checked
+     whether or not size class analysis is on, so that turning it on later
+     cannot be what reveals a bad value. */}}
+{{- $backgroundLearning := dict "maximumQueuedBackgroundLearningOperations" 0 "backgroundLearningOperationPriority" -2147483648 -}}
+{{- range $name, $minimum := $backgroundLearning -}}
+{{- $value := index $.Values.scheduler.sizeClassAnalysis $name -}}
+{{- if not (kindIs "invalid" $value) -}}
+{{- include "buildbarn.validateInt32" (dict "name" (printf "scheduler.sizeClassAnalysis.%s" $name) "value" $value "minimum" $minimum) -}}
+{{- end -}}
+{{- end -}}
 {{- range $i, $q := $.Values.scheduler.predeclaredPlatformQueues -}}
+{{- range $name, $minimum := $backgroundLearning -}}
+{{- $value := index $q $name -}}
+{{- if not (kindIs "invalid" $value) -}}
+{{- include "buildbarn.validateInt32" (dict "name" (printf "scheduler.predeclaredPlatformQueues[%d].%s" $i $name) "value" $value "minimum" $minimum) -}}
+{{- end -}}
+{{- end -}}
 {{- $keys := list -}}
 {{- range $q.platform -}}
 {{- $keys = append $keys (printf "%s\x00%s" .name .value) -}}
@@ -87,6 +103,28 @@
 {{- if and (index (default (dict) $.Values.configOverrides) $file) (or (eq $file "scheduler.jsonnet") (include "buildbarn.schedulerReloadInterval" $)) -}}
 {{- fail (printf "persistentWorkers.enabled needs the chart's %s, but configOverrides replaces it, so no action would reach the pools. Remove the override, or leave persistentWorkers off and add the route to your file" $file) -}}
 {{- end -}}
+{{- end -}}
+{{- $persistentPools := include "buildbarn.persistentWorkerPools" $ | fromJsonArray -}}
+{{- if and $persistentPools (include "buildbarn.schedulerWithoutPlatformStripping" $) (not (include "buildbarn.upstreamSchedulerImage" $)) -}}
+{{- fail "persistentWorkers.pools requires bb-scheduler v1.2.1-beta.2 or later; v1.2.0-beta.1 can't compare the rest of an action's platform and will not start. Remove images.scheduler from your values to use the chart's default, or set a later tag (and its digest if you pin one), or remove persistentWorkers.pools." -}}
+{{- end -}}
+{{- $seen := dict -}}
+{{- range $i, $p := $persistentPools -}}
+{{- $keys := list -}}
+{{- range $p.platform -}}
+{{- if has .name (list "persistentWorkerKey" "persistentWorkerProtocol") -}}
+{{- fail (printf "persistentWorkers.pools[%d].platform must not contain %s: the scheduler removes it before it compares the platform. List only the action's other properties" $i .name) -}}
+{{- end -}}
+{{- $keys = append $keys (printf "%s\x00%s" .name .value) -}}
+{{- end -}}
+{{- if ne (join "\n" $keys) (join "\n" (uniq (sortAlpha $keys))) -}}
+{{- fail (printf "persistentWorkers.pools[%d].platform properties are not sorted by name then value (or contain duplicates); the scheduler rejects an unsorted platform and will not start" $i) -}}
+{{- end -}}
+{{- $key := printf "%s\n%s" (default "" $p.instanceNamePrefix) (join "\n" $keys) -}}
+{{- if hasKey $seen $key -}}
+{{- fail (printf "persistentWorkers.pools[%d] has the same platform and instanceNamePrefix as persistentWorkers.pools[%d]; the scheduler rejects duplicates and will not start" $i (get $seen $key | int)) -}}
+{{- end -}}
+{{- $_ := set $seen $key $i -}}
 {{- end -}}
 {{- end -}}
 {{- /* configurationReloadInterval, the handover settings and the router that

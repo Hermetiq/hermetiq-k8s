@@ -199,13 +199,13 @@ images:
   # without those features; see "Images" in the README.
   storage:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-storage
-    tag: v1.2.0-beta.1
-    digest: "" # sha256:9a8f43f7939c0a8969cf19d614fca9a1db9a1317b9054e6ba5a07f424ab14ffa
+    tag: v1.2.1-beta.2
+    digest: "" # sha256:7b03c85199d2094129d6714b75d28dba4db8f3177cfdb9832434436b756b6928
     pullPolicy: IfNotPresent
   scheduler:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler
-    tag: v1.2.0-beta.1
-    digest: "" # sha256:73189649ed2daccda8a9f9817bbc215b601f5edba4e99b46dde68846b84655bd
+    tag: v1.2.1-beta.2
+    digest: "" # sha256:7369f305d0d154655e5dd6e87f5a35f450806862fbbb52ae84cfb8ce52320a8f
     pullPolicy: IfNotPresent
   # Default worker and runner-installer images published into the
   # buildbarn-worker-config ConfigMap (workerImage / runnerInstallerImage) so
@@ -213,13 +213,13 @@ images:
   # stay lockstep-aligned with the chart's storage and scheduler protocol.
   worker:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker
-    tag: v1.2.0-beta.1
-    digest: "" # sha256:b1a81805c4a17f3acc84c4b036c500c8b753a3a38e1126da92bdd581bd4d9bab
+    tag: v1.2.1-beta.2
+    digest: "" # sha256:6747b8965622c3d35a8dcdc1eb89d6912cca20dcdbc16d7d588050c7786018ce
     pullPolicy: IfNotPresent
   runnerInstaller:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer
-    tag: v1.2.0-beta.1
-    digest: "" # sha256:388767a04af3dd161ae632c4db3d4ae155dc925ff5ea02ff6b9c411db00e761c
+    tag: v1.2.1-beta.2
+    digest: "" # sha256:0a6c9683f6b96130a99d9658788e1714ae8c250513297e5a4a846c6236e44209
     pullPolicy: IfNotPresent
   browser:
     repository: ghcr.io/buildbarn/bb-browser
@@ -243,8 +243,8 @@ images:
   # Released public image; no imagePullSecret is required.
   grpcCacheProxy:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/grpc-cache-proxy
-    tag: v1.0.2
-    digest: ""
+    tag: v1.2.1
+    digest: "" # sha256:3d0ea7ec33cb45ab776b2afe0f3e53ae2c6acc0509bee7f4eff4178cc8a49088
     pullPolicy: IfNotPresent
   # bb-portal build-event dashboard (portal.enabled). One image: the Go binary
   # serves the embedded web UI, the gRPC-Web APIs, and the BES gRPC endpoint.
@@ -1535,6 +1535,39 @@ scheduler:
       smallerSizeClassExecutionTimeoutMultiplier: 1.5
       minimumExecutionTimeout: 10s
       maximumConvergenceError: 0.002
+    # Background learning, off by default. When the analyzer expects an action
+    # to fail or be too slow on a smaller size class, it runs the action on the
+    # largest class first. With background learning on, after that run succeeds
+    # it runs the action once more on the smaller class to get a timing for it.
+    # The build does not wait for that second run and its result is not cached.
+    # Without these runs the analyzer never learns that such an action fits a
+    # smaller class, and keeps sending it to the largest.
+    #
+    # maximumQueuedBackgroundLearningOperations turns it on: it is how many of
+    # these runs may wait in line per size class. More than that are dropped,
+    # and the action is tried again the next time it runs. 0 is off; the
+    # scheduler's documentation recommends 1000.
+    #
+    # Before you turn it on:
+    # - A worker reports each background run as one more action of the build
+    #   that ran the action first, with that build's queue time. Tools that
+    #   read completed actions, Hermetiq included, then show a queue wait for
+    #   it that contains the whole first run, so a build's queue time totals
+    #   and percentiles rise while workers are idle.
+    # - The runs use slots and count toward the load that scales an RbeWorker
+    #   pool, while they wait and while they run. A lower limit shortens the
+    #   line of waiting runs. It does not cap replicas: that is the pool's
+    #   spec.autoscaling.maxReplicas.
+    #
+    # backgroundLearningOperationPriority is the REv2 priority of the runs. All
+    # of them share workers as one build would. Every 100 lower doubles that
+    # share and every 100 higher halves it.
+    #
+    # Both apply to every predeclared queue with more than one size class while
+    # enabled is true. A queue can set either one itself; see
+    # predeclaredPlatformQueues.
+    maximumQueuedBackgroundLearningOperations: 0
+    backgroundLearningOperationPriority: 0
   # Predeclared platform queues. REQUIRED to serve MULTIPLE size classes for a
   # platform: the scheduler keeps a persistent queue per class so the
   # feedback-driven analyzer + ISCC can route across them (they otherwise
@@ -1546,6 +1579,9 @@ scheduler:
   #                A single-class queue may use [0]. Must match the pools'
   #                runners[].sizeClass.
   #   instanceNamePrefix: optional; defaults to "" (matches all instance names).
+  #   maximumQueuedBackgroundLearningOperations,
+  #   backgroundLearningOperationPriority: optional; this queue's own values
+  #                for the two sizeClassAnalysis settings of the same name.
   # Example:
   #   predeclaredPlatformQueues:
   #     - platform:
@@ -1610,11 +1646,11 @@ scheduler:
       # renewal and handover RPCs remain available until the scheduler exits.
       leaseDurationSeconds: 10
       renewInterval: 2s
-      # Hermetiq's coordinator, released with the scheduler image above.
+      # Hermetiq's coordinator. Its version is separate from the scheduler's.
       image:
         repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinator
-        tag: v1.2.0-beta.1
-        digest: sha256:baadae37b0465af35a2d5c89976494de9f32f825ca54cfaddd14c45b4f2e6617
+        tag: v1.2.1
+        digest: sha256:49ef8f022f588eab7ea2318435199ea368488382da50348072459a6cd4a726f8
         pullPolicy: IfNotPresent
       resources:
         requests:
@@ -1678,8 +1714,9 @@ scheduler:
 # The pools are RbeWorkers like any other; see spec.config.generated.persistentWorkers
 # in bb-worker-operator and custom-values/rbeworkers/optional/persistent-workers.
 # This setting only makes the scheduler send them their actions: the ones that
-# can use a persistent worker go to pool=persistent-workers, and all others go
-# where they went before. Bazel marks these actions with a platform property.
+# can use a persistent worker go to pool=persistent-workers, or to the pool that
+# `pools` lists for their platform, and all others go where they went before.
+# Bazel marks these actions with a platform property.
 # Declare the queue of every such pool in scheduler.predeclaredPlatformQueues,
 # with instanceNamePrefix if the pool is private to a tenant.
 #
@@ -1690,6 +1727,23 @@ scheduler:
 # Experimental: this may change in a future release.
 persistentWorkers:
   enabled: false
+  # Persistent worker pools of their own for actions with a certain platform,
+  # such as a container image. Without an entry, actions run in the shared pool
+  # and in its image, whatever image they ask for.
+  #
+  # `platform` is everything the build puts in exec_properties, without
+  # persistentWorkerKey and persistentWorkerProtocol. It has to match exactly,
+  # including docker:// and the tag, and be sorted by name, then value. The
+  # action then goes to the RbeWorker that announces pool=<pool>. Several
+  # entries can name the same pool. An entry with an instanceNamePrefix only
+  # applies to instance names that start with it.
+  #
+  # Needs bb-scheduler v1.2.1-beta.2 or later; see docs/persistent-workers.md.
+  pools: []
+  #   - platform:
+  #       - name: container-image
+  #         value: docker://registry.example.com/build/ubuntu:24.04
+  #     pool: persistent-workers-ubuntu24-04
 
 browser:
   replicas: 1

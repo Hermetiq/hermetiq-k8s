@@ -45,12 +45,15 @@ cosign verify --key image-signing.pub \
   us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/<image>@sha256:<image-digest>
 ```
 
-The release signing implementation covers `bep-nats`, `grpc-auth-proxy`,
-`grpc-cache-proxy`, `prompt-runtime`, `hermetiq-web-ui`, `bb-worker-operator`,
-and, from `v1.2.0-beta.1`, the Buildbarn chart's default `bb-storage`,
-`bb-scheduler`, `bb-worker` and `bb-runner-installer` images. Key publication does not retroactively sign historical
-versions. Verify the exact digest you deploy. Third-party mirrors and other
-images in the public registry are not covered by that release implementation.
+Release jobs sign `bep-nats`, `grpc-auth-proxy`, `grpc-cache-proxy`,
+`prompt-runtime`, `hermetiq-web-ui`, `bb-worker-operator`, and
+`bb-runner-network-installer`. Signing also covers `bb-scheduler-coordinator`
+from `v1.2.1` and the Buildbarn chart's default `bb-storage`, `bb-scheduler`,
+`bb-worker`, and `bb-runner-installer` images from `v1.2.0-beta.1`.
+
+Verify the exact digest you deploy. Key publication does not retroactively
+sign historical versions. Third-party mirrors and other images in the public
+registry fall outside these release jobs.
 
 Image and chart signatures are separate: a signed chart does not sign the
 container images it references. When mirroring, preserve the image digest and
@@ -66,6 +69,11 @@ source repository, commit and release tag, plus each image's repository, tag,
 SHA-256 manifest digest and immutable reference. The text file lists those
 immutable references. For a multi-platform image, the digest identifies the
 top-level index, not one architecture's child manifest.
+
+For a worker operator release, use the inventory from the
+`bb-worker-operator-image-vX.Y.Z` build. It contains the controller digest and
+the runner network installer index digest for Linux amd64 and arm64. The
+`bb-worker-operator-vX.Y.Z` tag publishes the Helm chart separately.
 
 Every newly published chart includes a public `image-digests.yaml` inventory
 and pins its packaged default values to those digests. This covers optional

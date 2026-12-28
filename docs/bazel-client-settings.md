@@ -409,7 +409,9 @@ from the exit code.
 
 These results are from Bazel 9.2 against a publisher returning each status.
 Bazel prints the status on a line starting with
-`ERROR: The Build Event Protocol upload failed`.
+`ERROR: The Build Event Protocol upload failed`. For a refused token, the
+status ends with the reason; see
+[When the publisher refuses the token](#when-the-publisher-refuses-the-token).
 
 Bazel still writes every event to `--build_event_json_file`, and the
 `BuildFinished` event in that file has the build's own exit code. The example
@@ -418,6 +420,112 @@ build's code when only the upload failed, so a Hermetiq outage doesn't fail
 CI jobs. It keeps 38 or 45 when it can't read the build's result. Bazel still
 waits for its configured retries or timeout, and the wrapper doesn't replay
 events that didn't reach Hermetiq.
+
+### Check before the build
+
+CI can check two things before it starts Bazel: that the publisher is up, and
+that its token may publish to its project. In the commands below,
+`bep.example.com` is the host in `--bes_backend`.
+
+The publisher answers the standard gRPC health check on that host without a
+token. With
+[grpc_health_probe](https://github.com/grpc-ecosystem/grpc-health-probe):
+
+```bash
+grpc_health_probe -addr=bep.example.com:443 -tls
+```
+
+It prints `status: SERVING` and exits 0 when the publisher accepts uploads.
+It reports `SERVING` exactly when the publisher's readiness check passes, and
+`NOT_SERVING` as soon as a Pod starts draining. Anything else, including a
+connection error or an HTTP 502 or 503 from the ingress when no publisher Pod
+is ready, is an outage, not a problem with your token. The check returns
+nothing but that status. To require a token for it, set
+`publisher.env.GRPC_AUTH_PUBLIC_HEALTH_CHECK: "false"`.
+
+To check the token, call `CheckPublishAccess`. It makes the same decision as
+an upload, with the same token checks and project roles, and uploads nothing.
+The public host doesn't serve gRPC reflection, so give `grpcurl` the service
+definition. Save it as `publish_access.proto`:
+
+```proto
+syntax = "proto3";
+package hermetiq.publish.v1;
+
+service PublishAccess {
+  rpc CheckPublishAccess(CheckPublishAccessRequest) returns (CheckPublishAccessResponse);
+}
+
+message CheckPublishAccessRequest {
+  string project_id = 1;
+}
+
+message CheckPublishAccessResponse {
+  string project_id = 1;
+  string user_id = 2;
+}
+```
+
+Then call it with the token from the credential helper Bazel uses:
+
+```bash
+TOKEN=$(echo '{"uri":"https://bep.example.com"}' \
+  | /path/to/credential-helper get \
+  | jq -r '.headers | to_entries[]
+           | select(.key | ascii_downcase == "authorization")
+           | .value[0]' \
+  | sed 's/^[Bb]earer //')
+
+grpcurl -proto publish_access.proto \
+  -H "authorization: Bearer ${TOKEN}" \
+  -d '{"project_id":"my-project"}' \
+  bep.example.com:443 hermetiq.publish.v1.PublishAccess/CheckPublishAccess
+```
+
+On success it prints the project and the user ID the publisher resolved for
+the token, and exits 0. If `project_id` is left out, the publisher uses the
+`x-hermetiq-project-id` header or the project the credential is bound to, as
+it does for an upload. On failure grpcurl prints the code and message and
+exits non-zero:
+
+| Code | Meaning |
+| --- | --- |
+| `UNAUTHENTICATED` | The token is missing, invalid or expired. The message says which. |
+| `PERMISSION_DENIED` | The token is valid but has no role, scope or binding for this project. A project that doesn't exist gives the same answer. |
+| `UNAVAILABLE` | An outage: the publisher is draining, its message stream isn't ready, or it can't reach project authorization. |
+| `INVALID_ARGUMENT` | The project ID is malformed. |
+
+The publisher's HTTP `/live` and `/ready` on port 8008 are for the kubelet.
+Don't route them outside the cluster: `/ready?full=1` returns each check's
+name and error text.
+
+### When the publisher refuses the token
+
+When the publisher refuses an upload or a `CheckPublishAccess` call, the
+status message ends with a reason, for example
+`UNAUTHENTICATED: unauthenticated: the token's signing key is not in this server's key set`.
+Tools can read the same reason from the `google.rpc.ErrorInfo` detail, domain
+`hermetiq.com`. The message never includes anything from the token, such as
+claim values, key IDs, issuer or audience. Other APIs keep the plain
+`unauthenticated` and `permission denied` messages.
+
+| Message ends with | Reason | Usual cause |
+| --- | --- | --- |
+| no credential was sent | `NO_CREDENTIAL` | No credential helper for the build-event host, or it returned no header |
+| more than one credential was sent | `MULTIPLE_CREDENTIALS` | A bearer token and another credential, such as a client certificate or a `--remote_header` token, both reached the publisher |
+| the credential is not a well-formed JWT | `MALFORMED_TOKEN` | The header holds an opaque or truncated token |
+| this server does not accept the token's issuer | `ISSUER_NOT_ACCEPTED` | The token comes from another tenant or identity provider |
+| this server does not accept the token's audience | `AUDIENCE_NOT_ACCEPTED` | The token was requested for another API, for example the dashboard |
+| the token's signing key is not in this server's key set | `UNKNOWN_SIGNING_KEY` | The token was issued for another API, or the app registration signs with its own keys (claims mapping), which aren't in the published key set |
+| the token's signature or algorithm is not accepted | `SIGNATURE_INVALID` | The token was altered, or signed with an algorithm the profile doesn't allow |
+| the token has expired | `TOKEN_EXPIRED` | A cached token past its lifetime, or a wrong clock on the runner |
+| the token is not valid yet | `TOKEN_NOT_YET_VALID` | Clock skew between the runner or identity provider and the cluster |
+| the token has no "…" claim | `MISSING_CLAIM` | The identity provider doesn't send a claim the profile requires, such as `oid`, or Entra's `idtyp` optional claim |
+| the token could not be verified | `TOKEN_NOT_VERIFIED` | Any other verification failure; the publisher log has the detail |
+| the token lacks the required scope or app role | `TOKEN_TYPE_NOT_ACCEPTED` | A user token without the delegated scope, or an application token without the app role, such as `Bep.Publish.All` |
+| this credential is bound to a different project | `BOUND_TO_OTHER_PROJECT` | A project-bound credential, often one cached by a long-running Bazel server, used for another project |
+| this credential does not allow publishing build events | `CREDENTIAL_SCOPE` | A machine credential without build-event write scope |
+| no role on this project allows publishing build events | `NO_PROJECT_ROLE` | No role that allows uploads on this project, or the wrong project ID |
 
 ## Gateways in between
 
