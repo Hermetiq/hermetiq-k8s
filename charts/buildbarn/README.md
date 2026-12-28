@@ -1911,7 +1911,19 @@ attached. The result is an open read cache with authenticated writes, which is
 what most deployments want.
 
 If you want reads closed too, set `frontend.jwks.allowAnonymous: false`. The
-frontend then requires the JWT arm alone. Before doing it, check every caller.
+public address, `frontend-grpc`, then requires the JWT arm alone.
+`frontend-internal` still needs no token, so Hermetiq and other in-cluster
+readers keep working. They reach the frontend on container port `8979` and can
+read, not write or execute.
+
+They get the metadata `private.internal: true`. If you set a read authorizer to
+`custom`, accept it there, as `custom-values/buildbarn-values-entra.yaml` does,
+or those callers are refused. Never route `frontend-internal` externally. With
+`frontend.internalService.enabled: false`, no port skips the token. Turning
+`allowAnonymous` off or on moves the container port behind `frontend-internal`,
+so its callers can fail until the frontend rollout finishes.
+
+Before closing reads, check every public caller.
 `bb-browser` reads CAS through the frontend, so give it a token with
 `browser.backendAuth.oauth2` (OAuth2 client credentials, the secret from an
 existing Secret; the browser then dials the frontend's public TLS address,
@@ -4211,7 +4223,7 @@ either in the release through `extraObjects` or alongside it.
   as well.
 - NetworkPolicy ports are pod ports. Through `frontend-internal` callers
   reach the frontend container on `8980`, or on `8979` with
-  `frontend.remoteAuthentication.enabled`. Through `frontend-grpc` with
+  `frontend.remoteAuthentication.enabled` or `frontend.jwks.allowAnonymous: false`. Through `frontend-grpc` with
   `frontend.grpcCacheProxy.enabled` they reach the proxy sidecar on
   `frontend.grpcCacheProxy.port` (default `50081`). With
   `frontend.remoteAuthentication.enabled` they reach the frontend on

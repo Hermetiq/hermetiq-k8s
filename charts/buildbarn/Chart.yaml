@@ -30,6 +30,8 @@ annotations:
       description: "The optional frontend.grpcCacheProxy sidecar defaults to grpc-cache-proxy v1.2.1, with patched dependencies. It also stops accepting a service account token as soon as the token expires"
     - kind: added
       description: "frontend.remoteAuthentication, off by default, authenticates clients through a gRPC service you run, using Buildbarn's remote authentication policy. Your service sees the request headers you list, and Buildbarn's authorizers use the metadata it returns"
+    - kind: fixed
+      description: "With frontend.jwks.allowAnonymous set to false, frontend-internal needs no token again, so Hermetiq and other in-cluster callers can read the cache but not write or execute. frontend-grpc still requires a token. If your read authorizers are custom, accept private.internal in them, or these callers are refused. To require a token everywhere, set frontend.internalService.enabled to false"
     - kind: changed
       description: "With browser.oauth2Proxy.existingConfigMap set to \"\", the browser sign-in proxy's error pages no longer show the oauth2-proxy name and version, and the browser restarts once on upgrade"
 keywords:

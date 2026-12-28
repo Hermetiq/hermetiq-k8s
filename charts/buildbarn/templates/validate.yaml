@@ -422,6 +422,9 @@
 {{- fail "frontend.internalService.enabled must be true when frontend.grpcCacheProxy.enforceAuth=true and bb-browser is enabled: bb-browser reads CAS through the frontend without proxy credentials and cannot use the authenticated frontend-grpc fallback" -}}
 {{- end -}}
 {{- end -}}
+{{- if and .Values.frontend.grpcCacheProxy.enabled (include "buildbarn.frontendJwtClients" .) (eq (int .Values.frontend.grpcCacheProxy.port) 8979) -}}
+{{- fail "frontend.grpcCacheProxy.port can't be 8979 when frontend.jwks.allowAnonymous=false: the frontend serves frontend-internal on that port" -}}
+{{- end -}}
 {{- $remoteAuth := .Values.frontend.remoteAuthentication -}}
 {{- if $remoteAuth.enabled -}}
 {{- if .Values.frontend.grpcCacheProxy.enabled -}}

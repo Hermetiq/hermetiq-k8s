@@ -34,15 +34,16 @@ README says, so it does not vouch for what these two read. */}}
 {{- fail "frontend.jwks.allowAnonymous=false needs browser.backendAuth.oauth2.enabled: bb-browser reads CAS through the frontend and would otherwise be refused every read" }}
 {{- end }}
 {{- end }}
-{{- /* Under remote authentication this server takes calls without a token, so
-it exists only while frontend-internal does. */}}
+{{- /* When clients must authenticate, the first server takes calls without a
+token, so it exists only while frontend-internal does. */}}
 {{- $remote := .Values.frontend.remoteAuthentication }}
+{{- $jwtClients := include "buildbarn.frontendJwtClients" . }}
 
 {
   grpcServers: [{{ if or (not $remote.enabled) .Values.frontend.internalService.enabled }}{
     listenAddresses: [':{{ include "buildbarn.frontendInternalTargetPort" . }}'],
     stopGracefully: true,
-    {{- if .Values.frontend.jwks.enabled }}
+    {{- if and .Values.frontend.jwks.enabled (not $jwtClients) }}
     {{- $anonymous := ne (toString .Values.frontend.jwks.allowAnonymous) "false" }}
     authenticationPolicy: {
       {{- if $anonymous }}
@@ -50,32 +51,7 @@ it exists only while frontend-internal does. */}}
         policies: [
           {
       {{- end }}
-            jwt: {
-              jwksFile: '/etc/buildbarn/jwks/{{ .Values.frontend.jwks.configMapKey }}',
-              maximumCacheSize: 1000,
-              cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
-              claimsValidationJmespathExpression: { expression:
-                {{- $expr := .Values.frontend.jwks.claimsValidationExpression -}}
-                {{- $issuer := .Values.frontend.jwks.issuer -}}
-                {{- $audience := .Values.frontend.jwks.audience -}}
-                {{- if $expr }}
-                {{ $expr | quote }}
-                {{- else if and $issuer $audience }}
-                {{ printf "payload.iss == '%s' && contains(to_array(payload.aud), '%s')" (replace "'" "\\'" $issuer) (replace "'" "\\'" $audience) | quote }}
-                {{- else if $issuer }}
-                {{ printf "payload.iss == '%s'" (replace "'" "\\'" $issuer) | quote }}
-                {{- else if $audience }}
-                {{ printf "contains(to_array(payload.aud), '%s')" (replace "'" "\\'" $audience) | quote }}
-                {{- else }}
-                '`true`'
-                {{- end }}
-              },
-              {{- with .Values.frontend.jwks.metadataExtractionExpression }}
-              metadataExtractionJmespathExpression: { expression: {{ . | quote }} },
-              {{- else }}
-              metadataExtractionJmespathExpression: { expression: '{ "private": { "canWriteToCache": `true` }}' },
-              {{- end }}
-            },
+            {{ include "buildbarn.frontendJwtPolicy" . | nindent 12 | trim }}
       {{- if $anonymous }}
           },
           { allow: {} },
@@ -83,7 +59,7 @@ it exists only while frontend-internal does. */}}
       },
       {{- end }}
     },
-    {{- else if .Values.frontend.remoteAuthentication.enabled }}
+    {{- else if or $jwtClients $remote.enabled }}
     // In-cluster callers need no token. Authorizers tell them apart by this.
     authenticationPolicy: { allow: { private: { internal: true } } },
     {{- else }}
@@ -99,22 +75,26 @@ it exists only while frontend-internal does. */}}
       },
     },
     {{- end }}
-  }{{ if $remote.enabled }}, {{ end }}{{ end }}{{ if $remote.enabled }}{
+  }{{ if or $jwtClients $remote.enabled }}, {{ end }}{{ end }}{{ if or $jwtClients $remote.enabled }}{
     // Clients, through the frontend-grpc Service. 8980 is always one of the
     // ports: without this option frontend-grpc targets it, so a rollout that
     // turns the option off never sends clients to a port that needs no token.
-    listenAddresses: [':8980'{{ if ne (int $remote.port) 8980 }}, ':{{ int $remote.port }}'{{ end }}],
+    listenAddresses: [':8980'{{ if and $remote.enabled (ne (int $remote.port) 8980) }}, ':{{ int $remote.port }}'{{ end }}],
     stopGracefully: true,
     // gRPC's default closes connections that send keepalive pings more often
     // than every 5 minutes, which clients and gateways commonly do.
     keepaliveEnforcementPolicy: { minTime: '5s' },
     authenticationPolicy: {
+      {{- if $jwtClients }}
+      {{ include "buildbarn.frontendJwtPolicy" . | nindent 6 | trim }}
+      {{- else }}
       remote: {
         headers: {{ $remote.headers | toJson }},
         endpoint: {{ $remote.endpoint | toJson }},
         maximumCacheSize: {{ int64 $remote.maximumCacheSize }},
         cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
       },
+      {{- end }}
     },
     {{- if .Values.frontend.tracingAttributes.actionCacheDigests.enabled }}
     tracing: {
@@ -237,7 +217,9 @@ it exists only while frontend-internal does. */}}
     {{- fail "frontend.contentAddressableStorage.getAuthorizer.mode must be one of allow, deny, custom" }}
     {{- end }}
     putAuthorizer: {
-      {{- if eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "allow" }}
+      {{- if and $jwtClients (eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "allow") }}
+      jmespathExpression: { expression: 'authenticationMetadata.private.internal != `true`' },
+      {{- else if eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "allow" }}
       allow: {},
       {{- else if eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "deny" }}
       deny: {},
@@ -280,7 +262,9 @@ it exists only while frontend-internal does. */}}
     {{- fail "frontend.actionCache.getAuthorizer.mode must be one of allow, deny, custom" }}
     {{- end }}
     putAuthorizer: {
-      {{- if eq .Values.frontend.actionCache.putAuthorizer.mode "allow" }}
+      {{- if and $jwtClients (eq .Values.frontend.actionCache.putAuthorizer.mode "allow") }}
+      jmespathExpression: { expression: 'authenticationMetadata.private.internal != `true`' },
+      {{- else if eq .Values.frontend.actionCache.putAuthorizer.mode "allow" }}
       allow: {},
       {{- else if eq .Values.frontend.actionCache.putAuthorizer.mode "deny" }}
       deny: {},
@@ -296,7 +280,9 @@ it exists only while frontend-internal does. */}}
     },
   },
   executeAuthorizer: {
-    {{- if eq .Values.frontend.executeAuthorizer.mode "allow" }}
+    {{- if and $jwtClients (eq .Values.frontend.executeAuthorizer.mode "allow") }}
+    jmespathExpression: { expression: 'authenticationMetadata.private.internal != `true`' },
+    {{- else if eq .Values.frontend.executeAuthorizer.mode "allow" }}
     allow: {},
     {{- else if eq .Values.frontend.executeAuthorizer.mode "deny" }}
     deny: {},

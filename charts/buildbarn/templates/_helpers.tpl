@@ -738,8 +738,48 @@ needs frontend-internal once frontend-grpc asks for authentication.
 {{- if and (include "buildbarn.browserRuns" .) (not $oauth2.enabled) (not (index (default (dict) .Values.configOverrides) "browser.jsonnet")) -}}true{{- end -}}
 {{- end -}}
 
+{{/*
+"true" when every client must have a JWT but frontend-internal's callers don't.
+The frontend then serves them apart, because Hermetiq dials frontend-internal
+without a token.
+*/}}
+{{- define "buildbarn.frontendJwtClients" -}}
+{{- $jwks := .Values.frontend.jwks -}}
+{{- if and $jwks.enabled (eq (toString $jwks.allowAnonymous) "false") .Values.frontend.internalService.enabled (not (index (default (dict) .Values.configOverrides) "frontend.jsonnet")) -}}true{{- end -}}
+{{- end -}}
+
+{{/* Buildbarn's JWT authentication policy. */}}
+{{- define "buildbarn.frontendJwtPolicy" -}}
+jwt: {
+  jwksFile: '/etc/buildbarn/jwks/{{ .Values.frontend.jwks.configMapKey }}',
+  maximumCacheSize: 1000,
+  cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+  claimsValidationJmespathExpression: { expression:
+    {{- $expr := .Values.frontend.jwks.claimsValidationExpression -}}
+    {{- $issuer := .Values.frontend.jwks.issuer -}}
+    {{- $audience := .Values.frontend.jwks.audience -}}
+    {{- if $expr }}
+    {{ $expr | quote }}
+    {{- else if and $issuer $audience }}
+    {{ printf "payload.iss == '%s' && contains(to_array(payload.aud), '%s')" (replace "'" "\\'" $issuer) (replace "'" "\\'" $audience) | quote }}
+    {{- else if $issuer }}
+    {{ printf "payload.iss == '%s'" (replace "'" "\\'" $issuer) | quote }}
+    {{- else if $audience }}
+    {{ printf "contains(to_array(payload.aud), '%s')" (replace "'" "\\'" $audience) | quote }}
+    {{- else }}
+    '`true`'
+    {{- end }}
+  },
+  {{- with .Values.frontend.jwks.metadataExtractionExpression }}
+  metadataExtractionJmespathExpression: { expression: {{ . | quote }} },
+  {{- else }}
+  metadataExtractionJmespathExpression: { expression: '{ "private": { "canWriteToCache": `true` }}' },
+  {{- end }}
+},
+{{- end -}}
+
 {{- define "buildbarn.frontendInternalTargetPort" -}}
-{{- if .Values.frontend.remoteAuthentication.enabled }}8979{{ else }}8980{{ end -}}
+{{- if or .Values.frontend.remoteAuthentication.enabled (include "buildbarn.frontendJwtClients" .) }}8979{{ else }}8980{{ end -}}
 {{- end -}}
 
 {{- define "buildbarn.frontendGrpcTargetPort" -}}

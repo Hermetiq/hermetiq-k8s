@@ -107,8 +107,10 @@ directly, so its web UI must sit behind sign-in: the chart requires
 `browser.oauth2Proxy.enabled` when anonymous access is off.
 
 **Hermetiq's cache reader.** Hermetiq reads build logs and profiles from the
-cache. In each project's settings, configure the RPC client's OAuth2 client
-credentials with an application assigned `Cache.Read`: token URL
+cache. In the same cluster it uses `frontend-internal:8980`, which needs no
+token, so there is nothing to set up. Only if Hermetiq reads through the public
+address, configure the RPC client's OAuth2 client credentials in each project's
+settings with an application assigned `Cache.Read`: token URL
 `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token`, scope
 `api://<buildbarn-api-client-id>/.default`.
 
@@ -166,7 +168,9 @@ the tenant. If the installation already used Entra through generic OIDC keyed
 on `sub`, user IDs change when you switch.
 
 In the Buildbarn values, `frontend.jwks.allowAnonymous: false` makes a valid
-token mandatory. The claims expression checks the issuer, tenant, audience,
+token mandatory on the public address. In-cluster callers of `frontend-internal`
+need none and can only read; the read authorizers admit them through
+`private.internal`. The claims expression checks the issuer, tenant, audience,
 token version and type, and the metadata expression turns app roles into the
 read, write and execute permissions the authorizers check. Buildbarn reads keys
 from a file, and Entra rotates them, so keep `frontend.jwks.sync` on.

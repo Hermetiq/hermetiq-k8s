@@ -1128,7 +1128,9 @@ frontend:
     # signed JWT, or write your own JMESPath to validate additional claims.
     claimsValidationExpression: ""
     # Accept requests without a valid token as anonymous. true keeps the
-    # default `any: [jwt, allow]` policy; false makes a valid JWT mandatory.
+    # default `any: [jwt, allow]` policy; false makes a valid JWT mandatory on
+    # frontend-grpc, the public address. frontend-internal never needs a token:
+    # its callers get `private.internal: true` and can read, not write or execute.
     # Anonymous callers carry no authentication metadata, so authorizers that
     # read it refuse them either way. false requires enabled: true and
     # browser.backendAuth.oauth2.

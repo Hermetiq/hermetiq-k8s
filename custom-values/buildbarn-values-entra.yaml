@@ -10,7 +10,8 @@
 frontend:
   jwks:
     enabled: true
-    # Every request needs a valid Entra token. Anonymous clients stop working.
+    # Every request to the public address needs a valid Entra token. In-cluster
+    # callers of frontend-internal need none and can only read.
     allowAnonymous: false
     # bb-storage reads keys from a file, and Entra rotates them, so keep the
     # sync job on.
@@ -40,20 +41,22 @@ frontend:
         "read": contains(type(payload.roles) == 'array' && payload.roles || `[]`, 'Cache.Read'),
         "write": contains(type(payload.roles) == 'array' && payload.roles || `[]`, 'Cache.Write'),
         "execute": contains(type(payload.roles) == 'array' && payload.roles || `[]`, 'Remote.Execute')}}
+  # `internal` marks callers of frontend-internal, such as Hermetiq. They need no
+  # token, and may read but not write or execute.
   contentAddressableStorage:
     getAuthorizer:
       mode: custom
-      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.read == `true`' },"
+      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.internal == `true` || authenticationMetadata.private.read == `true`' },"
     findMissingAuthorizer:
       mode: custom
-      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.read == `true`' },"
+      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.internal == `true` || authenticationMetadata.private.read == `true`' },"
     putAuthorizer:
       mode: custom
       custom: "jmespathExpression: { expression: 'authenticationMetadata.private.write == `true`' },"
   actionCache:
     getAuthorizer:
       mode: custom
-      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.read == `true`' },"
+      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.internal == `true` || authenticationMetadata.private.read == `true`' },"
     putAuthorizer:
       mode: custom
       custom: "jmespathExpression: { expression: 'authenticationMetadata.private.write == `true`' },"
