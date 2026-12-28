@@ -1982,22 +1982,27 @@ own instance name.
 
 - **Set the authorizers too.** They default to `allow`, which lets every
   authenticated client read, write and execute.
-- **Two ports.** Clients come in through `frontend-grpc`, which now points at
-  `remoteAuthentication.port` (default `50081`). The frontend's port `8980` needs
-  no authentication and stays reachable in the cluster through
-  `frontend-internal`. Its callers get `private.internal: true`, so the authorizers
-  above let them read but not write or execute. Never route `frontend-internal`
-  externally.
+- **In-cluster callers.** Clients come in through `frontend-grpc` and always need
+  authentication. Callers of `frontend-internal` don't. They get
+  `private.internal: true`, so the authorizers above let them read but not write
+  or execute. Never route `frontend-internal` externally.
 - **When the service fails.** Buildbarn refuses a request it can't get an answer
   for, unless it still holds one from earlier. The service sets how long each
   answer may be reused with `cache_expiration_time`.
 - **bb-portal and Remote Asset** read storage directly, so this doesn't protect
   what they serve. Give them their own sign-in or keep them inside the cluster.
-  bb-browser reads the Action Cache the same way, so closing reads still requires
-  `browser.oauth2Proxy.enabled`.
-- **Moving from `grpcCacheProxy`.** Set `remoteAuthentication.port` to the proxy's
-  port. During the rollout old Pods then keep authenticating clients through the
-  proxy. The two can't be enabled together, and neither can `frontend.jwks`.
+  bb-browser reads the Action Cache the same way, so it needs
+  `browser.oauth2Proxy.enabled` or a [sign-in sidecar of your own](#custom-auth-sidecar-hook),
+  or `browser.replicas: 0`.
+- **Turning it on.** `remoteAuthentication.port` is where `frontend-grpc` sends
+  clients, and old Pods must already serve it or they refuse clients until they
+  are replaced. Set it to `8980`, or to the proxy's port (default `50081`) when
+  you move from `grpcCacheProxy`. Never use `8980` in that move, because old Pods
+  serve it without a token. The option can't be combined with `grpcCacheProxy` or
+  `frontend.jwks`.
+- **Turning it on or off** also moves the container port behind
+  `frontend-internal`, so bb-browser can fail to load commands, files and logs
+  until the frontend rollout finishes.
 
 ### CAS read efficiency
 
@@ -4203,7 +4208,8 @@ either in the release through `extraObjects` or alongside it.
   load from storage. Admit any other in-cluster client of `frontend-internal`
   as well.
 - NetworkPolicy ports are pod ports. Through `frontend-internal` callers
-  reach the frontend container on `8980`. Through `frontend-grpc` with
+  reach the frontend container on `8980`, or on `8979` with
+  `frontend.remoteAuthentication.enabled`. Through `frontend-grpc` with
   `frontend.grpcCacheProxy.enabled` they reach the proxy sidecar on
   `frontend.grpcCacheProxy.port` (default `50081`). With
   `frontend.remoteAuthentication.enabled` they reach the frontend on

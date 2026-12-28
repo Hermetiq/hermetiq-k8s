@@ -1186,10 +1186,11 @@ frontend:
           memory: 128Mi
   # Asks a gRPC service of yours who each client is, using Buildbarn's `remote`
   # authentication policy. The service implements
-  # buildbarn.auth.Authentication/Authenticate. When enabled, the frontend opens
-  # a second port that needs this authentication and frontend-grpc points at it.
-  # Port 8980 stays open to in-cluster callers through internalService; they get
-  # the metadata `private.internal: true`.
+  # buildbarn.auth.Authentication/Authenticate. When enabled, clients need this
+  # authentication on container port 8980 and on `port` below, which
+  # frontend-grpc points at. In-cluster callers of internalService need none:
+  # the frontend serves them on container port 8979, with the metadata
+  # `private.internal: true`.
   #
   # This only establishes who is calling. The authorizers below default to
   # `allow`, so set them to `custom` to check the metadata your service returns,
@@ -1198,10 +1199,10 @@ frontend:
   # grpcCacheProxy.
   remoteAuthentication:
     enabled: false
-    # Port the frontend listens on for authenticated clients. The frontend-grpc
-    # Service port stays 8980. When moving from grpcCacheProxy, keep the proxy's
-    # port: old Pods then keep authenticating through the proxy during the
-    # rollout.
+    # Container port that frontend-grpc sends clients to. The Service port stays
+    # 8980. Match what the running Pods already serve, so that clients keep
+    # working during the rollout: the proxy's port when moving from
+    # grpcCacheProxy, otherwise 8980.
     port: 50081
     # Request headers sent to the service.
     headers:
@@ -1338,7 +1339,8 @@ frontend:
       enabled: true
   # Optional ClusterIP Service for trusted in-cluster clients that need to
   # bypass the grpc-cache-proxy. This Service always targets the Buildbarn
-  # frontend container on port 8980, even when grpcCacheProxy.enabled=true.
+  # frontend container, even when grpcCacheProxy.enabled=true: on port 8980, or
+  # 8979 when remoteAuthentication.enabled=true.
   # It performs no authentication and does not emit grpc-cache-proxy events;
   # do not attach an external route to it. bb-browser reads CAS through it;
   # when it is disabled bb-browser dials frontend-grpc:8980 instead.

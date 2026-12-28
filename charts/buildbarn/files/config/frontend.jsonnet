@@ -2,17 +2,17 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "f
 
 {
   grpcServers: [{
-    listenAddresses: [':8980'],
+    listenAddresses: [':{{ include "buildbarn.frontendInternalTargetPort" . }}'],
     stopGracefully: true,
-    {{- /* Reads are closed when tokens are mandatory or a read authorizer is
-    anything but allow. bb-browser, bb-portal and Remote Asset read storage
+    {{- /* Reads are closed when tokens are mandatory, a service decides who
+    may connect, or a read authorizer is anything but allow. bb-browser, bb-portal and Remote Asset read storage
     directly, past the frontend's authentication and authorizers. */}}
     {{- $anonymousOff := eq (toString .Values.frontend.jwks.allowAnonymous) "false" }}
     {{- if and $anonymousOff (not .Values.frontend.jwks.enabled) }}
     {{- fail "frontend.jwks.allowAnonymous=false needs frontend.jwks.enabled=true; without it the frontend accepts every request" }}
     {{- end }}
     {{- $closedByJWT := and .Values.frontend.jwks.enabled $anonymousOff }}
-    {{- $closedReads := $closedByJWT }}
+    {{- $closedReads := or $closedByJWT .Values.frontend.remoteAuthentication.enabled }}
     {{- range (list (default dict .Values.frontend.contentAddressableStorage.getAuthorizer) (default dict .Values.frontend.contentAddressableStorage.findMissingAuthorizer) (default dict (default dict .Values.frontend.actionCache).getAuthorizer)) }}
     {{- if has (default "allow" .mode) (list "deny" "custom") }}{{- $closedReads = true }}{{- end }}
     {{- end }}
@@ -22,8 +22,8 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "f
     {{- end }}
     {{- end }}
     {{- if $closedReads }}
-    {{- if not .Values.browser.oauth2Proxy.enabled }}
-    {{- fail "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) need browser.oauth2Proxy.enabled: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in" }}
+    {{- if and (gt (int .Values.browser.replicas) 0) (not .Values.browser.oauth2Proxy.enabled) (not .Values.browser.service.targetPortOverride) }}
+    {{- fail "closed reads (frontend.jwks.allowAnonymous=false, frontend.remoteAuthentication.enabled or a read authorizer other than allow) need browser.oauth2Proxy.enabled, browser.service.targetPortOverride for a sign-in sidecar of your own, or browser.replicas=0: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in" }}
     {{- end }}
     {{- /* Remote authentication guards the frontend's client port only, as the
     README says, so it does not vouch for what these two read. */}}
@@ -94,8 +94,10 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "f
     },
     {{- end }}
   }{{ if .Values.frontend.remoteAuthentication.enabled }}{{ $remote := .Values.frontend.remoteAuthentication }}, {
-    // The client port, behind the frontend-grpc Service.
-    listenAddresses: [':{{ int $remote.port }}'],
+    // Clients, through the frontend-grpc Service. 8980 is always one of the
+    // ports: without this option frontend-grpc targets it, so a rollout that
+    // turns the option off never sends clients to a port that needs no token.
+    listenAddresses: [':8980'{{ if ne (int $remote.port) 8980 }}, ':{{ int $remote.port }}'{{ end }}],
     stopGracefully: true,
     // gRPC's default closes connections that send keepalive pings more often
     // than every 5 minutes, which clients and gateways commonly do.

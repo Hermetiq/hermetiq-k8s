@@ -133,7 +133,7 @@ tests:
       frontend.jwks.audience: bb-app
     asserts:
       - failedTemplate:
-          errorMessage: "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) need browser.oauth2Proxy.enabled: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in"
+          errorMessage: "closed reads (frontend.jwks.allowAnonymous=false, frontend.remoteAuthentication.enabled or a read authorizer other than allow) need browser.oauth2Proxy.enabled, browser.service.targetPortOverride for a sign-in sidecar of your own, or browser.replicas=0: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in"
 
   - it: refuses reads closed by an authorizer while the browser UI has no sign-in
     template: templates/configmaps.yaml
@@ -141,7 +141,7 @@ tests:
       frontend.actionCache.getAuthorizer.mode: deny
     asserts:
       - failedTemplate:
-          errorMessage: "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) need browser.oauth2Proxy.enabled: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in"
+          errorMessage: "closed reads (frontend.jwks.allowAnonymous=false, frontend.remoteAuthentication.enabled or a read authorizer other than allow) need browser.oauth2Proxy.enabled, browser.service.targetPortOverride for a sign-in sidecar of your own, or browser.replicas=0: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in"
 
   - it: refuses closed reads alongside bb-portal
     template: templates/configmaps.yaml
