@@ -623,10 +623,10 @@ when managing RBAC externally. Restrict request creation to trusted
 administrators and the [RBE Ops API](../hermetiq/README.md#drain-and-replace-a-worker).
 
 To replace a single Ready pod, use RBE Ops or submit a namespaced request.
-The pool needs two or more desired replicas and a free scheduler slot on a
-Ready peer. The operator checks a single scheduler snapshot, so the queue
-can have at most 1,024 registered threads. Set `ns`, `pool` and `pod` to the
-inspected target.
+To start a drain, the pool needs two or more desired replicas and a free
+scheduler slot on a Ready peer. The operator checks a single scheduler
+snapshot, so the queue can have at most 1,024 registered threads. Set `ns`,
+`pool` and `pod` to the inspected target.
 
 ```bash
 ns=buildbarn
@@ -657,10 +657,17 @@ minutes. The operator retains the final status for 24 hours.
 
 The operator verifies ownership and capacity, checks the disruption budget
 and asks the scheduler to stop assigning actions to the selected pod.
-It waits for running actions to finish before requesting eviction. Success
-requires a new Ready pod to register with the scheduler. If the request
-fails, inspect its `status.message` and the pod's scheduler registrations
-before retrying. A drained pod can remain present if eviction fails.
+Once all the pod's threads are drained and idle, the operator requests
+eviction even if the pool has scaled down or the other workers are busy.
+Kubernetes still enforces the disruption budget. Success requires a new
+Ready pod to register with the scheduler.
+
+If eviction stays blocked until the request times out, the pod can remain
+Ready but drained. Check the disruption budget and `status.message`. If the
+same pod is still present, submit a new request with its original UID using
+the command above. The operator recognizes a fully drained pod, waits for
+any remaining actions to finish and retries eviction without starting
+another drain. This also works when only one replica remains.
 
 ### Docker-capable workers
 

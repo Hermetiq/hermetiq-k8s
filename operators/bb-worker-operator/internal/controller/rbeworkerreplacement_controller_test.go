@@ -82,11 +82,14 @@ func (f *replacementFixture) evict(ctx context.Context, c client.Client, sub str
 		*e.DeleteOptions.Preconditions.UID != f.target.UID {
 		f.t.Fatal("eviction not bound to target")
 	}
-	if len(e.DeleteOptions.DryRun) > 0 {
+	dryRun := len(e.DeleteOptions.DryRun) > 0
+	if dryRun {
 		f.preflights++
-		if f.blocked {
-			return errors.New("disruption budget")
-		}
+	}
+	if f.blocked {
+		return apierrors.NewTooManyRequests("disruption budget", 1)
+	}
+	if dryRun {
 		return nil
 	}
 	f.evictions++
@@ -157,9 +160,7 @@ func TestReplacementRecovery(t *testing.T) {
 		f.step(draining, false) // Drained but one thread is still executing.
 		f.threads[1].CurrentOperation = nil
 		f.threads[2].CurrentOperation = &bqs.OperationState{}
-		f.step(draining, false) // The spare was assigned work.
-		f.threads[2].CurrentOperation = nil
-		f.step(replacing, false)
+		f.step(replacing, false) // The peer is now fully busy, but the target is already drained.
 		if f.drains != 1 || f.evictions != 0 {
 			t.Fatal("duplicate drain or early eviction")
 		}
@@ -188,6 +189,112 @@ func TestReplacementRecovery(t *testing.T) {
 	}
 }
 
+func (f *replacementFixture) setOneReplica() {
+	f.t.Helper()
+	ctx := f.t.Context()
+	d := &appsv1.Deployment{}
+	if err := f.client.Get(ctx, client.ObjectKeyFromObject(f.deployment), d); err != nil {
+		f.t.Fatal(err)
+	}
+	d.Spec.Replicas = int32Ptr(1)
+	if err := f.client.Update(ctx, d); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *replacementFixture) scaleDown() {
+	f.t.Helper()
+	f.setOneReplica()
+	if err := f.client.Delete(f.t.Context(), f.peer); err != nil {
+		f.t.Fatal(err)
+	}
+	f.threads = f.threads[:2]
+}
+
+func TestReplacementCapacityBeforeDrain(t *testing.T) {
+	for name, change := range map[string]func(*replacementFixture){
+		"scale down": (*replacementFixture).setOneReplica, // Peer still present during scale-down.
+		"busy peer":  func(f *replacementFixture) { f.threads[2].CurrentOperation = &bqs.OperationState{} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newReplacement(t, nil)
+			f.step(checking, false)
+			f.step(draining, false)
+			change(f) // Capacity changed between preparation and the scheduler RPC.
+			f.step(draining, false)
+			if f.preflights+f.drains+f.evictions != 0 {
+				t.Fatal("started a drain without spare capacity")
+			}
+		})
+	}
+}
+
+func TestReplacementScaleDownDuringDrain(t *testing.T) {
+	f := newReplacement(t, nil)
+	f.step(checking, false)
+	f.step(draining, false)
+	f.step(draining, false)
+	f.scaleDown()
+	f.step(draining, false) // Still running an action on the last replica.
+	f.threads[1].CurrentOperation = nil
+	f.step(replacing, false)
+	f.step(verifying, false)
+	if f.drains != 1 || f.evictions != 1 {
+		t.Fatal("did not finish evicting the drained singleton")
+	}
+}
+
+func TestReplacementResumeBusyDrain(t *testing.T) {
+	f := newReplacement(t, func(f *replacementFixture) {
+		f.threads[0].Drained, f.threads[1].Drained = true, true
+		f.deployment.Spec.Replicas = int32Ptr(1)
+	})
+	f.step(checking, false)
+	f.step(draining, false)
+	f.step(draining, false)
+	f.threads[1].CurrentOperation = nil
+	f.step(replacing, false)
+	f.step(verifying, false)
+	if f.drains != 0 || f.evictions != 1 {
+		t.Fatal("expected only an eviction after the active thread finished")
+	}
+}
+
+func TestReplacementRetryAfterBlockedEviction(t *testing.T) {
+	f := newReplacement(t, nil)
+	f.step(checking, false)
+	f.step(draining, false)
+	f.step(draining, false)
+	f.threads[1].CurrentOperation = nil
+	f.step(replacing, false)
+	f.blocked = true
+	f.step(replacing, true)
+	if f.evictions != 0 {
+		t.Fatal("ignored the disruption budget after draining")
+	}
+	f.job.CreationTimestamp = metav1.NewTime(time.Now().Add(-replacementLimit))
+	if err := f.client.Update(t.Context(), f.job); err != nil {
+		t.Fatal(err)
+	}
+	f.step(failed, false)
+
+	f.scaleDown()
+	f.job = &bbv1.RbeWorkerReplacement{
+		Name: "retry", Namespace: f.job.Namespace, UID: "retry-uid", CreationTimestamp: metav1.Now(), Spec: f.job.Spec}
+	if err := f.client.Create(t.Context(), f.job); err != nil {
+		t.Fatal(err)
+	}
+	f.step(checking, false)
+	f.step(draining, false)
+	f.step(replacing, false)
+	f.step(replacing, true) // The retry must still respect the budget.
+	f.blocked = false
+	f.step(verifying, false)
+	if f.drains != 1 || f.preflights != 1 || f.evictions != 1 {
+		t.Fatal("retry should only resume eviction")
+	}
+}
+
 func TestReplacementSafety(t *testing.T) {
 	t.Run("disruption budget", func(t *testing.T) {
 		f := newReplacement(t, func(f *replacementFixture) { f.blocked = true })
@@ -209,7 +316,7 @@ func TestReplacementSafety(t *testing.T) {
 		"busy peer":               func(f *replacementFixture) { f.threads[2].CurrentOperation = &bqs.OperationState{} },
 		"unready peer":            func(f *replacementFixture) { f.peer.Status.Conditions = nil },
 		"missing thread":          func(f *replacementFixture) { f.threads = f.threads[1:] },
-		"already drained":         func(f *replacementFixture) { f.threads[0].Drained = true },
+		"partially drained":       func(f *replacementFixture) { f.threads[0].Drained = true },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newReplacement(t, change)

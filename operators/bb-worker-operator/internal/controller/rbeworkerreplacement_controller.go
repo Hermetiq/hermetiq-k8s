@@ -179,9 +179,8 @@ func (r *RbeWorkerReplacementReconciler) advance(ctx context.Context, job *bbv1.
 		return r.verify(ctx, job, pool)
 	}
 	pod := pool.target
-	if !readyWorkerPod(pod) || defaultInt32(pool.deployment.Spec.Replicas, 1) < 2 ||
-		(job.Status.NodeName != "" && job.Status.NodeName != pod.Spec.NodeName) {
-		return r.record(ctx, job, failed, "Check the original Ready pod, its drain state and the pool's two-replica minimum.")
+	if !readyWorkerPod(pod) || (job.Status.NodeName != "" && job.Status.NodeName != pod.Spec.NodeName) {
+		return r.record(ctx, job, failed, "Check that the original pod is Ready on the expected node.")
 	}
 	if err := pool.observe(ctx, r.Scheduler); err != nil {
 		if job.Status.Phase == checking {
@@ -197,8 +196,14 @@ func (r *RbeWorkerReplacementReconciler) advance(ctx context.Context, job *bbv1.
 }
 
 func (r *RbeWorkerReplacementReconciler) prepare(ctx context.Context, job *bbv1.RbeWorkerReplacement, pool *replacementPool) (ctrl.Result, error) {
-	if !pool.registered(pool.target, false) || !pool.spare() {
-		return r.record(ctx, job, failed, "The selected pod must be registered and another Ready pod must have a free scheduler slot.")
+	// A previous request may have timed out after the irreversible scheduler drain.
+	if !pool.registered(pool.target, true) {
+		if !pool.registered(pool.target, false) {
+			return r.record(ctx, job, failed, "Check that all threads of the selected pod are registered with the same drain state.")
+		}
+		if !pool.canStartDrain() {
+			return r.record(ctx, job, failed, "Starting a drain requires two desired replicas and a free scheduler slot on another Ready pod.")
+		}
 	}
 	job.Status.WorkerGeneration = pool.worker.Generation
 	job.Status.DeploymentUID = string(pool.deployment.UID)
@@ -209,10 +214,12 @@ func (r *RbeWorkerReplacementReconciler) prepare(ctx context.Context, job *bbv1.
 func (r *RbeWorkerReplacementReconciler) drainOrEvict(ctx context.Context, job *bbv1.RbeWorkerReplacement, pool *replacementPool) (ctrl.Result, error) {
 	wait := ctrl.Result{RequeueAfter: replacementPoll}
 	pod := pool.target
-	if !pool.spare() {
-		return wait, nil
-	}
 	if job.Status.Phase == draining && pool.registered(pod, false) {
+		// Recheck capacity immediately before starting a drain. Once drained,
+		// the pod no longer provides capacity, even if its peers become busy.
+		if !pool.canStartDrain() {
+			return wait, nil
+		}
 		// A scheduler may mark the threads drained before the RPC returns.
 		// Poll again on timeout, including after a leader change.
 		if err := r.evict(ctx, pod, true); err != nil {
@@ -228,7 +235,9 @@ func (r *RbeWorkerReplacementReconciler) drainOrEvict(ctx context.Context, job *
 		}
 		return wait, nil
 	}
-	if !pool.registered(pod, true) {
+	if !pool.registered(pod, true) || slices.ContainsFunc(pool.threads[pod.Name], func(t *bqs.WorkerState) bool {
+		return t.CurrentOperation != nil
+	}) {
 		return wait, nil
 	}
 	if job.Status.Phase == draining {
@@ -236,7 +245,7 @@ func (r *RbeWorkerReplacementReconciler) drainOrEvict(ctx context.Context, job *
 		for _, existing := range pool.pods {
 			job.Status.PreviousPodUIDs = append(job.Status.PreviousPodUIDs, string(existing.UID))
 		}
-		return r.record(ctx, job, replacing, "Confirming the drain and spare capacity before eviction.")
+		return r.record(ctx, job, replacing, "Confirming all threads are drained and idle before eviction.")
 	}
 	if job.Status.Phase != replacing {
 		return r.record(ctx, job, failed, "Unknown replacement phase.")
@@ -312,8 +321,8 @@ func (p *replacementPool) observe(ctx context.Context, scheduler bqs.BuildQueueS
 	return nil
 }
 
-// A draining pod is safe only after every configured thread is accounted
-// for, marked drained and idle. A replacement may already be serving builds.
+// Check every configured thread. A drained thread can still be running an
+// action, so eviction checks for active operations separately.
 func (p *replacementPool) registered(pod *corev1.Pod, drained bool) bool {
 	count := int(generatedConcurrency(p.worker))
 	threads := p.threads[pod.Name]
@@ -323,7 +332,7 @@ func (p *replacementPool) registered(pod *corev1.Pod, drained bool) bool {
 	seen := make(map[int]bool, count)
 	for _, thread := range threads {
 		index, ok := workerThreadIndex(thread.Id, count)
-		if !ok || seen[index] || thread.Id["node"] != pod.Spec.NodeName || thread.Drained != drained || (drained && thread.CurrentOperation != nil) {
+		if !ok || seen[index] || thread.Id["node"] != pod.Spec.NodeName || thread.Drained != drained {
 			return false
 		}
 		seen[index] = true
@@ -331,7 +340,10 @@ func (p *replacementPool) registered(pod *corev1.Pod, drained bool) bool {
 	return true
 }
 
-func (p *replacementPool) spare() bool {
+func (p *replacementPool) canStartDrain() bool {
+	if defaultInt32(p.deployment.Spec.Replicas, 1) < 2 {
+		return false
+	}
 	for _, peer := range p.pods {
 		if peer.UID == p.target.UID || !readyWorkerPod(peer) || !p.registered(peer, false) {
 			continue
