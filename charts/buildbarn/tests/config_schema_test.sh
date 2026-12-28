@@ -957,5 +957,12 @@ for authorizer in ("getAuthorizer", "putAuthorizer"):
     assert "jmespathExpression" in configs["frontend.jsonnet"]["actionCache"][authorizer], authorizer
 print("PASS remote-authentication: only the in-cluster port skips authentication")
 
+remote_auth["browser"] = {"replicas": 0}
+remote_auth["frontend"]["internalService"] = {"enabled": False}
+configs = render_and_validate("remote-authentication-only", value_files=[ci_values], inline_overrides=remote_auth)
+policies = [list(server["authenticationPolicy"]) for server in configs["frontend.jsonnet"]["grpcServers"]]
+assert policies == [["remote"]], policies
+print("PASS remote-authentication-only: no port skips authentication without the internal Service")
+
 print("All Buildbarn Jsonnet configurations validated against protobuf descriptors.")
 PY

@@ -170,9 +170,11 @@ spec:
               protocol: TCP
             {{- with .Values.frontend.remoteAuthentication }}
             {{- if .enabled }}
+            {{- if $.Values.frontend.internalService.enabled }}
             - containerPort: {{ include "buildbarn.frontendInternalTargetPort" $ }}
               protocol: TCP
               name: grpc-internal
+            {{- end }}
             {{- if ne (int .port) 8980 }}
             - containerPort: {{ int .port }}
               protocol: TCP

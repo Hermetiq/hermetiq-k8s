@@ -418,7 +418,7 @@
 {{- if and .Values.frontend.grpcCacheProxy.enforceAuth (or (not .Values.frontend.grpcCacheProxy.stytch.apiHost) (not .Values.frontend.grpcCacheProxy.stytch.existingSecret)) -}}
 {{- fail "frontend.grpcCacheProxy.stytch.apiHost and frontend.grpcCacheProxy.stytch.existingSecret are required when frontend.grpcCacheProxy.enforceAuth=true" -}}
 {{- end -}}
-{{- if and .Values.frontend.grpcCacheProxy.enforceAuth (not .Values.frontend.internalService.enabled) (gt (int .Values.browser.replicas) 0) (not (hasKey (default (dict) .Values.configOverrides) "browser.jsonnet")) -}}
+{{- if and .Values.frontend.grpcCacheProxy.enforceAuth (not .Values.frontend.internalService.enabled) (include "buildbarn.browserReadsWithoutToken" .) -}}
 {{- fail "frontend.internalService.enabled must be true when frontend.grpcCacheProxy.enforceAuth=true and bb-browser is enabled: bb-browser reads CAS through the frontend without proxy credentials and cannot use the authenticated frontend-grpc fallback" -}}
 {{- end -}}
 {{- end -}}
@@ -442,8 +442,8 @@
 {{- if has (int $remoteAuth.port) (list 8979 9980) -}}
 {{- fail (printf "frontend.remoteAuthentication.port can't be %d: the frontend already uses that port" (int $remoteAuth.port)) -}}
 {{- end -}}
-{{- if and (not .Values.frontend.internalService.enabled) (gt (int .Values.browser.replicas) 0) (not (hasKey (default (dict) .Values.configOverrides) "browser.jsonnet")) -}}
-{{- fail "frontend.internalService.enabled must be true when frontend.remoteAuthentication.enabled=true and bb-browser is enabled: bb-browser reads CAS through the frontend without a token" -}}
+{{- if and (not .Values.frontend.internalService.enabled) (include "buildbarn.browserReadsWithoutToken" .) -}}
+{{- fail "frontend.internalService.enabled must be true when frontend.remoteAuthentication.enabled=true and bb-browser is enabled without browser.backendAuth.oauth2: it reads CAS through the frontend without a token" -}}
 {{- end -}}
 {{- end -}}
 {{- if and .Values.browser.oauth2Proxy.enabled .Values.browser.service.targetPortOverride -}}

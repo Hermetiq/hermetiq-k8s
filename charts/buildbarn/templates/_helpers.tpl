@@ -720,6 +720,24 @@ proxy
 Container port for in-cluster callers of the frontend. With remote
 authentication clients own 8980, so these callers get a port of their own.
 */}}
+{{/*
+"true" unless bb-browser is explicitly scaled to zero. A blank replica count
+runs one Pod, because Kubernetes defaults it.
+*/}}
+{{- define "buildbarn.browserRuns" -}}
+{{- if ne (toString .Values.browser.replicas) "0" -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+"true" when bb-browser reads CAS from the frontend without credentials: the
+chart's own browser.jsonnet, without browser.backendAuth.oauth2. Such a browser
+needs frontend-internal once frontend-grpc asks for authentication.
+*/}}
+{{- define "buildbarn.browserReadsWithoutToken" -}}
+{{- $oauth2 := (.Values.browser.backendAuth | default dict).oauth2 | default dict -}}
+{{- if and (include "buildbarn.browserRuns" .) (not $oauth2.enabled) (not (index (default (dict) .Values.configOverrides) "browser.jsonnet")) -}}true{{- end -}}
+{{- end -}}
+
 {{- define "buildbarn.frontendInternalTargetPort" -}}
 {{- if .Values.frontend.remoteAuthentication.enabled }}8979{{ else }}8980{{ end -}}
 {{- end -}}

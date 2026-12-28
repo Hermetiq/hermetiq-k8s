@@ -106,6 +106,72 @@ tests:
     asserts:
       - notFailedTemplate: {}
 
+  - it: does not take bb-browser's own port for a sign-in sidecar
+    template: templates/deployment-frontend.yaml
+    set:
+      browser.oauth2Proxy.enabled: false
+      browser.service.targetPortOverride: 7984
+    asserts:
+      - failedTemplate: {errorPattern: need browser.oauth2Proxy.enabled}
+
+  - it: does not take bb-browser's own port, quoted, for a sign-in sidecar
+    template: templates/deployment-frontend.yaml
+    set:
+      browser.oauth2Proxy.enabled: false
+      browser.service.targetPortOverride: "7984"
+    asserts:
+      - failedTemplate: {errorPattern: need browser.oauth2Proxy.enabled}
+
+  - it: treats a blank replica count as a running bb-browser
+    template: templates/deployment-frontend.yaml
+    set:
+      browser.oauth2Proxy.enabled: false
+      browser.replicas: null
+    asserts:
+      - failedTemplate: {errorPattern: need browser.oauth2Proxy.enabled}
+
+  - it: checks the sidecar port for a denied Action Cache read too
+    template: templates/deployment-frontend.yaml
+    set:
+      frontend.remoteAuthentication.enabled: false
+      frontend.actionCache.getAuthorizer.mode: deny
+      browser.oauth2Proxy.enabled: false
+      browser.service.targetPortOverride: 7984
+    asserts:
+      - failedTemplate: {errorPattern: need browser.oauth2Proxy.enabled}
+
+  - it: checks a blank replica count for a denied Action Cache read too
+    template: templates/deployment-frontend.yaml
+    set:
+      frontend.remoteAuthentication.enabled: false
+      frontend.actionCache.getAuthorizer.mode: deny
+      browser.oauth2Proxy.enabled: false
+      browser.replicas: null
+    asserts:
+      - failedTemplate: {errorPattern: need browser.oauth2Proxy.enabled}
+
+  - it: serves no one without a token once the internal Service is off
+    set:
+      browser.oauth2Proxy.enabled: false
+      browser.replicas: 0
+      frontend.internalService.enabled: false
+    asserts:
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "grpcServers: \\[\\{\\s*(//[^\\n]*\\s*)*listenAddresses: \\[':8980', ':50081'\\],[^}]*\\},\\s*authenticationPolicy: \\{\\s*remote:"
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        notMatchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "8979|internal: true|authenticationPolicy: \\{ allow"
+      - template: templates/deployment-frontend.yaml
+        notContains:
+          path: spec.template.spec.containers[?(@.name == "frontend")].ports
+          content: {name: grpc-internal}
+          any: true
+
   - it: refuses the cache proxy, which would serve the same clients
     template: templates/validate.yaml
     set:
@@ -154,3 +220,26 @@ tests:
       frontend.internalService.enabled: false
     asserts:
       - failedTemplate: {errorPattern: frontend.internalService.enabled must be true when frontend.remoteAuthentication}
+
+  - it: treats an empty browser.jsonnet override as the chart's own
+    template: templates/validate.yaml
+    set:
+      frontend.internalService.enabled: false
+      configOverrides: {browser.jsonnet: ""}
+    asserts:
+      - failedTemplate: {errorPattern: frontend.internalService.enabled must be true when frontend.remoteAuthentication}
+
+  - it: lets a bb-browser with its own credentials use the public address
+    template: templates/configmaps.yaml
+    documentSelector: {path: metadata.name, value: buildbarn-config}
+    set:
+      frontend.internalService.enabled: false
+      browser.backendAuth.oauth2.enabled: true
+      browser.backendAuth.oauth2.address: bb.example.com:443
+      browser.backendAuth.oauth2.tokenEndpointUrl: https://login.example.com/token
+      browser.backendAuth.oauth2.clientId: browser-client
+      browser.backendAuth.oauth2.existingSecret: browser-oauth2
+    asserts:
+      - matchRegex:
+          path: data["browser.jsonnet"]
+          pattern: "address: \"bb\\.example\\.com:443\""

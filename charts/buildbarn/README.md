@@ -1985,15 +1985,17 @@ own instance name.
 - **In-cluster callers.** Clients come in through `frontend-grpc` and always need
   authentication. Callers of `frontend-internal` don't. They get
   `private.internal: true`, so the authorizers above let them read but not write
-  or execute. Never route `frontend-internal` externally.
+  or execute. Never route `frontend-internal` externally. Set
+  `frontend.internalService.enabled: false` to serve no one without a token. If
+  bb-browser runs, it then needs `browser.backendAuth.oauth2`.
 - **When the service fails.** Buildbarn refuses a request it can't get an answer
   for, unless it still holds one from earlier. The service sets how long each
   answer may be reused with `cache_expiration_time`.
 - **bb-portal and Remote Asset** read storage directly, so this doesn't protect
   what they serve. Give them their own sign-in or keep them inside the cluster.
   bb-browser reads the Action Cache the same way, so it needs
-  `browser.oauth2Proxy.enabled` or a [sign-in sidecar of your own](#custom-auth-sidecar-hook),
-  or `browser.replicas: 0`.
+  `browser.oauth2Proxy.enabled`, a [sign-in sidecar of your own](#custom-auth-sidecar-hook)
+  on a port other than bb-browser's 7984, or `browser.replicas: 0`.
 - **Turning it on.** `remoteAuthentication.port` is where `frontend-grpc` sends
   clients, and old Pods must already serve it or they refuse clients until they
   are replaced. Set it to `8980`, or to the proxy's port (default `50081`) when

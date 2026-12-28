@@ -1190,7 +1190,8 @@ frontend:
   # authentication on container port 8980 and on `port` below, which
   # frontend-grpc points at. In-cluster callers of internalService need none:
   # the frontend serves them on container port 8979, with the metadata
-  # `private.internal: true`.
+  # `private.internal: true`. It opens that port only while internalService is
+  # enabled.
   #
   # This only establishes who is calling. The authorizers below default to
   # `allow`, so set them to `custom` to check the metadata your service returns,
