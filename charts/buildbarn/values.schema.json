@@ -245,6 +245,17 @@
                   "sync": {"type": "object", "properties": {"podAnnotations": {"type": "object"}}}
                 }
               },
+              "remoteAuthentication": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {"type": "boolean"},
+                  "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+                  "headers": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9._-]+$"}},
+                  "endpoint": {"type": "object"},
+                  "maximumCacheSize": {"type": "integer", "minimum": 0}
+                }
+              },
               "grpcCacheProxy": {
                 "type": "object",
                 "properties": {

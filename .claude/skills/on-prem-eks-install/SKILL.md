@@ -158,7 +158,7 @@ Follow the README's "Provision shared services" and the Hermetiq chart's
 VictoriaMetrics stack (includes Grafana), the OpenTelemetry Collector, KEDA,
 NATS and DragonflyDB. Create the Secrets the starters reference first
 (`oauth2-proxy-client`, `grafana-admin`, `dragonfly-auth`, `postgres-db`, and
-for Entra `buildbarn-browser-entra`).
+for Entra on Buildbarn chart 1.2.0 or 1.2.1 `buildbarn-browser-entra`).
 
 Create Secrets with `kubectl create secret` or a pipe from the user's secret
 store, never with client-side `kubectl apply` of a manifest that holds the

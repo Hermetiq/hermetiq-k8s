@@ -350,9 +350,10 @@ on the base values. Differences from Auth0 worth stating up front:
 - Roles bind to group object IDs; people are identified by `oid`.
 - The dashboard's getting-started page hands out a generated credential helper
   (`tools/hermetiq-credential-helper login`); no helper has to be written.
-- Buildbarn needs `buildbarn-browser-entra` (the Cache.Read app's secret), and
-  the Entra overlay's `claimsValidationExpression` replaces the base file's
-  `frontend.jwks.issuer`/`audience`.
+- The Entra overlay's `claimsValidationExpression` replaces the base file's
+  `frontend.jwks.issuer`/`audience`. On Buildbarn chart 1.2.0 or 1.2.1, or with
+  `frontend.internalService.enabled: false`, bb-browser also needs its own
+  Cache.Read application and the `buildbarn-browser-entra` Secret.
 
 **Auth0.** Follow `docs/mcp-auth0-runbook.md`. A typical installation needs
 two pre-provisioned applications plus tenant-level MCP Dynamic Client
