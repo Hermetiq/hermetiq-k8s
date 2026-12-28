@@ -171,21 +171,92 @@ func TestReplacementRecovery(t *testing.T) {
 		}
 		f.step(phase, lost)
 		f.step(phase, false) // Existing peer must not count as the replacement.
-		next := f.peer.DeepCopy()
-		next.Name = "new-pod"
-		next.UID = "new-uid"
-		next.ResourceVersion = ""
-		if err := f.client.Create(t.Context(), next); err != nil {
-			t.Fatal(err)
+		f.verifyReplacement(phase)
+		if f.drains != 1 {
+			t.Fatal("unexpected extra drain")
 		}
-		f.threads = append(f.threads, threadState(next.Name, "0", true))
-		f.step(phase, false)
-		f.threads = append(f.threads, threadState(next.Name, "1", false))
-		f.step(succeeded, false)
-		f.step(succeeded, false)
-		if f.job.Status.ReplacementPod != next.Name || f.drains != 1 || f.evictions != 1 || f.job.Status.CompletedAt == nil {
-			t.Fatalf("unexpected result %+v", f.job.Status)
-		}
+	}
+}
+
+func (f *replacementFixture) verifyReplacement(phase string) {
+	t := f.t
+	t.Helper()
+	next := f.peer.DeepCopy()
+	next.Name = "new-pod"
+	next.UID = "new-uid"
+	next.ResourceVersion = ""
+	if err := f.client.Create(t.Context(), next); err != nil {
+		t.Fatal(err)
+	}
+	f.threads = append(f.threads, threadState(next.Name, "0", true))
+	f.step(phase, false)
+	f.threads = append(f.threads, threadState(next.Name, "1", false))
+	f.step(succeeded, false)
+	f.step(succeeded, false)
+	if f.job.Status.ReplacementPod != next.Name || f.evictions != 1 || f.job.Status.CompletedAt == nil {
+		t.Fatalf("unexpected result %+v", f.job.Status)
+	}
+}
+
+func TestReplacementThreadReconnect(t *testing.T) {
+	for _, phase := range []string{checking, draining, replacing} {
+		t.Run(phase, func(t *testing.T) {
+			f := newReplacement(t, nil)
+			f.step(checking, false)
+			if phase != checking {
+				f.step(draining, false)
+				f.step(draining, false)
+				if phase == replacing {
+					f.threads[1].CurrentOperation = nil
+					f.step(replacing, false)
+				}
+			}
+			// One worker registration expired and came back accepting work.
+			// A new request can also encounter this state on its first read.
+			f.threads[0] = threadState("a", "0", true)
+			f.threads[1].Drained = true
+			before := f.drains
+			if phase != draining {
+				f.step(draining, false)
+			}
+			f.step(draining, false)
+			if f.drains != before+1 || f.preflights != f.drains || !f.threads[0].Drained {
+				t.Fatal("did not preflight and drain the reconnected thread")
+			}
+			f.step(draining, false)
+			if f.evictions != 0 {
+				t.Fatal("evicted a busy thread")
+			}
+			f.threads[0].CurrentOperation, f.threads[1].CurrentOperation = nil, nil
+			f.step(replacing, false)
+			f.step(verifying, false)
+			f.verifyReplacement(verifying)
+			if f.drains != before+1 {
+				t.Fatal("drained a fully drained target again")
+			}
+		})
+	}
+}
+
+func TestReplacementReconnectSafety(t *testing.T) {
+	f := newReplacement(t, nil)
+	f.step(checking, false)
+	f.step(draining, false)
+	f.step(draining, false)
+	f.threads[0] = threadState("a", "0", false)
+	f.threads[0].Id["node"] = "another-node"
+	f.step(draining, false)
+	f.threads[0].Id["node"] = activityNode
+	f.threads[2].CurrentOperation = &bqs.OperationState{}
+	f.step(draining, false)
+	if f.drains != 1 || f.preflights != 1 || f.evictions != 0 {
+		t.Fatal("drained with invalid identity or no spare slot")
+	}
+	f.threads[2].CurrentOperation = nil
+	f.blocked = true
+	f.step(failed, false)
+	if f.drains != 1 || f.preflights != 2 || f.evictions != 0 {
+		t.Fatal("ignored a changed disruption budget")
 	}
 }
 
@@ -316,7 +387,14 @@ func TestReplacementSafety(t *testing.T) {
 		"busy peer":               func(f *replacementFixture) { f.threads[2].CurrentOperation = &bqs.OperationState{} },
 		"unready peer":            func(f *replacementFixture) { f.peer.Status.Conditions = nil },
 		"missing thread":          func(f *replacementFixture) { f.threads = f.threads[1:] },
-		"partially drained":       func(f *replacementFixture) { f.threads[0].Drained = true },
+		"partially drained singleton": func(f *replacementFixture) {
+			f.threads[0].Drained = true
+			f.deployment.Spec.Replicas = int32Ptr(1)
+		},
+		"partially drained with busy peer": func(f *replacementFixture) {
+			f.threads[0].Drained = true
+			f.threads[2].CurrentOperation = &bqs.OperationState{}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newReplacement(t, change)

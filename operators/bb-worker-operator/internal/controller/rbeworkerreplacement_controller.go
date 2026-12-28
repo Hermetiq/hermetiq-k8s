@@ -196,14 +196,14 @@ func (r *RbeWorkerReplacementReconciler) advance(ctx context.Context, job *bbv1.
 }
 
 func (r *RbeWorkerReplacementReconciler) prepare(ctx context.Context, job *bbv1.RbeWorkerReplacement, pool *replacementPool) (ctrl.Result, error) {
-	// A previous request may have timed out after the irreversible scheduler drain.
-	if !pool.registered(pool.target, true) {
-		if !pool.registered(pool.target, false) {
-			return r.record(ctx, job, failed, "Check that all threads of the selected pod are registered with the same drain state.")
-		}
-		if !pool.canStartDrain() {
-			return r.record(ctx, job, failed, "Starting a drain requires two desired replicas and a free scheduler slot on another Ready pod.")
-		}
+	threads := pool.registeredThreads(pool.target)
+	if threads == nil {
+		return r.record(ctx, job, failed, "Check that all threads of the selected pod are registered on the expected node.")
+	}
+	// A fully drained pod no longer serves work. A partially drained pod still
+	// has capacity to lose, even on a retry after a previous request timed out.
+	if needsDrain(threads) && !pool.canStartDrain() {
+		return r.record(ctx, job, failed, "Starting a drain requires two desired replicas and a free scheduler slot on another Ready pod.")
 	}
 	job.Status.WorkerGeneration = pool.worker.Generation
 	job.Status.DeploymentUID = string(pool.deployment.UID)
@@ -214,9 +214,20 @@ func (r *RbeWorkerReplacementReconciler) prepare(ctx context.Context, job *bbv1.
 func (r *RbeWorkerReplacementReconciler) drainOrEvict(ctx context.Context, job *bbv1.RbeWorkerReplacement, pool *replacementPool) (ctrl.Result, error) {
 	wait := ctrl.Result{RequeueAfter: replacementPoll}
 	pod := pool.target
-	if job.Status.Phase == draining && pool.registered(pod, false) {
-		// Recheck capacity immediately before starting a drain. Once drained,
-		// the pod no longer provides capacity, even if its peers become busy.
+	threads := pool.registeredThreads(pod)
+	if threads == nil {
+		return wait, nil
+	}
+	if job.Status.Phase != draining && job.Status.Phase != replacing {
+		return r.record(ctx, job, failed, "Unknown replacement phase.")
+	}
+	if needsDrain(threads) {
+		// A thread may expire and register again, even after the eviction
+		// snapshot. Return to draining so we take a fresh snapshot afterwards.
+		if job.Status.Phase == replacing {
+			job.Status.PreviousPodUIDs = nil
+			return r.record(ctx, job, draining, "A worker thread reconnected. Rechecking capacity before draining it.")
+		}
 		if !pool.canStartDrain() {
 			return wait, nil
 		}
@@ -235,7 +246,7 @@ func (r *RbeWorkerReplacementReconciler) drainOrEvict(ctx context.Context, job *
 		}
 		return wait, nil
 	}
-	if !pool.registered(pod, true) || slices.ContainsFunc(pool.threads[pod.Name], func(t *bqs.WorkerState) bool {
+	if slices.ContainsFunc(threads, func(t *bqs.WorkerState) bool {
 		return t.CurrentOperation != nil
 	}) {
 		return wait, nil
@@ -246,9 +257,6 @@ func (r *RbeWorkerReplacementReconciler) drainOrEvict(ctx context.Context, job *
 			job.Status.PreviousPodUIDs = append(job.Status.PreviousPodUIDs, string(existing.UID))
 		}
 		return r.record(ctx, job, replacing, "Confirming all threads are drained and idle before eviction.")
-	}
-	if job.Status.Phase != replacing {
-		return r.record(ctx, job, failed, "Unknown replacement phase.")
 	}
 	// A budget may have changed during the drain. Never force deletion.
 	if err := r.evict(ctx, pod, false); err != nil {
@@ -280,7 +288,7 @@ func (r *RbeWorkerReplacementReconciler) verify(ctx context.Context, job *bbv1.R
 		return ctrl.Result{}, err
 	}
 	for _, pod := range pool.pods {
-		if readyWorkerPod(pod) && pod.Name != job.Spec.PodName && !slices.Contains(job.Status.PreviousPodUIDs, string(pod.UID)) && pool.registered(pod, false) {
+		if readyWorkerPod(pod) && pod.Name != job.Spec.PodName && !slices.Contains(job.Status.PreviousPodUIDs, string(pod.UID)) && pool.serving(pod) {
 			job.Status.ReplacementPod = pod.Name
 			return r.record(ctx, job, succeeded, "The replacement is Ready and registered with the scheduler.")
 		}
@@ -321,23 +329,33 @@ func (p *replacementPool) observe(ctx context.Context, scheduler bqs.BuildQueueS
 	return nil
 }
 
-// Check every configured thread. A drained thread can still be running an
-// action, so eviction checks for active operations separately.
-func (p *replacementPool) registered(pod *corev1.Pod, drained bool) bool {
+// Validate identity independently of drain state. One thread may reconnect
+// while the others are still drained. Never act on an incomplete registration.
+func (p *replacementPool) registeredThreads(pod *corev1.Pod) []*bqs.WorkerState {
 	count := int(generatedConcurrency(p.worker))
 	threads := p.threads[pod.Name]
 	if count <= 0 || len(threads) != count {
-		return false
+		return nil
 	}
 	seen := make(map[int]bool, count)
 	for _, thread := range threads {
 		index, ok := workerThreadIndex(thread.Id, count)
-		if !ok || seen[index] || thread.Id["node"] != pod.Spec.NodeName || thread.Drained != drained {
-			return false
+		if !ok || seen[index] || thread.Id["node"] != pod.Spec.NodeName {
+			return nil
 		}
 		seen[index] = true
 	}
-	return true
+	return threads
+}
+
+func needsDrain(threads []*bqs.WorkerState) bool {
+	return slices.ContainsFunc(threads, func(t *bqs.WorkerState) bool { return !t.Drained })
+}
+
+// Neither a spare nor a replacement may have any drained threads.
+func (p *replacementPool) serving(pod *corev1.Pod) bool {
+	threads := p.registeredThreads(pod)
+	return threads != nil && !slices.ContainsFunc(threads, (*bqs.WorkerState).GetDrained)
 }
 
 func (p *replacementPool) canStartDrain() bool {
@@ -345,7 +363,7 @@ func (p *replacementPool) canStartDrain() bool {
 		return false
 	}
 	for _, peer := range p.pods {
-		if peer.UID == p.target.UID || !readyWorkerPod(peer) || !p.registered(peer, false) {
+		if peer.UID == p.target.UID || !readyWorkerPod(peer) || !p.serving(peer) {
 			continue
 		}
 		for _, thread := range p.threads[peer.Name] {
