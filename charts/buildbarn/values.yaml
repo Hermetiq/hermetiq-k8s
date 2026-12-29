@@ -2073,8 +2073,21 @@ keda:
     cooldownPeriod: 300
     minReplicaCount: 2
     maxReplicaCount: 20
-    # Average target number of open frontend gRPC calls per replica.
+    # Keep recently recommended capacity across short gaps between builds.
+    # Set to 1200 for a 20-minute window. Zero disables stabilization.
+    scaleDownStabilizationWindowSeconds: 300
+    # With no prometheusTriggers, count all open gRPC calls per replica.
     threshold: "100"
+    # A nonempty list replaces that single trigger. Built-in queries use the
+    # chart namespace. An explicit query is literal PromQL and must scope its
+    # own series. CPU and memory triggers remain independent.
+    prometheusTriggers: []
+    #   - name: open-requests     # excludes Execute and WaitExecution
+    #     threshold: "100"
+    #   - name: request-rate      # same group, requests/second over one minute
+    #     threshold: "400"
+    #   - name: execution-streams # open Execute and WaitExecution calls
+    #     threshold: "150"
     # CPU and memory use Kubernetes Metrics Server and the aggregate requests
     # of every container in the pod (including grpc-cache-proxy when enabled).
     # Keep memory scaling opt-in: a disk-backed frontend read cache contributes

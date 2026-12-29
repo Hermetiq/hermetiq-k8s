@@ -1,0 +1,17 @@
+# Optional overlay for bursts of cache traffic and long-running executions.
+# Apply after site values. Keep the site's Prometheus address and CPU settings.
+# Each threshold is per replica. Tune these starting points under real load.
+keda:
+  enabled: true
+  frontend:
+    enabled: true
+    minReplicaCount: 3
+    maxReplicaCount: 20
+    scaleDownStabilizationWindowSeconds: 1200
+    prometheusTriggers:
+      - name: open-requests
+        threshold: "100"
+      - name: request-rate
+        threshold: "400"
+      - name: execution-streams
+        threshold: "150"
