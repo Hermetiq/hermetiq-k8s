@@ -583,6 +583,10 @@ endpoints. Several settings depend on cluster configuration:
   `bb.<your-domain>:443`, on Gateway installs. Hermetiq reads trace profiles,
   test logs, and output files from bytestream URIs that carry the public host
   rather than an internal Service name.
+  New installs set this from `hosts.domainBase` when Buildbarn runs in the
+  `hermetiq` namespace; see `bootstrap.namespaceBytestreamHostAliases` in the
+  [chart reference](charts/hermetiq/README.md#hosts). For other namespaces and
+  existing installs, set it in the UI.
 
 For Bazel client examples, start with [`examples/README.md`](examples/README.md).
 
