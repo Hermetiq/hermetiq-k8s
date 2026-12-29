@@ -107,7 +107,7 @@ surface this.
 
 Check how the Buildbarn Worker Operator is installed:
 - If `bb-worker-operator` is already running **cluster-wide** (`rbac.mode=cluster`, the chart default; the starter `custom-values/bb-worker-operator-values.yaml` sets no overrides), do not install a second one for a new namespace: it reconciles `RbeWorker` CRs across all namespaces, and two operators watching one namespace both reconcile it.
-- For a **namespace-scoped** operator, set `rbac.mode: namespace` and `metrics.secure: false`, have a cluster administrator apply the `RbeWorker` CRD from the operator's release tag, and install `bb-worker-operator` into `<namespace>` with `--skip-crds`. See the operator README's "RBAC scope".
+- For a **namespace-scoped** operator, set `rbac.mode: namespace` and `metrics.secure: false`, have a cluster administrator apply the CRDs from the operator's release tag, and install `bb-worker-operator` into `<namespace>` with `--skip-crds`. See the operator README's "RBAC scope".
 - Never delete the `RbeWorker` CRD: that deletes every `RbeWorker` and its worker Deployments in every namespace.
 
 For optional worker scale-down protection, follow “Protect busy pods during
@@ -165,6 +165,19 @@ collisions (see `references/known-gotchas.md`).
 cd <pr-worktree>
 cp -R custom-values <environment>-custom-values
 ```
+
+The worker operator supports manual replacement whenever
+`scaleDownProtection.schedulerAddress` is configured, even without KEDA
+protection. Apply both operator CRDs and use a compatible image first.
+Check operator access to BuildQueueState (TCP 8984), its TLS Secret if
+needed and the scope of its pod eviction permission. With RBE Ops, fleet
+reads and an API token enabled, the Hermetiq chart grants the existing API
+ServiceAccount access to replacement requests in `bootstrap.projectNamespace`
+(release namespace by default). Confirm the project's saved namespace and
+review other workloads using that account. Set `rbe.workerReplacement.enabled: false`
+to omit this grant. For API-only access, configure the GKE Workload Identity binding
+for `<release>-rbe-api` before setting `rbe.workerReplacement.dedicatedServiceAccount: true`.
+See “Drain and replace a worker” in the Hermetiq chart README.
 
 Minimum values to set explicitly in `hermetiq-values.yaml`:
 

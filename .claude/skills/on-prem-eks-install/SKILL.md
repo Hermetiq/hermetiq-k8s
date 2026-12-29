@@ -108,6 +108,19 @@ Apply the list in `docs/eks.md`, "Values for EKS", to the copied values:
   the copied values, worker manifests and `project-settings.json` to it; a
   leftover one still renders and sends data to another installation.
 
+The worker operator supports manual replacement whenever
+`scaleDownProtection.schedulerAddress` is configured, even without KEDA
+protection. Apply both operator CRDs and use a compatible image first.
+Check operator access to BuildQueueState (TCP 8984), its TLS Secret if
+needed and the scope of its pod eviction permission. With RBE Ops, fleet
+reads and an API token enabled, the Hermetiq chart grants the existing API
+ServiceAccount access to replacement requests in `bootstrap.projectNamespace`
+(release namespace by default). Confirm the project's saved namespace and
+review other workloads using that account. Set `rbe.workerReplacement.enabled: false`
+to omit this grant. For API-only access, configure the EKS Pod Identity association or IRSA trust
+for `<release>-rbe-api` before setting `rbe.workerReplacement.dedicatedServiceAccount: true`.
+See “Drain and replace a worker” in the Hermetiq chart README.
+
 Then look for leftover placeholders across every values file you will pass:
 
 ```bash
@@ -163,7 +176,7 @@ Run the Hermetiq chart's pre-flight checks, then install, in this order:
 
 1. Hermetiq, with the identity overlay and `gateway-kgateway.yaml` last.
 2. The worker operator: label the namespace for privileged Pods, apply the
-   CRD from the operator's release tag, then the chart.
+   CRDs from the operator's release tag, then the chart.
 3. Buildbarn, with the identity overlay, `buildbarn-values-ha.yaml` and
    `gateway-kgateway.yaml` last.
 4. The worker pools, from `custom-values/rbeworkers/`, patched with a

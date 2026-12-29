@@ -1,0 +1,10 @@
+# Substitute the live names and UIDs before creating a request.
+apiVersion: bb.hermetiq.com/v1
+kind: RbeWorkerReplacement
+metadata:
+  generateName: replace-worker-
+spec:
+  workerName: linux
+  workerUID: replace-with-worker-uid
+  podName: linux-example
+  podUID: replace-with-pod-uid

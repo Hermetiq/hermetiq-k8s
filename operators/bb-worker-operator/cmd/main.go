@@ -78,7 +78,7 @@ func main() {
 	var metricsAddr, queueStateAddress, queueStateTLSDir string
 	var metricsCertPath, metricsCertName, metricsCertKey string
 	var webhookCertPath, webhookCertName, webhookCertKey string
-	var enableLeaderElection bool
+	var enableLeaderElection, replacementOnly bool
 	var probeAddr string
 	var secureMetrics bool
 	var enableHTTP2 bool
@@ -96,8 +96,10 @@ func main() {
 	allowPrivilegedExtraContainers := envBool("ALLOW_PRIVILEGED_EXTRA_CONTAINERS", false)
 	allowedHostPathPrefixes := os.Getenv("ALLOWED_HOST_PATH_PREFIXES")
 	allowedClusterTriggerAuthentications := os.Getenv("ALLOWED_CLUSTER_TRIGGER_AUTHENTICATIONS")
+	flag.BoolVar(&replacementOnly, "worker-replacement-only", false,
+		"Use BuildQueueState for manual replacements without enabling scale-down protection.")
 	flag.StringVar(&queueStateAddress, "build-queue-state-address", "",
-		"BuildQueueState host:port for pools opting into scale-down protection. Empty disables it.")
+		"BuildQueueState host:port for worker replacement and optional scale-down protection.")
 	flag.StringVar(&queueStateTLSDir, "build-queue-state-tls-dir", "",
 		"Directory with ca.crt, tls.crt and tls.key for mutual TLS to BuildQueueState.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
@@ -282,12 +284,13 @@ func main() {
 		"allowedClusterTriggerAuthentications", specPolicy.AllowedClusterTriggerAuthentications)
 
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
-		Scheme:                        scheme,
-		Cache:                         cacheOptions,
-		Metrics:                       metricsServerOptions,
-		WebhookServer:                 webhookServer,
-		HealthProbeBindAddress:        probeAddr,
-		LeaderElection:                enableLeaderElection,
+		Scheme:                 scheme,
+		Cache:                  cacheOptions,
+		Metrics:                metricsServerOptions,
+		WebhookServer:          webhookServer,
+		HealthProbeBindAddress: probeAddr,
+		// Serialize replacement requests across replicas, including rolling updates.
+		LeaderElection:                enableLeaderElection || queueStateAddress != "",
 		LeaderElectionID:              "51b526d5.hermetiq.com",
 		LeaderElectionReleaseOnCancel: true,
 	})
@@ -297,7 +300,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	conn, err := schedulerConnection(queueStateAddress, queueStateTLSDir, metricsAddr)
+	conn, err := schedulerConnection(queueStateAddress, queueStateTLSDir)
 	if err != nil {
 		setupLog.Error(err, "Invalid BuildQueueState configuration")
 		shutdownTelemetry()
@@ -305,19 +308,30 @@ func main() {
 	}
 	if conn != nil {
 		defer func() { _ = conn.Close() }()
-		if err := controller.SetupScaleDownProtection(mgr, bqs.NewBuildQueueStateClient(conn)); err != nil {
-			setupLog.Error(err, "Failed to create scale-down protection controller")
+		scheduler := bqs.NewBuildQueueStateClient(conn)
+		if err := (&controller.RbeWorkerReplacementReconciler{
+			Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Scheduler: scheduler,
+		}).SetupWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create worker replacement controller")
 			shutdownTelemetry()
 			os.Exit(1)
 		}
-		specPolicy.ScaleDownProtection = true
+		if !replacementOnly && metricsAddr != "0" {
+			if err := controller.SetupScaleDownProtection(mgr, scheduler); err != nil {
+				setupLog.Error(err, "Failed to create scale-down protection controller")
+				shutdownTelemetry()
+				os.Exit(1)
+			}
+			specPolicy.ScaleDownProtection = true
+		}
 	}
 
 	if err := (&controller.RbeWorkerReconciler{
-		Client:   mgr.GetClient(),
-		Scheme:   mgr.GetScheme(),
-		Recorder: telemetryProvider.Recorder(),
-		Policy:   specPolicy,
+		WorkerReplacement: conn != nil,
+		Client:            mgr.GetClient(),
+		Scheme:            mgr.GetScheme(),
+		Recorder:          telemetryProvider.Recorder(),
+		Policy:            specPolicy,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "rbeworker")
 		shutdownTelemetry()
@@ -479,7 +493,7 @@ func splitList(value string) []string {
 
 // Only the operator administrator chooses the scheduler and credentials.
 // Never dial an address supplied in an RbeWorker or its ConfigMaps.
-func schedulerConnection(address, tlsDir, metricsAddr string) (*grpc.ClientConn, error) {
+func schedulerConnection(address, tlsDir string) (*grpc.ClientConn, error) {
 	if address == "" && tlsDir == "" {
 		return nil, nil
 	}
@@ -487,9 +501,6 @@ func schedulerConnection(address, tlsDir, metricsAddr string) (*grpc.ClientConn,
 	number, parseErr := strconv.ParseUint(port, 10, 16)
 	if err != nil || host == "" || parseErr != nil || number == 0 {
 		return nil, fmt.Errorf("--build-queue-state-address must be a host:port")
-	}
-	if metricsAddr == "0" {
-		return nil, fmt.Errorf("scale-down protection requires the operator metrics endpoint")
 	}
 	creds := insecure.NewCredentials()
 	if tlsDir != "" {

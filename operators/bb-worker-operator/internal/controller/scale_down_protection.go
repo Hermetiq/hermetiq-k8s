@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -180,33 +181,51 @@ func (r *protectionReconciler) ownedPods(ctx context.Context, worker *bbv1.RbeWo
 	if !metav1.IsControlledBy(deployment, worker) {
 		return nil, 0, fmt.Errorf("deployment %s is not controlled by this RbeWorker", deployment.Name)
 	}
-	opts := []client.ListOption{client.InNamespace(worker.Namespace), client.MatchingLabels(selectorLabels(worker))}
-	sets := &appsv1.ReplicaSetList{}
-	if err := r.reader.List(ctx, sets, opts...); err != nil {
+	pods, err := deploymentPods(ctx, r.reader, worker, deployment)
+	if err != nil {
 		return nil, 0, err
 	}
-	owned := make(map[types.UID]bool)
+	// Unscheduled pods cannot run actions. Counting them could keep an
+	// unschedulable pool alive forever.
+	pods = slices.DeleteFunc(pods, func(pod *corev1.Pod) bool {
+		return pod.Spec.NodeName == "" || !pod.DeletionTimestamp.IsZero() ||
+			pod.Status.Phase == corev1.PodFailed || pod.Status.Phase == corev1.PodSucceeded
+	})
+	return pods, int(defaultInt32(deployment.Spec.Replicas, 1)), nil
+}
+
+func controllerMatches(obj, parent metav1.Object, version, kind string) bool {
+	ref := metav1.GetControllerOf(obj)
+	return ref != nil && ref.UID != "" && ref.UID == parent.GetUID() && ref.Name == parent.GetName() && ref.Kind == kind && ref.APIVersion == version
+}
+
+// Include pending and terminating pods when recording pre-eviction identities.
+func deploymentPods(ctx context.Context, reader client.Reader, worker *bbv1.RbeWorker, deployment *appsv1.Deployment) ([]*corev1.Pod, error) {
+	opts := []client.ListOption{client.InNamespace(worker.Namespace), client.MatchingLabels(selectorLabels(worker))}
+	sets := &appsv1.ReplicaSetList{}
+	if err := reader.List(ctx, sets, opts...); err != nil {
+		return nil, err
+	}
+	owned := make(map[types.UID]string)
 	for i := range sets.Items {
-		if rs := &sets.Items[i]; metav1.IsControlledBy(rs, deployment) {
-			owned[rs.UID] = true
+		if rs := &sets.Items[i]; controllerMatches(rs, deployment, appsv1.SchemeGroupVersion.String(), kindDeployment) {
+			owned[rs.UID] = rs.Name
 		}
 	}
 	list := &corev1.PodList{}
-	if err := r.reader.List(ctx, list, opts...); err != nil {
-		return nil, 0, err
+	if err := reader.List(ctx, list, opts...); err != nil {
+		return nil, err
 	}
 	var pods []*corev1.Pod
 	for i := range list.Items {
 		pod := &list.Items[i]
 		owner := metav1.GetControllerOf(pod)
-		// An unscheduled pod cannot run an action. Counting it as an
-		// unknown worker could keep an unschedulable pool alive forever.
-		if owner != nil && owned[owner.UID] && pod.Spec.NodeName != "" && pod.DeletionTimestamp.IsZero() &&
-			pod.Status.Phase != corev1.PodFailed && pod.Status.Phase != corev1.PodSucceeded {
+		if owner != nil && owner.APIVersion == appsv1.SchemeGroupVersion.String() && owner.Kind == "ReplicaSet" &&
+			owner.Name != "" && owned[owner.UID] == owner.Name {
 			pods = append(pods, pod)
 		}
 	}
-	return pods, int(defaultInt32(deployment.Spec.Replicas, 1)), nil
+	return pods, nil
 }
 
 func (r *protectionReconciler) update(ctx context.Context, worker *bbv1.RbeWorker, pods []*corev1.Pod, activity map[string]*podActivity, desired int) error {
