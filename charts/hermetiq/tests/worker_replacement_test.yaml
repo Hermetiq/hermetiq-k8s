@@ -1,0 +1,336 @@
+suite: RBE worker replacement
+templates:
+  - templates/deployment-api.yaml
+  - templates/deployment-publisher.yaml
+  - templates/deployment-subscribers.yaml
+  - templates/serviceaccount.yaml
+  - templates/rbac.yaml
+  - templates/rbe-worker-replacement-rbac.yaml
+  - templates/validate.yaml
+values:
+  - ../ci-values/ci.yaml
+release:
+  name: ops
+  namespace: control
+tests:
+  - it: adds no identity or eviction permission by default
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/rbe-worker-replacement-rbac.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/serviceaccount.yaml
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "RBE_WORKER_REPLACEMENT_ENABLED")]
+        template: templates/deployment-api.yaml
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: bep-nats
+        template: templates/deployment-api.yaml
+  - it: leaves the API identity alone with just the RBE page
+    set:
+      rbe.enabled: true
+      rbe.accessPolicy.existingConfigMap: policy
+    asserts: &noReplacement
+      - hasDocuments: {count: 0}
+        template: templates/rbe-worker-replacement-rbac.yaml
+      - equal: {path: spec.template.spec.serviceAccountName, value: bep-nats}
+        template: templates/deployment-api.yaml
+  - it: keeps fleet reads alone read-only
+    set:
+      rbac.rules.rbeFleet: true
+    asserts: *noReplacement
+  - it: grants request access by default without moving the API or duplicating runtime subjects
+    set: &fleet
+      rbe.enabled: true
+      rbe.accessPolicy.existingConfigMap: policy
+      rbac.rules.rbeFleet: true
+    asserts: &shared
+      - hasDocuments: {count: 2}
+        template: templates/rbe-worker-replacement-rbac.yaml
+      - hasDocuments: {count: 1}
+        template: templates/serviceaccount.yaml
+      - equal: {path: spec.template.spec.serviceAccountName, value: bep-nats}
+        template: templates/deployment-api.yaml
+      - equal:
+          path: rules
+          value: [{apiGroups: [bb.hermetiq.com], resources: [rbeworkerreplacements], verbs: [get, list, create]}]
+        documentIndex: 0
+        template: templates/rbe-worker-replacement-rbac.yaml
+      - equal: &subject
+          path: subjects
+          value: [{kind: ServiceAccount, name: bep-nats, namespace: control}]
+        documentIndex: 1
+        template: templates/rbe-worker-replacement-rbac.yaml
+      - equal: *subject
+        documentIndex: 1
+        template: templates/rbac.yaml
+      - equal: *subject
+        documentIndex: 3
+        template: templates/rbac.yaml
+  - it: handles saved values that predate the worker replacement setting
+    set:
+      <<: *fleet
+      rbe.workerReplacement: null
+    asserts: *shared
+  - it: keeps the existing account with explicit enablement
+    set:
+      <<: *fleet
+      rbe.workerReplacement.enabled: true
+    asserts: *shared
+  - it: preserves a custom workload identity and its annotation
+    set:
+      <<: *fleet
+      serviceAccount.name: app-storage
+      gcpWorkloadIdentity.enabled: true
+      gcpWorkloadIdentity.serviceAccount: app@example.iam.gserviceaccount.com
+    asserts:
+      - hasDocuments: {count: 1}
+        template: templates/serviceaccount.yaml
+      - equal:
+          path: metadata.annotations["iam.gke.io/gcp-service-account"]
+          value: app@example.iam.gserviceaccount.com
+        template: templates/serviceaccount.yaml
+      - equal: {path: spec.template.spec.serviceAccountName, value: app-storage}
+        template: templates/deployment-api.yaml
+      - equal:
+          path: subjects
+          value: [{kind: ServiceAccount, name: app-storage, namespace: control}]
+        documentIndex: 1
+        template: templates/rbe-worker-replacement-rbac.yaml
+  - it: uses a pre-existing service account without creating one
+    set:
+      <<: *fleet
+      serviceAccount.create: false
+      serviceAccount.name: existing
+    asserts:
+      - hasDocuments: {count: 0}
+        template: templates/serviceaccount.yaml
+      - equal: {path: spec.template.spec.serviceAccountName, value: existing}
+        template: templates/deployment-api.yaml
+      - equal:
+          path: subjects
+          value: [{kind: ServiceAccount, name: existing, namespace: control}]
+        documentIndex: 1
+        template: templates/rbe-worker-replacement-rbac.yaml
+  - it: allows read-only upgrades even with the dedicated account option set
+    set:
+      <<: *fleet
+      rbe.workerReplacement.enabled: false
+      rbe.workerReplacement.dedicatedServiceAccount: true
+    asserts: *noReplacement
+  - it: skips automatic access with incomplete fleet permissions
+    set:
+      <<: *fleet
+      rbac.rules.pods: false
+    asserts: *noReplacement
+  - it: skips automatic access with a disabled API token
+    set:
+      <<: *fleet
+      api.automountServiceAccountToken: false
+    asserts: *noReplacement
+  - it: skips automatic access with a disabled account token
+    set:
+      <<: *fleet
+      serviceAccount.automountServiceAccountToken: false
+    asserts: *noReplacement
+  - it: honors the API token override
+    set:
+      <<: *fleet
+      serviceAccount.automountServiceAccountToken: false
+      api.automountServiceAccountToken: true
+    asserts: *shared
+  - it: leaves externally managed RBAC alone
+    set:
+      <<: *fleet
+      rbac.enabled: false
+    asserts: *noReplacement
+  - it: never grants automatic access to the namespace default account
+    set:
+      <<: *fleet
+      serviceAccount.create: false
+      serviceAccount.name: default
+    template: templates/rbe-worker-replacement-rbac.yaml
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: rejects explicit request access for the namespace default account
+    set:
+      <<: *fleet
+      serviceAccount.name: default
+      rbe.workerReplacement.enabled: true
+    template: templates/validate.yaml
+    asserts:
+      - failedTemplate:
+          errorMessage: worker replacement cannot grant request access to the namespace default service account
+  - it: requires the RBE page
+    template: templates/validate.yaml
+    set:
+      rbe.workerReplacement.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: rbe.workerReplacement.enabled=true requires rbe.enabled=true
+  - it: requires fleet reads
+    template: templates/validate.yaml
+    set:
+      rbe.enabled: true
+      rbe.accessPolicy.existingConfigMap: policy
+      rbe.workerReplacement.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: rbe.workerReplacement.enabled=true requires rbac.rules.rbeFleet=true
+  - it: requires pod reads
+    template: templates/validate.yaml
+    set:
+      rbe.enabled: true
+      rbe.accessPolicy.existingConfigMap: policy
+      rbac.rules.rbeFleet: true
+      rbac.rules.pods: false
+      rbe.workerReplacement.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: rbe.workerReplacement.enabled=true requires rbac.rules.pods=true
+  - it: requires a mounted API token
+    template: templates/validate.yaml
+    set:
+      rbe.enabled: true
+      rbe.accessPolicy.existingConfigMap: policy
+      rbac.rules.rbeFleet: true
+      api.automountServiceAccountToken: false
+      rbe.workerReplacement.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: rbe.workerReplacement.enabled=true requires a mounted API service account token
+  - it: rejects an identity shared with other workloads
+    template: templates/validate.yaml
+    set:
+      rbe.enabled: true
+      rbe.accessPolicy.existingConfigMap: policy
+      rbe.workerReplacement.enabled: true
+      rbac.rules.rbeFleet: true
+      rbe.workerReplacement.dedicatedServiceAccount: true
+      serviceAccount.name: ops-rbe-api
+    asserts:
+      - failedTemplate:
+          errorMessage: worker replacement needs a dedicated API service account. Change serviceAccount.name to avoid a collision
+  - it: validates the Buildbarn namespace before granting access
+    template: templates/validate.yaml
+    set:
+      rbe.enabled: true
+      rbe.accessPolicy.existingConfigMap: policy
+      rbe.workerReplacement.enabled: true
+      rbac.rules.rbeFleet: true
+      bootstrap.projectNamespace: bad.name
+    asserts:
+      - failedTemplate:
+          errorMessage: bootstrap.projectNamespace must name the managed Buildbarn namespace
+  - it: supports externally managed identities and permissions
+    set:
+      rbe.enabled: true
+      rbe.accessPolicy.existingConfigMap: policy
+      rbe.workerReplacement.enabled: true
+      bootstrap.projectNamespace: workers
+      rbac.enabled: false
+      rbe.workerReplacement.dedicatedServiceAccount: true
+      serviceAccount.create: false
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/rbe-worker-replacement-rbac.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/serviceaccount.yaml
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: ops-rbe-api
+        template: templates/deployment-api.yaml
+  - it: optionally isolates request access on a dedicated API account
+    set:
+      rbe.enabled: true
+      rbe.accessPolicy.existingConfigMap: policy
+      rbe.workerReplacement.dedicatedServiceAccount: true
+      rbac.rules.rbeFleet: true
+      serviceAccount.annotations.identity: api-storage
+      rbac.rules.leases: false
+    asserts:
+      - hasDocuments:
+          count: 2
+        template: templates/serviceaccount.yaml
+      - equal:
+          path: metadata.name
+          value: ops-rbe-api
+        documentIndex: 1
+        template: templates/serviceaccount.yaml
+      - equal:
+          path: metadata.annotations.identity
+          value: api-storage
+        documentIndex: 1
+        template: templates/serviceaccount.yaml
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: ops-rbe-api
+        template: templates/deployment-api.yaml
+      - notExists:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "RBE_WORKER_REPLACEMENT_ENABLED")]
+        template: templates/deployment-api.yaml
+      - equal:
+          path: metadata.namespace
+          value: control
+        template: templates/rbe-worker-replacement-rbac.yaml
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: bep-nats
+        template: templates/deployment-publisher.yaml
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: bep-nats
+        template: templates/deployment-subscribers.yaml
+      - equal:
+          path: rules
+          value: [{apiGroups: [bb.hermetiq.com], resources: [rbeworkerreplacements], verbs: [get, list, create]}]
+        documentIndex: 0
+        template: templates/rbe-worker-replacement-rbac.yaml
+      - contains:
+          path: subjects
+          content: {kind: ServiceAccount, name: ops-rbe-api, namespace: control}
+        documentIndex: 1
+        template: templates/rbac.yaml
+      - contains:
+          path: subjects
+          content: {kind: ServiceAccount, name: ops-rbe-api, namespace: control}
+        documentIndex: 3
+        template: templates/rbac.yaml
+  - it: keeps access namespaced when the Buildbarn namespace differs even in cluster mode
+    set:
+      rbe.enabled: true
+      rbe.accessPolicy.existingConfigMap: policy
+      bootstrap.projectNamespace: workers
+      rbac.rules.rbeFleet: true
+      rbac.mode: cluster
+    template: templates/rbe-worker-replacement-rbac.yaml
+    asserts:
+      - isKind: {of: Role}
+        documentIndex: 0
+      - equal:
+          path: metadata.namespace
+          value: workers
+      - equal:
+          path: rules
+          value:
+            - {apiGroups: [bb.hermetiq.com], resources: [rbeworkerreplacements], verbs: [get, list, create]}
+            - {apiGroups: [""], resources: [pods, configmaps], verbs: [get, list]}
+            - {apiGroups: [apps], resources: [deployments, replicasets], verbs: [get, list]}
+            - {apiGroups: [bb.hermetiq.com], resources: [rbeworkers], verbs: [get, list]}
+            - {apiGroups: [keda.sh], resources: [scaledobjects], verbs: [get, list]}
+            - {apiGroups: [autoscaling], resources: [horizontalpodautoscalers], verbs: [get, list]}
+        documentIndex: 0
+      - isKind: {of: RoleBinding}
+        documentIndex: 1
+      - equal:
+          path: subjects
+          value: [{kind: ServiceAccount, name: bep-nats, namespace: control}]
+        documentIndex: 1
+      - equal:
+          path: roleRef
+          value: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: ops-rbe-worker-replacement}
+        documentIndex: 1

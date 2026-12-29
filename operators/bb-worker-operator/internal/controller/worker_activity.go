@@ -27,18 +27,8 @@ func (a *podActivity) observe(state *bqs.WorkerState, concurrency int) {
 		a.busy = true
 		return
 	}
-	// Multi-thread workers use zero-padded decimal thread IDs. Single
-	// thread workers omit the label altogether.
-	thread, present := id["thread"]
-	index := 0
-	if concurrency > 1 {
-		var err error
-		index, err = strconv.Atoi(thread)
-		if err != nil || index < 0 || index >= concurrency {
-			a.busy = true
-			return
-		}
-	} else if present {
+	index, ok := workerThreadIndex(id, concurrency)
+	if !ok {
 		a.busy = true
 		return
 	}
@@ -63,18 +53,7 @@ func workerActivity(ctx context.Context, scheduler bqs.BuildQueueStateClient, wo
 		// At zero replicas the queue might not exist yet.
 		return activity, nil
 	}
-	generated := worker.Spec.Config.Generated
-	queue := &bqs.SizeClassQueueName{
-		PlatformQueueName: &bqs.PlatformQueueName{
-			InstanceNamePrefix: generated.InstanceNamePrefix,
-			Platform:           workerPlatform(generated),
-		},
-		SizeClass: uint32(defaultInt32(generated.SizeClass, 0)),
-	}
-	req := &bqs.ListWorkersRequest{
-		Filter:   &bqs.ListWorkersRequest_Filter{Type: &bqs.ListWorkersRequest_Filter_All{All: queue}},
-		PageSize: 500,
-	}
+	req := queueWorkersRequest(worker, 500)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var seen, total uint32
@@ -102,4 +81,29 @@ func workerActivity(ctx context.Context, scheduler bqs.BuildQueueStateClient, wo
 		}
 		req.StartAfter = &bqs.ListWorkersRequest_StartAfter{WorkerId: page.Workers[len(page.Workers)-1].GetId()}
 	}
+}
+
+func queueWorkersRequest(worker *bbv1.RbeWorker, pageSize uint32) *bqs.ListWorkersRequest {
+	generated := worker.Spec.Config.Generated
+	queue := &bqs.SizeClassQueueName{
+		PlatformQueueName: &bqs.PlatformQueueName{
+			InstanceNamePrefix: generated.InstanceNamePrefix,
+			Platform:           workerPlatform(generated),
+		},
+		SizeClass: uint32(defaultInt32(generated.SizeClass, 0)),
+	}
+	return &bqs.ListWorkersRequest{
+		Filter:   &bqs.ListWorkersRequest_Filter{Type: &bqs.ListWorkersRequest_Filter_All{All: queue}},
+		PageSize: pageSize,
+	}
+}
+
+// Multi-thread workers use zero-padded decimal IDs. A single thread omits the label.
+func workerThreadIndex(id map[string]string, concurrency int) (int, bool) {
+	thread, present := id["thread"]
+	if concurrency == 1 {
+		return 0, !present
+	}
+	index, err := strconv.Atoi(thread)
+	return index, err == nil && index >= 0 && index < concurrency
 }

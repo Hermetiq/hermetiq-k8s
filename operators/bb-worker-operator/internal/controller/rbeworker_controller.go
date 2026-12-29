@@ -175,7 +175,8 @@ type RbeWorkerReconciler struct {
 	Recorder Recorder
 	// Policy limits what an RbeWorker may request in the objects the operator
 	// writes. The zero value is the most restrictive policy.
-	Policy SpecPolicy
+	Policy            SpecPolicy
+	WorkerReplacement bool
 }
 
 type resolvedConfig struct {
@@ -1994,6 +1995,14 @@ func (r *RbeWorkerReconciler) blockOnNameConflict(ctx context.Context, worker *b
 }
 
 func (r *RbeWorkerReconciler) patchStatus(ctx context.Context, worker *bbv1.RbeWorker, status bbv1.RbeWorkerStatus) error {
+	reconciled := meta.FindStatusCondition(status.Conditions, conditionReconciling)
+	if r.WorkerReplacement && worker.Spec.Config.Generated != nil && reconciled != nil &&
+		reconciled.Reason == "Reconciled" && reconciled.ObservedGeneration == worker.Generation {
+		setCondition(&status, conditionReplacementAvailable, metav1.ConditionTrue, "SchedulerConfigured",
+			"The operator can drain and replace individual worker pods", worker.Generation)
+	} else {
+		meta.RemoveStatusCondition(&status.Conditions, conditionReplacementAvailable)
+	}
 	if reflect.DeepEqual(worker.Status, status) {
 		return nil
 	}

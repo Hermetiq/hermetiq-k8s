@@ -18,17 +18,78 @@ tests:
           content:
             resources: [replicasets]
           any: true
-  - it: leaves the scheduler client off by default
+      - notContains:
+          path: rules
+          content: {resources: [pods/eviction]}
+          any: true
+      - notContains:
+          path: rules
+          content: {resources: [rbeworkerreplacements]}
+          any: true
+  - it: leaves the scheduler client off without an address
     template: templates/deployment.yaml
-    set:
-      scaleDownProtection.schedulerAddress: scheduler:8984
-      scaleDownProtection.tlsSecretName: ignored-secret
     asserts:
       - notContains:
           path: spec.template.spec.containers[0].args
-          content: --build-queue-state-address=scheduler:8984
+          content: --worker-replacement-only=true
       - notExists:
           path: spec.template.spec.volumes
+  - it: automatically supports replacement with mutual TLS without KEDA protection or metrics
+    set:
+      scaleDownProtection.schedulerAddress: scheduler:8984
+      scaleDownProtection.tlsSecretName: operator-mtls
+      metrics.enabled: false
+      metrics.service.enabled: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --build-queue-state-address=scheduler:8984
+        template: templates/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --worker-replacement-only=true
+        template: templates/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --build-queue-state-tls-dir=/certs/build-queue-state
+        template: templates/deployment.yaml
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: build-queue-state-tls, secret: {secretName: operator-mtls}}
+        template: templates/deployment.yaml
+  - it: allows replacement without granting pod patch when the scheduler alone is configured
+    template: templates/rbac.yaml
+    documentIndex: 0
+    set:
+      scaleDownProtection.schedulerAddress: scheduler:8984
+    asserts:
+      - contains:
+          path: rules
+          content: {apiGroups: [""], resources: [pods], verbs: [get, list]}
+      - contains:
+          path: rules
+          content: {apiGroups: [""], resources: [pods/eviction], verbs: [create]}
+      - contains:
+          path: rules
+          content: {apiGroups: [bb.hermetiq.com], resources: [rbeworkerreplacements], verbs: [get, list, watch, delete]}
+      - contains:
+          path: rules
+          content: {apiGroups: [bb.hermetiq.com], resources: [rbeworkerreplacements/status], verbs: [get, patch, update]}
+  - it: requires leader election to serialize replacements across overlapping replicas
+    template: templates/validate.yaml
+    set:
+      scaleDownProtection.schedulerAddress: scheduler:8984
+      leaderElection.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "worker replacement requires leaderElection.enabled=true"
+  - it: rejects malformed scheduler addresses without scale-down protection
+    template: templates/validate.yaml
+    set:
+      scaleDownProtection.schedulerAddress: scheduler:65536
+    asserts:
+      - failedTemplate:
+          errorPattern: "scaleDownProtection.schedulerAddress must be"
   - it: grants the manager only the required extra verbs in namespace mode
     template: templates/rbac.yaml
     documentIndex: 0
@@ -45,7 +106,10 @@ tests:
           content:
             apiGroups: [""]
             resources: [pods]
-            verbs: [list, patch]
+            verbs: [get, list, patch]
+      - contains:
+          path: rules
+          content: {apiGroups: [""], resources: [pods/eviction], verbs: [create]}
       - contains:
           path: rules
           content:
@@ -60,6 +124,9 @@ tests:
       scaleDownProtection.tlsSecretName: operator-mtls
       metrics.cert.existingSecret: metrics-tls
     asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --worker-replacement-only=true
       - contains:
           path: spec.template.spec.containers[0].args
           content: --build-queue-state-address=scheduler.buildbarn.svc:8984

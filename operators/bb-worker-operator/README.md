@@ -2,6 +2,9 @@
 
 The operator reconciles each `RbeWorker` into a Buildbarn worker Deployment,
 its generated configuration, and an optional KEDA autoscaler.
+With a trusted BuildQueueState endpoint configured, it also reconciles
+[manual replacement requests](../../charts/bb-worker-operator/README.md#drain-and-replace-a-worker)
+and reports progress in each `RbeWorkerReplacement` status.
 
 See the [Helm chart guide](../../charts/bb-worker-operator/README.md) for
 installation, upgrades, pool configuration, and troubleshooting.
@@ -27,7 +30,7 @@ both CRD copies. `make check-crd` compares them with a fresh schema.
 
 ```sh
 make manifests generate
-cp config/crd/bases/bb.hermetiq.com_rbeworkers.yaml ../../charts/bb-worker-operator/crds/
+cp config/crd/bases/bb.hermetiq.com_*.yaml ../../charts/bb-worker-operator/crds/
 make check-crd
 ```
 

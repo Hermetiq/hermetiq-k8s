@@ -15,13 +15,14 @@ createNamespace: false
 # with "flag provided but not defined", so change this together with image.tag.
 watchNamespace: ""
 
-# Allow generated pools to opt in with spec.autoscaling.scaleDownProtection.
-# Enabling adds pod list/patch and ReplicaSet list permissions. Scrape the
-# operator's /metrics into the same backend as the pools' KEDA triggers.
 scaleDownProtection:
+  # Adds the KEDA floor and pod deletion costs for opted-in pools only.
+  # Scrape /metrics into the same backend as the pools' KEDA triggers.
   enabled: false
-  # Trusted BuildQueueState gRPC endpoint for all opted-in pools, e.g.
-  # scheduler.buildbarn.svc:8984. Use an address covered by the certificate.
+  # A trusted BuildQueueState host:port (e.g. scheduler.buildbarn.svc:8984)
+  # enables manual worker replacement even when scale-down protection is off.
+  # This grants the operator pod eviction access in the managed namespaces.
+  # Use an address covered by the certificate when using mutual TLS.
   schedulerAddress: ""
   # Empty uses plaintext. For mutual TLS supply ca.crt, tls.crt and tls.key.
   tlsSecretName: ""
@@ -126,6 +127,7 @@ rbac:
     create: true
 
 leaderElection:
+  # Required when a scheduler address is configured to serialize replacements.
   enabled: true
 
 metrics:

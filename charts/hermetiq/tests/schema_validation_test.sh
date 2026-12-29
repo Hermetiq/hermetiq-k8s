@@ -245,6 +245,11 @@ expect_schema_failure 'olap.clickhouse.shadow.sampleRate=1.5' \
   "sampleRate.*(less than or equal|maximum)"
 expect_schema_failure 'olap.clickhouse.alerts.groupBy=["backend"]' \
   "groupBy\.0: Must not validate the schema|groupBy/0': 'not' failed"
+expect_schema_success --set-json 'rbe.workerReplacement.enabled=null'
+expect_schema_failure 'rbe.workerReplacement.dedicatedServiceAccount="true"' \
+  "workerReplacement.*dedicatedServiceAccount.*(boolean|type)"
+expect_schema_failure 'rbe.workerReplacement.enabled="true"' \
+  "workerReplacement.*enabled.*(boolean|type)"
 expect_schema_failure 'olap.clickhouse.parity.family="unknown"' \
   "family.*(one of|enum|must be)"
 echo 'Assistant, RBE, publisher, authorization, OAuth admission, artifact storage, declared project settings, administrator roster, BigQuery alert and ClickHouse values schema checks passed'
