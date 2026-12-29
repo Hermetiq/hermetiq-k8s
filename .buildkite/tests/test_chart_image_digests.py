@@ -74,6 +74,35 @@ class ChartImageDigestsTest(unittest.TestCase):
                 "v1",
             )
 
+    def test_operator_package_verifies_and_pins_the_same_digest(self):
+        digest = "sha256:" + "b" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            chart = Path(tmp) / "bb-worker-operator"
+            shutil.copytree(ROOT / "charts/bb-worker-operator", chart)
+            values = chart / "values.yaml"
+            original = values.read_text()
+            repo = yaml.safe_load(original)["image"]["repository"]
+            version = yaml.safe_load((chart / "Chart.yaml").read_text())["appVersion"]
+            argv = [str(SCRIPT), "--pin", "--verify-key", "image-signing.pub", str(chart)]
+            with mock.patch.object(inventory.sys, "argv", argv), mock.patch.object(
+                inventory, "inspect_reference", return_value=digest
+            ) as resolve, mock.patch.object(inventory.subprocess, "run") as verify:
+                verify.side_effect = subprocess.CalledProcessError(1, "cosign")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    inventory.main()
+                self.assertEqual(values.read_text(), original)
+                self.assertFalse((chart / "image-digests.yaml").exists())
+                verify.side_effect = None
+                inventory.main()
+                resolve.assert_called_with(f"{repo}:{version}")
+                verify.assert_called_with(
+                    ["cosign", "verify", "--key", "image-signing.pub", f"{repo}@{digest}"],
+                    check=True, stdout=subprocess.DEVNULL,
+                )
+            self.assertEqual(yaml.safe_load(values.read_text())["image"]["digest"], digest)
+            images = yaml.safe_load((chart / "image-digests.yaml").read_text())["images"]
+            self.assertEqual(images, [{"value": "image.tag", "image": f"{repo}:{version}", "digest": digest}])
+
     def test_manifest_digest_and_duplicate_lookups(self):
         with tempfile.TemporaryDirectory() as tmp:
             chart = Path(tmp) / "chart"

@@ -2,13 +2,11 @@ suite: operator image reference
 templates:
   - templates/deployment.yaml
 tests:
-  # The default is the signed v1.1.1 image index recorded in that release's
-  # release-images.json, pulled by digest.
-  - it: pulls the signed v1.1.1 image by digest by default
+  - it: uses the release appVersion with the package digest when present
     asserts:
-      - equal:
+      - matchRegex:
           path: spec.template.spec.containers[0].image
-          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker-operator:v1.1.1@sha256:100199cd6e9961d89a253b991d75808058589893d2b70418ca39ee3982fdff75
+          pattern: '^us-docker\.pkg\.dev/hermetiq-cloud/hermetiq-public/bb-worker-operator:v1\.2\.0(@sha256:[a-f0-9]{64})?$'
 
   - it: keeps the pinned digest even when a different tag is set
     set:
@@ -25,7 +23,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker-operator:v1.1.1
+          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker-operator:v1.2.0
 
   - it: accepts a digest written with a leading @
     set:
@@ -33,7 +31,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: ':v1\.1\.1@sha256:a{64}$'
+          pattern: ':v1\.2\.0@sha256:a{64}$'
 
   - it: keeps the pinned digest behind a registry mirror
     set:
@@ -42,7 +40,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: '^mirror\.example\.com/.*bb-worker-operator:v1\.1\.1@sha256:b{64}$'
+          pattern: '^mirror\.example\.com/.*bb-worker-operator:v1\.2\.0@sha256:b{64}$'
 
   - it: carries no capability annotation
     asserts:

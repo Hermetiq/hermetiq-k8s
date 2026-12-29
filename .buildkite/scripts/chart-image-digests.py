@@ -123,6 +123,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("chart", type=Path, help="chart directory")
     parser.add_argument("--pin", action="store_true", help="also set default image digests in values.yaml")
+    parser.add_argument("--verify-key", type=Path, help="verify each resolved image digest with this Cosign public key")
     args = parser.parse_args()
     chart = yaml.safe_load((args.chart / "Chart.yaml").read_text())
     values_path = args.chart / "values.yaml"
@@ -142,6 +143,11 @@ def main():
         actual = cache[reference]
         if pinned and pinned != actual:
             raise ValueError(f"digest mismatch for {reference}: got {actual}")
+        if args.verify_key:
+            subprocess.run(
+                ["cosign", "verify", "--key", str(args.verify_key), f"{repo}@{actual}"],
+                check=True, stdout=subprocess.DEVNULL,
+            )
         images.append({"value": value_path, "image": tag_ref, "digest": actual})
     output = {"schemaVersion": 1, "chart": chart["name"], "version": str(chart["version"]), "images": images}
     # Resolve every image before writing anything: a missing release tag must
