@@ -427,6 +427,13 @@ If `helm upgrade --install ... --wait --timeout 5m` reports
 first install. Increase `--timeout` or re-check pod status directly instead
 of trusting the Helm client's timeout as ground truth.
 
+If short build bursts churn frontend read caches, check that the selected
+Buildbarn chart exposes `keda.frontend.prometheusTriggers` before using
+`custom-values/buildbarn-values-frontend-autoscaling.yaml` after site values.
+Verify the namespace, pod and method labels, a scrape interval of at most
+30 seconds and all enabled metrics on `frontend-keda`. Tune the example
+targets to the workload. See "Frontend autoscaling" in the Buildbarn README.
+
 ## 7. Run the RBE examples
 
 Start with `examples/README.md` in `hermetiq-k8s`, then check every linked

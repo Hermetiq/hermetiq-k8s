@@ -2398,15 +2398,15 @@ checks.
 
 **Values:** `keda`. The starter enables `keda.frontend`.
 
-The chart can let KEDA scale the frontend from its total number of open gRPC
-calls, CPU utilization, and memory utilization. The HPA evaluates all enabled
-signals and uses the highest replica recommendation, so resource saturation can
-add capacity even when gRPC concurrency is below its target.
+When you enable frontend autoscaling, KEDA uses all open gRPC calls and CPU
+utilization by default. You can also choose separate RPC signals or enable
+memory scaling. The HPA uses the highest replica recommendation from the
+enabled signals, so CPU saturation can add capacity even when gRPC concurrency
+is below its target.
 
-The Prometheus query subtracts completed calls from started calls across all
-frontend pods, and `AverageValue` turns the threshold into a per-replica
-concurrency target. It queries the raw counters, so this trigger does not depend
-on `vmRules.enabled`.
+The default query subtracts completed calls from started calls across all
+frontend pods. KEDA uses `AverageValue` to set a per-replica concurrency
+target. The query uses raw counters and works with `vmRules.enabled=false`.
 
 ```yaml
 keda:
@@ -2425,11 +2425,45 @@ keda:
       targetUtilization: "80"
 ```
 
-The query expects `grpc_server_started_total` and
-`grpc_server_handled_total` samples labeled with
-`kubernetes_service="frontend"` and the chart namespace. The bundled
-`frontend-vmpodscrape` selects pods in that namespace; when using another
-scraper, preserve equivalent labels.
+With `frontend.readCache.enabled=true`, each replica has its own cache. If
+short gaps between builds cause frequent cold starts, increase
+`keda.frontend.scaleDownStabilizationWindowSeconds` from 300 to
+1200 to retain recent capacity for 20 minutes. This setting accepts 0–3600
+seconds. Zero disables stabilization. The HPA still limits how fast it removes
+pods. KEDA's `cooldownPeriod` controls scaling to zero and does not set this
+window.
+
+An `Execute` or `WaitExecution` stream can stay open while an action waits for a
+worker. If these streams dominate, try the optional
+[frontend autoscaling overlay](../../custom-values/buildbarn-values-frontend-autoscaling.yaml)
+after your site values. It sets a 3–20 replica range and a 20-minute window.
+Its three signals replace the single all-call `threshold` and leave the
+resource triggers independent.
+
+| Built-in name | Example target per replica | What the signal measures |
+| --- | ---: | --- |
+| `open-requests` | 100 | Open calls except `Execute` and `WaitExecution`, including CAS, AC and ByteStream |
+| `request-rate` | 400/s | Calls started per second in the same group, averaged over one minute |
+| `execution-streams` | 150 | Open `Execute` and `WaitExecution` calls |
+
+Use these targets as starting points. Compare pod starts, cache hit rate,
+RPC latency and errors across similar builds. The first two signals cover
+both slow transfers and bursts of requests that finish between scrapes.
+
+The built-ins use `grpc_server_started_total` and `grpc_server_handled_total`
+with `kubernetes_service="frontend"` and the chart namespace. Preserve the
+`pod` and `grpc_method` labels when using an external scraper. The open-call
+queries subtract completions from starts on each pod before summing.
+The rate query needs at least two samples in a minute. Use a scrape interval
+of 30 seconds or less. Check each metric on the `frontend-keda` HPA.
+
+Set `keda.frontend.prometheusTriggers` to a list of unique names and positive
+thresholds. Each entry uses `AverageValue` and the configured Prometheus
+endpoint. An optional `query` overrides the built-in expression and is required
+for any other name. It is literal PromQL. Scope it to the intended namespace
+and return one value for the whole frontend fleet. An empty result from a
+listed trigger reports a scaler error. Set the list to `[]` to return to
+the original all-call query.
 
 The CPU and memory triggers use Kubernetes Metrics Server and calculate
 utilization against the pod's resource requests. They cover the whole pod,
@@ -2452,9 +2486,9 @@ requests. Two is the recommended availability floor. The chart rejects zero.
 
 While autoscaling is enabled, the frontend Deployment omits `spec.replicas` so
 Helm does not race the HPA. `frontend.replicas` takes effect again when either
-`keda.enabled` or `keda.frontend.enabled` is false. Scale-up is deliberately
-fast; scale-down retains recent capacity for five minutes and then removes at
-most 25% or one pod per minute, whichever is smaller.
+`keda.enabled` or `keda.frontend.enabled` is false. Scale-up stays immediate.
+After the stabilization window, the HPA removes at most 25% or one pod per
+minute, whichever is smaller.
 
 ## Frontend rollouts
 
