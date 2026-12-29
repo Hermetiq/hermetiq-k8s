@@ -13,7 +13,7 @@ annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
     - kind: changed
-      description: "Prepare December upstream schema and remote-asset/portal images; retain coordinated Hermetiq fork defaults for storage and execution, and reject incompatible dated worker/runner overrides. See docs/buildbarn-december-upgrade.md"
+      description: "Prepare December upstream schema and remote-asset/portal images; retain coordinated Hermetiq fork defaults for storage and execution, and reject incompatible dated worker/runner overrides. See https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/README.md#image-and-configuration-checks"
     - kind: changed
       description: "The storage, scheduler, worker and runner installer images default to Hermetiq's signed v1.2.1-beta.2 release. If you alert on the eviction metrics of remote authenticators or authorizers, their label values are now RemoteAuthenticator and RemoteAuthorizer"
     - kind: added

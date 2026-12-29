@@ -1808,6 +1808,6 @@ manual verification. Preserve tags when a digest suffix is present. */}}
 {{- $worker := include "buildbarn.runnerProtocol" .worker -}}
 {{- $installer := include "buildbarn.runnerProtocol" .installer -}}
 {{- if and $worker $installer (ne $worker $installer) -}}
-{{- fail (printf "%s has incompatible worker/runner protocol images: worker %q and runner-installer %q straddle upstream's 20261206T130404Z RunRequest change. Remove both image overrides to inherit the matching chart pair, or update both binaries to the same upstream release. Custom tags and digest-only images cannot be classified; verify their worker/runner protocol manually. See docs/buildbarn-december-upgrade.md" .context .worker .installer) -}}
+{{- fail (printf "%s has incompatible worker/runner protocol images: worker %q and runner-installer %q straddle upstream's 20261206T130404Z RunRequest change. Remove both image overrides to inherit the matching chart pair, or update both binaries to the same upstream release. Custom tags and digest-only images cannot be classified; verify their worker/runner protocol manually. See https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/README.md#image-and-configuration-checks" .context .worker .installer) -}}
 {{- end -}}
 {{- end -}}
