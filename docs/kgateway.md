@@ -76,7 +76,7 @@ helm upgrade --install buildbarn oci://ghcr.io/hermetiq/buildbarn \
   --version 1.2.1 -n hermetiq -f buildbarn-values.yaml -f gateway-kgateway.yaml
 ```
 
-Hermetiq uses `TrafficPolicy` for request timeouts and CORS. Buildbarn also uses `BackendConfigPolicy` for the frontend circuit breakers. The BEP and remote-execution routes need an unlimited request timeout for long streams. Downstream HTTP/2 windows and connection buffers belong to a shared kgateway `ListenerPolicy` when high-latency clients need tuning. [Hermetiq policy settings](../charts/hermetiq/README.md#kgateway) · [Buildbarn policy settings](../charts/buildbarn/README.md#kgateway)
+Hermetiq uses `TrafficPolicy` for request timeouts and CORS. Buildbarn also uses `BackendConfigPolicy` for the frontend circuit breakers. The BEP and remote-execution routes need an unlimited request timeout for long streams, and the charts then turn off the 5-minute stream idle timeout too. Downstream HTTP/2 windows and connection buffers belong to a shared kgateway `ListenerPolicy` when high-latency clients need tuning. [Hermetiq policy settings](../charts/hermetiq/README.md#kgateway) · [Buildbarn policy settings](../charts/buildbarn/README.md#kgateway)
 
 ## Verify the new address before changing DNS
 

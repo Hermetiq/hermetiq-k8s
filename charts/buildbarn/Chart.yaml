@@ -26,10 +26,16 @@ annotations:
       description: "scheduler.handover.coordinator.image defaults to Hermetiq's public bb-scheduler-coordinator image, v1.2.1, so scheduler handover no longer needs an image from Hermetiq support. If you override its tag, set or clear its digest too"
     - kind: fixed
       description: "Every Go container gets a GOMEMLIMIT of 90% of its memory limit, so that it is less likely to be OOMKilled. goMemLimitPercent changes the percentage and 0 turns it off; a GOMEMLIMIT in a component's env wins. This restarts every Buildbarn component once"
+    - kind: fixed
+      description: "With gateway.policies=kgateway, a remote execution or cache call that sends no data for 5 minutes, such as a long action, is no longer cut off. Routes with a 0s request timeout now get no stream idle timeout, as on Envoy Gateway"
     - kind: security
       description: "browser.oauth2Proxy defaults to oauth2-proxy v7.15.6, which fixes authentication bypasses in settings the chart doesn't use by default, such as skip-auth routes and trusted IPs"
     - kind: security
       description: "The optional frontend.grpcCacheProxy sidecar defaults to grpc-cache-proxy v1.2.1, with patched dependencies. It also stops accepting a service account token as soon as the token expires"
+    - kind: added
+      description: "frontend.remoteAuthentication, off by default, authenticates clients through a gRPC service you run, using Buildbarn's remote authentication policy. Your service sees the request headers you list, and Buildbarn's authorizers use the metadata it returns"
+    - kind: fixed
+      description: "With frontend.jwks.allowAnonymous set to false, frontend-internal no longer needs a token, so Hermetiq can read trace profiles and logs from the cache again. Its callers can read but not write or execute, and frontend-grpc still requires a token. If your read authorizers are custom, accept private.internal in them. If your write or execute authorizers are custom and don't check the token's metadata, refuse private.internal in them. bb-browser reads this way too, so it no longer needs browser.backendAuth.oauth2. To require a token everywhere, set frontend.internalService.enabled to false and give bb-browser those credentials"
     - kind: changed
       description: "With browser.oauth2Proxy.existingConfigMap set to \"\", the browser sign-in proxy's error pages no longer show the oauth2-proxy name and version, and the browser restarts once on upgrade"
 keywords:
