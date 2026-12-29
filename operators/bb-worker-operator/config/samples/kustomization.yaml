@@ -1,0 +1,7 @@
+## Append samples of your project ##
+resources:
+- buildbarn_worker_common.yaml
+- bb_v1_rbeworker.yaml
+- bb_v1_rbeworker_testcontainers_dind.yaml
+- bb_v1_rbeworker_testcontainers_sysbox.yaml
+# +kubebuilder:scaffold:manifestskustomizesamples

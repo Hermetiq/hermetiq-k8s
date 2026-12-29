@@ -81,9 +81,29 @@ Rules for every diagram:
 
 ---
 
+## Branches
+
+`main` holds only released versions, so its charts, README commands and docs
+always match what is published. Everything else goes to `develop`:
+
+- Branch from `develop` and open the PR against it, for example with
+  `gh pr create --base develop`. GitHub suggests `main`, the default branch.
+  Dependabot opens its security PRs against `main`; change their base to
+  `develop`. Squash-merge these PRs.
+- To release, first bump the versions in a PR to `develop` (see "Chart releases"
+  below). Then open a PR from `develop` to `main`, and merge it with a merge
+  commit, not a squash, so that both branches keep the same history.
+- For a fix that can't wait for `develop`, branch from `main` and open the PR
+  against it. After it is released, merge `main` back into `develop` in a PR,
+  also with a merge commit.
+
+---
+
 ## Chart releases
 
-The release PR updates the chart versions and README pins together. Tag the
-merged commit to publish the matching OCI packages. Maintenance PRs leave
-both version sets unchanged and describe their user-visible change in the
-chart's `artifacthub.io/changes` annotation.
+The version bump PR updates the chart versions and README pins together, and
+cuts each chart's `artifacthub.io/changes` annotation down to what is new since
+the last release. Once `develop` is merged into `main`, tag that commit on
+`main` to publish the matching OCI packages (`scripts/release-charts.sh`).
+Maintenance PRs leave both version sets unchanged and describe their
+user-visible change in the chart's `artifacthub.io/changes` annotation.

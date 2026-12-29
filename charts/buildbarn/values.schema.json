@@ -34,7 +34,32 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": {"type": "boolean"}
+        "enabled": {"type": "boolean"},
+        "pools": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["platform", "pool"],
+            "properties": {
+              "instanceNamePrefix": {"type": "string"},
+              "platform": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["name", "value"],
+                  "properties": {
+                    "name": {"type": "string", "minLength": 1},
+                    "value": {"type": "string"}
+                  }
+                }
+              },
+              "pool": {"type": "string", "pattern": "^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$"}
+            }
+          }
+        }
       }
     },
     "secrets": {"type": "object"},
@@ -220,6 +245,17 @@
                   "sync": {"type": "object", "properties": {"podAnnotations": {"type": "object"}}}
                 }
               },
+              "remoteAuthentication": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {"type": "boolean"},
+                  "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+                  "headers": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9._-]+$"}},
+                  "endpoint": {"type": "object"},
+                  "maximumCacheSize": {"type": "integer", "minimum": 0}
+                }
+              },
               "grpcCacheProxy": {
                 "type": "object",
                 "properties": {
@@ -343,7 +379,35 @@
           "browser": {"type": "object", "properties": {"podAnnotations": {"type": "object"}}},
           "remoteAsset": {"type": "object", "properties": {"podAnnotations": {"type": "object"}}},
           "portal": {"type": "object", "properties": {"podAnnotations": {"type": "object"}}},
-          "keda": {"type": "object"},
+          "keda": {
+            "type": "object",
+            "properties": {
+              "frontend": {
+                "type": "object",
+                "properties": {
+                  "scaleDownStabilizationWindowSeconds": {"type": "integer", "minimum": 0, "maximum": 3600},
+                  "prometheusTriggers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["name", "threshold"],
+                      "properties": {
+                        "name": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$"},
+                        "threshold": {
+                          "oneOf": [
+                            {"type": "number", "exclusiveMinimum": 0},
+                            {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$", "not": {"pattern": "^0+(\\.0+)?$"}}
+                          ]
+                        },
+                        "query": {"type": "string", "pattern": "\\S"}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
           "certificate": {"type": "object"},
           "tls": {"type": "object"},
           "ingress": {"type": "object"},

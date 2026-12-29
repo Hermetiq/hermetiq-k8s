@@ -83,6 +83,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Frontend authentication and writes](#frontend-authentication-and-writes):
   JWT validation, write authorizers, JWKS sync
   - [Reads are open by default](#reads-are-open-by-default)
+  - [Authentication with your own service](#authentication-with-your-own-service)
   - [CAS read efficiency](#cas-read-efficiency)
   - [JWKS ConfigMap management](#jwks-configmap-management)
 - [Browser SSO](#browser-sso)
@@ -478,8 +479,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/buildbarn --version 1.2.0
-helm show readme oci://ghcr.io/hermetiq/buildbarn --version 1.2.0
+helm show values oci://ghcr.io/hermetiq/buildbarn --version 1.2.1
+helm show readme oci://ghcr.io/hermetiq/buildbarn --version 1.2.1
 ```
 
 ## Install
@@ -510,7 +511,7 @@ values where they differ from the starter.
 
    ```bash
    helm template buildbarn oci://ghcr.io/hermetiq/buildbarn \
-     --version 1.2.0 \
+     --version 1.2.1 \
      --namespace hermetiq \
      --values buildbarn-values.yaml > /tmp/buildbarn.yaml
    ```
@@ -522,7 +523,7 @@ values where they differ from the starter.
    ```bash
    helm upgrade --install --namespace hermetiq buildbarn \
      oci://ghcr.io/hermetiq/buildbarn \
-     --version 1.2.0 \
+     --version 1.2.1 \
      --values buildbarn-values.yaml \
      --dry-run=server > /dev/null
    ```
@@ -534,7 +535,7 @@ After the Hermetiq chart and worker operator are installed, install Buildbarn:
 ```bash
 helm upgrade --install --namespace hermetiq buildbarn \
   oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.2.0 \
+  --version 1.2.1 \
   --values buildbarn-values.yaml
 ```
 
@@ -702,7 +703,7 @@ values model:
 ```bash
 helm upgrade --install --namespace hermetiq buildbarn \
   oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.2.0 \
+  --version 1.2.1 \
   --values buildbarn-values.yaml \
   --set-file 'configOverrides.frontend\.jsonnet'=./my-frontend.jsonnet
 ```
@@ -865,7 +866,7 @@ Each kgateway policy takes its name from `backendTrafficPolicy.name` or
 `commonHttpProtocolOptions.maxRequestsPerConnection`. `gateway.cors.maxAge`
 becomes whole seconds. `maxStreamDuration` and `connectionIdleTimeout` have no
 kgateway counterpart, so Envoy's defaults apply: no stream limit and a
-one-hour idle timeout.
+one-hour idle timeout for connections without open streams.
 
 What each policy is for:
 
@@ -873,7 +874,9 @@ What each policy is for:
   client finishes sending, unless a `TrafficPolicy` sets `timeouts.request`.
   Bazel finishes sending an `Execute` request or a `ByteStream` read request
   at once, so without the policy any action or download that takes longer
-  than 15 seconds fails. The frontend's `0s` removes the limit. The
+  than 15 seconds fails. The frontend's `0s` removes the limit. A route with
+  `0s` also gets `timeouts.streamIdle: 0s`, because Envoy otherwise resets a
+  stream that carries no data for 5 minutes. The
   scheduler's execution timeouts bound actions, and Bazel's
   `--remote_timeout` bounds cache calls.
 - **Circuit breaker.** Each Envoy proxy allows 1,024 requests at once to a
@@ -1910,17 +1913,36 @@ attached. The result is an open read cache with authenticated writes, which is
 what most deployments want.
 
 If you want reads closed too, set `frontend.jwks.allowAnonymous: false`. The
-frontend then requires the JWT arm alone. Before doing it, check every caller.
-`bb-browser` reads CAS through the frontend, so give it a token with
+public address, `frontend-grpc`, then requires the JWT arm alone.
+`frontend-internal` still needs no token, so Hermetiq and other in-cluster
+readers keep working. They reach the frontend on container port `8979` and can
+read, not write or execute.
+
+They get the metadata `private.internal: true`. If you set a read authorizer to
+`custom`, accept it there, as `custom-values/buildbarn-values-entra.yaml` does,
+or those callers are refused. If you set a write or execute authorizer to
+`custom`, make sure it refuses them. One that checks the token's metadata does,
+but one that only checks the instance name lets them in. `frontend-internal`
+ignores tokens, so in-cluster clients that write or execute must use
+`frontend-grpc`. Never route `frontend-internal` externally. With
+`frontend.internalService.enabled: false`, no port skips the token. Turning
+`allowAnonymous` off or on moves the container port behind `frontend-internal`,
+so its callers can fail until the frontend rollout finishes.
+
+Before closing reads, make sure every public caller presents a token for reads
+too, including CI. bb-browser reads CAS through `frontend-internal`, so it needs
+no token. If you disable that Service, give bb-browser a token with
 `browser.backendAuth.oauth2` (OAuth2 client credentials, the secret from an
 existing Secret; the browser then dials the frontend's public TLS address,
-because gRPC sends tokens only over TLS), and make sure CI presents a token
-for reads too. bb-browser also reads the Action Cache from storage directly,
-so the chart requires `browser.oauth2Proxy.enabled` and
-`browser.backendAuth.oauth2.enabled` in this mode, and a claims check
-(`claimsValidationExpression`, or both `issuer` and `audience`).
-`allowAnonymous: false` also requires `frontend.jwks.enabled: true`. bb-portal reads the storage
-shards directly and is not affected.
+because gRPC sends tokens only over TLS).
+
+The chart also requires `frontend.jwks.enabled: true` and a claims check
+(`claimsValidationExpression`, or both `issuer` and `audience`). bb-browser
+reads the Action Cache from storage directly, so it needs
+`browser.oauth2Proxy.enabled`, a [sign-in sidecar of your own](#custom-auth-sidecar-hook)
+on a port other than bb-browser's 7984, or `browser.replicas: 0`. bb-portal and
+Remote Asset read storage directly too, so the chart refuses to combine them
+with closed reads.
 
 `frontend.jwks.metadataExtractionExpression` replaces the fixed
 `canWriteToCache` metadata with your own expression over the token, and
@@ -1932,6 +1954,79 @@ different permission. The
 [Microsoft Entra ID guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/entra-id.md)
 and `custom-values/buildbarn-values-entra.yaml` derive them from Entra app
 roles.
+
+### Authentication with your own service
+
+If Buildbarn can't verify your clients' credentials itself, for example because
+they arrive in a header other than `authorization`, have the frontend ask a gRPC
+service you run. The service implements
+[`buildbarn.auth.Authentication`](https://github.com/buildbarn/bb-storage/blob/main/pkg/proto/auth/auth.proto).
+It receives the headers you list and answers with the caller's metadata, or a
+refusal. Buildbarn's authorizers then decide what that caller may do:
+
+```yaml
+frontend:
+  remoteAuthentication:
+    enabled: true
+    headers: [authorization]
+    endpoint:
+      address: my-auth.my-namespace.svc.cluster.local:50051
+  actionCache:
+    getAuthorizer: &read
+      mode: custom
+      custom: |
+        jmespathExpression: { expression: |||
+          authenticationMetadata.private.internal ||
+          contains(authenticationMetadata.private.scopes || `[]`, 'read:cache')
+        ||| },
+    putAuthorizer: &write
+      mode: custom
+      custom: |
+        jmespathExpression: { expression: |||
+          contains(authenticationMetadata.private.scopes || `[]`, 'write:cache')
+        ||| },
+  contentAddressableStorage:
+    getAuthorizer: *read
+    findMissingAuthorizer: *read
+    putAuthorizer: *write
+  executeAuthorizer:
+    mode: custom
+    custom: |
+      jmespathExpression: { expression: |||
+        contains(authenticationMetadata.private.scopes || `[]`, 'exec:rbe')
+      ||| },
+```
+
+`private.scopes` is whatever your service returned in this example. An
+expression can also use `instanceName`, for example to keep each tenant to its
+own instance name.
+
+- **Set the authorizers too.** They default to `allow`, which lets every
+  authenticated client read, write and execute.
+- **In-cluster callers.** Clients come in through `frontend-grpc` and always need
+  authentication. Callers of `frontend-internal` don't. They get
+  `private.internal: true`, so the authorizers above let them read but not write
+  or execute. `allow` does the same, but a `custom` write or execute authorizer
+  has to refuse them itself. Never route `frontend-internal` externally. Set
+  `frontend.internalService.enabled: false` to serve no one without a token. If
+  bb-browser runs, it then needs `browser.backendAuth.oauth2`.
+- **When the service fails.** Buildbarn refuses a request it can't get an answer
+  for, unless it still holds one from earlier. The service sets how long each
+  answer may be reused with `cache_expiration_time`.
+- **bb-portal and Remote Asset** read storage directly, so this doesn't protect
+  what they serve. Give them their own sign-in or keep them inside the cluster.
+  bb-browser reads the Action Cache the same way, so it needs
+  `browser.oauth2Proxy.enabled`, a [sign-in sidecar of your own](#custom-auth-sidecar-hook)
+  on a port other than bb-browser's 7984, or `browser.replicas: 0`.
+- **Turning it on.** `remoteAuthentication.port` is where `frontend-grpc` sends
+  clients, and old Pods must already serve it or they refuse clients until they
+  are replaced. Set it to `8980`, or to the proxy's port (default `50081`) when
+  you move from `grpcCacheProxy`. Never use `8980` in that move, because old Pods
+  serve it without a token. The option can't be combined with `grpcCacheProxy` or
+  `frontend.jwks`.
+- **Turning it on or off** also moves the container port behind
+  `frontend-internal`, so bb-browser can fail to load commands, files and logs
+  until the frontend rollout finishes.
 
 ### CAS read efficiency
 
@@ -2130,6 +2225,20 @@ multiple classes, such as `[1, 2]`, must be positive and increasing, with the
 largest capable of running actions retried from smaller classes. All classes
 in a group advertise the same platform.
 
+Size class analysis alone does not rerun actions. Background learning is a
+separate setting, off by default. With
+`scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations` above
+`0` (the scheduler's documentation recommends `1000`), a queue with more than
+one size class gets it: after an action succeeds on the largest class, the
+scheduler may run it once more on a smaller class to learn whether it fits
+there. Without that, an action that does not finish its first trial on a
+smaller class stays on the largest. Each of these runs is reported as one more
+action of the build, with the queue time of the first run, so the build's
+reported queue time rises. It also uses a slot on the smaller class and counts
+toward the load that scales its `RbeWorker` pool; the limit caps how many wait,
+not how many pods the pool gets. A queue can set its own limit. See
+[Background learning](../../docs/iscc-size-classes.md#background-learning).
+
 The queue's `instanceNamePrefix` must match the worker's registration and
 `spec.autoscaling.prometheus.instanceNamePrefix`. Starter generated workers use
 the empty prefix, which accepts every client instance name; changing the
@@ -2289,15 +2398,15 @@ checks.
 
 **Values:** `keda`. The starter enables `keda.frontend`.
 
-The chart can let KEDA scale the frontend from its total number of open gRPC
-calls, CPU utilization, and memory utilization. The HPA evaluates all enabled
-signals and uses the highest replica recommendation, so resource saturation can
-add capacity even when gRPC concurrency is below its target.
+When you enable frontend autoscaling, KEDA uses all open gRPC calls and CPU
+utilization by default. You can also choose separate RPC signals or enable
+memory scaling. The HPA uses the highest replica recommendation from the
+enabled signals, so CPU saturation can add capacity even when gRPC concurrency
+is below its target.
 
-The Prometheus query subtracts completed calls from started calls across all
-frontend pods, and `AverageValue` turns the threshold into a per-replica
-concurrency target. It queries the raw counters, so this trigger does not depend
-on `vmRules.enabled`.
+The default query subtracts completed calls from started calls across all
+frontend pods. KEDA uses `AverageValue` to set a per-replica concurrency
+target. The query uses raw counters and works with `vmRules.enabled=false`.
 
 ```yaml
 keda:
@@ -2316,11 +2425,45 @@ keda:
       targetUtilization: "80"
 ```
 
-The query expects `grpc_server_started_total` and
-`grpc_server_handled_total` samples labeled with
-`kubernetes_service="frontend"` and the chart namespace. The bundled
-`frontend-vmpodscrape` selects pods in that namespace; when using another
-scraper, preserve equivalent labels.
+With `frontend.readCache.enabled=true`, each replica has its own cache. If
+short gaps between builds cause frequent cold starts, increase
+`keda.frontend.scaleDownStabilizationWindowSeconds` from 300 to
+1200 to retain recent capacity for 20 minutes. This setting accepts 0–3600
+seconds. Zero disables stabilization. The HPA still limits how fast it removes
+pods. KEDA's `cooldownPeriod` controls scaling to zero and does not set this
+window.
+
+An `Execute` or `WaitExecution` stream can stay open while an action waits for a
+worker. If these streams dominate, try the optional
+[frontend autoscaling overlay](../../custom-values/buildbarn-values-frontend-autoscaling.yaml)
+after your site values. It sets a 3–20 replica range and a 20-minute window.
+Its three signals replace the single all-call `threshold` and leave the
+resource triggers independent.
+
+| Built-in name | Example target per replica | What the signal measures |
+| --- | ---: | --- |
+| `open-requests` | 100 | Open calls except `Execute` and `WaitExecution`, including CAS, AC and ByteStream |
+| `request-rate` | 400/s | Calls started per second in the same group, averaged over one minute |
+| `execution-streams` | 150 | Open `Execute` and `WaitExecution` calls |
+
+Use these targets as starting points. Compare pod starts, cache hit rate,
+RPC latency and errors across similar builds. The first two signals cover
+both slow transfers and bursts of requests that finish between scrapes.
+
+The built-ins use `grpc_server_started_total` and `grpc_server_handled_total`
+with `kubernetes_service="frontend"` and the chart namespace. Preserve the
+`pod` and `grpc_method` labels when using an external scraper. The open-call
+queries subtract completions from starts on each pod before summing.
+The rate query needs at least two samples in a minute. Use a scrape interval
+of 30 seconds or less. Check each metric on the `frontend-keda` HPA.
+
+Set `keda.frontend.prometheusTriggers` to a list of unique names and positive
+thresholds. Each entry uses `AverageValue` and the configured Prometheus
+endpoint. An optional `query` overrides the built-in expression and is required
+for any other name. It is literal PromQL. Scope it to the intended namespace
+and return one value for the whole frontend fleet. An empty result from a
+listed trigger reports a scaler error. Set the list to `[]` to return to
+the original all-call query.
 
 The CPU and memory triggers use Kubernetes Metrics Server and calculate
 utilization against the pod's resource requests. They cover the whole pod,
@@ -2343,9 +2486,9 @@ requests. Two is the recommended availability floor. The chart rejects zero.
 
 While autoscaling is enabled, the frontend Deployment omits `spec.replicas` so
 Helm does not race the HPA. `frontend.replicas` takes effect again when either
-`keda.enabled` or `keda.frontend.enabled` is false. Scale-up is deliberately
-fast; scale-down retains recent capacity for five minutes and then removes at
-most 25% or one pod per minute, whichever is smaller.
+`keda.enabled` or `keda.frontend.enabled` is false. Scale-up stays immediate.
+After the stabilization window, the HPA removes at most 25% or one pod per
+minute, whichever is smaller.
 
 ## Frontend rollouts
 
@@ -3350,7 +3493,9 @@ Off by default. Dedicated worker pools can keep compilers and other build tools
 running between remote actions instead of starting one for each. It works with
 any Bazel rules that support persistent workers. Enabling it makes the scheduler
 send the actions that can use one to `pool=persistent-workers`; every other action
-goes to your other pools. The pools themselves are `RbeWorker`s, shared by all
+goes to your other pools. `persistentWorkers.pools` gives a container image, or any
+other platform, [a persistent worker pool of its own](docs/persistent-workers.md#give-a-container-image-its-own-pool).
+The pools themselves are `RbeWorker`s, shared by all
 tenants or private to one. It needs `bb-scheduler`, `bb-worker` and
 `bb-runner-installer` images built from
 [Hermetiq's fork of bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution),
@@ -4121,9 +4266,13 @@ either in the release through `extraObjects` or alongside it.
   load from storage. Admit any other in-cluster client of `frontend-internal`
   as well.
 - NetworkPolicy ports are pod ports. Through `frontend-internal` callers
-  reach the frontend container on `8980`. Through `frontend-grpc` with
+  reach the frontend container on `8980`, or on `8979` with
+  `frontend.remoteAuthentication.enabled` or
+  `frontend.jwks.allowAnonymous: false`. Through `frontend-grpc` with
   `frontend.grpcCacheProxy.enabled` they reach the proxy sidecar on
-  `frontend.grpcCacheProxy.port` (default `50081`).
+  `frontend.grpcCacheProxy.port` (default `50081`). With
+  `frontend.remoteAuthentication.enabled` they reach the frontend on
+  `frontend.remoteAuthentication.port` (default `50081`).
 
 Once any ingress policy selects a pod, traffic that no policy allows is
 dropped, so list every caller before you enable one.

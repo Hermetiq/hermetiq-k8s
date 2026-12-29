@@ -1,9 +1,12 @@
 # BB Worker Operator Helm Chart
 
-Installs the Buildbarn worker operator and the `rbeworkers.bb.hermetiq.com` CRD.
+Installs the Buildbarn worker operator and the `RbeWorker` and
+`RbeWorkerReplacement` custom resource definitions (CRDs).
 Use the repository's
 [installation guide](https://github.com/Hermetiq/hermetiq-k8s#readme) for the
-supported full-stack deployment order.
+supported full-stack deployment order. The
+[operator source](https://github.com/Hermetiq/hermetiq-k8s/tree/main/operators/bb-worker-operator)
+includes the Go controller, API types, and runner network installer.
 
 ## Contents
 
@@ -19,12 +22,14 @@ supported full-stack deployment order.
   - [FUSE build directories](#fuse-build-directories)
   - [Action networking: localhost only](#action-networking-localhost-only)
   - [Draining actions on termination](#draining-actions-on-termination)
+  - [Drain and replace a worker](#drain-and-replace-a-worker)
   - [Docker-capable workers](#docker-capable-workers)
 - [KEDA Autoscaling](#keda-autoscaling)
   - [Private pools](#private-pools)
   - [Persistent workers](#persistent-workers) (experimental)
   - [Pausing a pool](#pausing-a-pool)
   - [Scaling to zero](#scaling-to-zero)
+  - [Protect busy pods during scale-down](#protect-busy-pods-during-scale-down)
   - [Tuning generated autoscaling](#tuning-generated-autoscaling)
   - [When metrics stop arriving](#when-metrics-stop-arriving)
   - [Diagnose a pool that does not scale](#diagnose-a-pool-that-does-not-scale)
@@ -77,7 +82,9 @@ helm show values oci://ghcr.io/hermetiq/bb-worker-operator --version 1.1.0
 
 For a namespace-scoped install, set `rbac.mode=namespace` and
 `metrics.secure=false` in the values file. Have a cluster administrator apply
-the CRD from the matching release tag:
+the CRDs from the matching release tag. The pinned release below contains
+only `RbeWorker`. For [manual replacement](#drain-and-replace-a-worker),
+apply both CRDs from a chart that supports it.
 
 ```bash
 kubectl apply --server-side -f \
@@ -137,16 +144,25 @@ Once the CRD is established and the operator Deployment is ready, continue with
 
 ## CRD Lifecycle
 
-`RbeWorker` is a cluster-wide Kubernetes API, even when the operator watches
-only one namespace. Its CRD is packaged in the chart's `crds/` directory:
+Both CRDs are cluster-wide even when the operator watches only one namespace.
+The chart packages them in its `crds/` directory.
 
 ```text
 charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
+charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkerreplacements.yaml
 ```
 
-The recommended way to install or upgrade the CRD is to apply the versioned
-file and wait for Kubernetes to establish it. This example uses release 1.1.0;
-use the target chart's release tag when upgrading:
+For a checkout of the target release, run these commands from the repository
+root before upgrading the chart or using `--skip-crds`.
+
+```bash
+kubectl apply --server-side -f charts/bb-worker-operator/crds/
+kubectl wait --for=condition=Established --timeout=60s \
+  crd/rbeworkers.bb.hermetiq.com crd/rbeworkerreplacements.bb.hermetiq.com
+```
+
+The following example applies only the `RbeWorker` CRD from release 1.1.0,
+which predates worker replacement.
 
 ```bash
 kubectl apply --server-side -f \
@@ -154,13 +170,13 @@ kubectl apply --server-side -f \
 kubectl wait --for=condition=Established crd/rbeworkers.bb.hermetiq.com --timeout=60s
 ```
 
-On a **first install**, Helm installs the CRD before the controller if you omit
+On a **first install**, Helm installs the packaged CRDs before the controller if you omit
 `--skip-crds` and the installer has cluster-wide permissions. The
 namespace-scoped path in [Install](#install) instead has a cluster administrator
-apply the CRD, then installs the controller with `--skip-crds`.
+apply the CRDs, then installs the controller with `--skip-crds`.
 
-On an **upgrade**, run the CRD command above before upgrading the chart or
-applying `RbeWorker` manifests that use new fields. Helm does not upgrade CRDs in
+On an **upgrade**, apply all CRDs from the target chart before upgrading the
+controller or applying `RbeWorker` manifests that use new fields. Helm does not upgrade CRDs in
 `crds/` during `helm upgrade`, even when the chart contains a newer schema.
 If Helm created the CRD on the first install, `kubectl` can stop with a
 conflict against the `helm` field manager on `.spec.versions`. The new schema
@@ -421,12 +437,15 @@ prints `loopback-only` and that the `ActionNetworkIsolated` condition appears.
 The upstream installer does not include the launcher, so isolation needs the
 variant that each operator release publishes as
 `us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-network-installer:vX.Y.Z-<upstream tag>`.
-Use the one whose upstream tag matches the pool's `bb-worker`, and set it in
-`spec.images.runnerInstaller`. The operator never falls back to the Buildbarn
-chart's `images.runnerInstaller` for these pools. If it is not set, the operator
-reports `ConfigReady=False` with reason `SpecInvalid` and leaves the Deployment
-unchanged. An image without `bb_runner_network` stops the runner from starting, so
-the pool never becomes Ready.
+Choose an installer whose runner revision matches the pool's `bb-worker`.
+Set `spec.images.runnerInstaller` to the image pinned by index digest. If you
+manage the common ConfigMap yourself, you can supply `runnerNetworkInstallerImage`
+there as a default. The per-pool setting takes precedence.
+
+Isolated pools never use the ordinary `runnerInstallerImage` key. If neither
+source supplies a network installer, the operator reports `ConfigReady=False`
+with reason `SpecInvalid` and leaves the Deployment unchanged. An image without
+`bb_runner_network` prevents the runner from starting.
 
 #### Requirements
 
@@ -570,6 +589,89 @@ finish:
 
 One exception: a terminating worker that cannot reach the scheduler for about
 a minute exits even with an action running.
+
+### Drain and replace a worker
+
+Set `scaleDownProtection.schedulerAddress` to the trusted BuildQueueState
+endpoint for the pools this operator manages. This makes manual replacement
+available automatically for reconciled pools using `spec.config.generated`.
+It does not initiate drains or require KEDA, a metrics scrape or
+`scaleDownProtection.enabled`. The latter controls
+[busy pod protection](#protect-busy-pods-during-scale-down) independently.
+
+```yaml
+scaleDownProtection:
+  schedulerAddress: scheduler:8984
+  # tlsSecretName: operator-scheduler-client
+```
+
+Apply [both CRDs](#crd-lifecycle) and use an operator image that supports
+replacement before configuring the endpoint. The pinned v1.1.1 image
+predates it. For an unreleased build, set `image.tag` and the matching
+`image.digest`, or clear the digest. Allow the operator to reach TCP 8984.
+For mutual TLS, supply a Secret in the operator namespace containing
+`ca.crt`, `tls.crt` and `tls.key`. The scheduler certificate must cover the
+configured host. Without a Secret the connection uses plaintext.
+
+**Review the manager's [RBAC scope](#rbac-scope) before upgrading.** A
+configured address adds pod eviction permission throughout that scope,
+including all namespaces with the default cluster binding. The operator
+needs `get` and `list` on pods, `list` on ReplicaSets, `create` on
+`pods/eviction`, `get`, `list`, `watch` and `delete` on `rbeworkerreplacements`
+and `get`, `patch` and `update` on their status. Supply these permissions
+when managing RBAC externally. Restrict request creation to trusted
+administrators and workloads. The [RBE Ops API](../hermetiq/README.md#drain-and-replace-a-worker)
+uses the shared application ServiceAccount by default.
+
+To replace a single Ready pod, use RBE Ops or submit a namespaced request.
+To start a drain, the pool needs two or more desired replicas and a free
+scheduler slot on a Ready peer. The operator checks a single scheduler
+snapshot, so the queue can have at most 1,024 registered threads. Set `ns`,
+`pool` and `pod` to the inspected target.
+
+```bash
+ns=buildbarn
+pool=worker-linux
+kubectl -n "$ns" get pods -l "bb.hermetiq.com/worker=$pool"
+pod='<selected-pod-name>'
+kubectl -n "$ns" wait --for=condition=WorkerReplacementAvailable "rbeworker/$pool"
+worker_uid=$(kubectl -n "$ns" get rbeworker "$pool" -o jsonpath='{.metadata.uid}')
+pod_uid=$(kubectl -n "$ns" get pod "$pod" -o jsonpath='{.metadata.uid}')
+kubectl -n "$ns" create -f - <<EOF
+apiVersion: bb.hermetiq.com/v1
+kind: RbeWorkerReplacement
+metadata:
+  generateName: replace-worker-
+spec:
+  workerName: "$pool"
+  workerUID: "$worker_uid"
+  podName: "$pod"
+  podUID: "$pod_uid"
+EOF
+kubectl -n "$ns" get rbeworkerreplacements --watch
+```
+
+Keep `leaderElection.enabled: true` (the default). The operator allows one
+active replacement per namespace. It rejects competing requests and requests
+it could not claim within two minutes. Each request times out after 45
+minutes. The operator retains the final status for 24 hours.
+
+The operator verifies ownership and capacity, checks the disruption budget
+and asks the scheduler to stop assigning actions to the selected pod.
+If a thread reconnects and can take work again, the operator rechecks
+capacity and the disruption budget before repeating the drain. It waits
+for a complete registration on the expected node and for running actions
+to finish. Once all threads are drained and idle, the operator requests
+eviction even if the pool has scaled down or the other workers are busy.
+Kubernetes still enforces the disruption budget. Success requires a new
+Ready pod to register with the scheduler.
+
+If eviction stays blocked until the request times out, the pod can remain
+Ready but drained. Check the disruption budget and `status.message`. If the
+same pod is still present, submit a new request with its original UID using
+the command above. The operator recognizes a fully drained pod, waits for
+any remaining actions to finish and retries eviction without starting
+another drain. This also works when only one replica remains.
 
 ### Docker-capable workers
 
@@ -729,8 +831,9 @@ Two things have to be in place outside the RbeWorker:
   [bb-remote-execution#49](https://github.com/Hermetiq/bb-remote-execution/pull/49).
   With older ones, actions that are running in a persistent worker fail when
   their Pod is replaced or removed. The released `bb-runner-network-installer`
-  contains upstream's `bb_runner`, so a pool can't use it together with persistent
-  workers.
+  contains upstream's `bb_runner`. To combine persistent workers with
+  `loopback-only`, [build the network installer](https://github.com/Hermetiq/hermetiq-k8s/tree/main/operators/bb-worker-operator#runner-network-installer)
+  with `UPSTREAM_RUNNER_INSTALLER` set to the matching fork's installer.
 - **Routing.** Bazel's `--experimental_remote_mark_tool_inputs` adds the platform
   property `persistentWorkerKey` to actions that can use a persistent worker. Its
   value differs between tools, so a pool can't advertise it. The Buildbarn
@@ -777,6 +880,109 @@ pool back up. A cron window only restores capacity during the window. Either
 predeclare the queue or keep `minReplicas` at 1 or more. The
 [sample worker pools](https://github.com/Hermetiq/hermetiq-k8s/blob/main/custom-values/rbeworkers/README.md#scale-up-from-zero)
 show the Buildbarn values and how to match them to each pool.
+
+### Protect busy pods during scale-down
+
+A pool with ten running actions might have one busy pod or ten. The queue
+trigger sees the same demand in either case. Enable scale-down protection
+to keep enough replicas for the pods already running actions and to give
+Kubernetes a preference for deleting idle pods first. Both features are off
+by default.
+
+#### Enable the operator
+
+Apply the [updated CRD](#crd-lifecycle) and use an operator image built with
+this feature. The pinned v1.1.1 image predates the new flags. When testing
+an unreleased image, set `image.tag` and its matching `image.digest`, or
+clear the digest to use the tag.
+
+Merge these operator chart values into your release. The example uses the
+scheduler in the operator's namespace and VictoriaMetrics.
+
+```yaml
+scaleDownProtection:
+  enabled: true
+  schedulerAddress: scheduler:8984
+  # tlsSecretName: operator-scheduler-client
+metrics:
+  vmServiceScrape:
+    enabled: true
+    interval: 15s
+```
+
+- Use the scheduler's **BuildQueueState** endpoint. All opted-in pools
+  under one operator must use that scheduler. If the Buildbarn scheduler
+  NetworkPolicy is enabled, allow the operator to reach TCP 8984. The chart's
+  `scheduler.networkPolicy.additionalClientPeers` also admits clients on
+  8982. Use a separate ingress rule if only 8984 should be reachable.
+- For mutual TLS, set `tlsSecretName` to a Secret in the operator namespace
+  containing `ca.crt`, `tls.crt` and `tls.key`. The certificate presented by
+  the scheduler must cover the host in `schedulerAddress`. Restart the
+  operator when rotating the Secret. Without a Secret the connection uses
+  plaintext. Restrict access to trusted clients.
+- In addition to the [worker replacement permissions](#drain-and-replace-a-worker)
+  that come with the scheduler address, scale-down protection requires
+  `patch` on pods for deletion costs. Supply this permission separately for
+  external RBAC or Kustomize. Worker pods need no Kubernetes credentials.
+- Scrape the operator's `/metrics` into the **same Prometheus-compatible
+  backend and tenant** as the KEDA queue trigger. For Prometheus Operator
+  use `metrics.serviceMonitor` in place of `metrics.vmServiceScrape`.
+  See [Observability](#observability) for scrape authorization. Verify the
+  target is up before enabling a pool. OTLP export alone is insufficient.
+
+#### Enable a pool
+
+Merge this field into an existing autoscaled `RbeWorker` that uses
+`spec.config.generated`. Keep its Prometheus settings and platform properties.
+
+```yaml
+spec:
+  autoscaling:
+    enabled: true
+    scaleDownProtection: true
+```
+
+The operator polls BuildQueueState every 15 seconds. It checks each pod's
+Deployment and ReplicaSet ownership and groups scheduler threads by pod and
+node. After all expected threads have been idle for 30 seconds, it sets
+`controller.kubernetes.io/pod-deletion-cost` to `-100` on that pod. A
+running action or incomplete observation restores `100` on the next poll.
+A scheduler error protects all observed pods. Custom worker configuration
+must preserve the generated pod, node and thread identifiers. Leave deletion
+costs out of the pod template.
+
+A second KEDA Prometheus trigger requests one replica per protected pod
+(`AverageValue` threshold `1`). The HPA uses the largest recommendation
+across triggers, subject to its configured limits and stabilization.
+Unscheduled, terminating and completed pods do not count. The floor cannot
+exceed the Deployment's desired size, so temporary rollout surges do not
+drive scale-up. A pool at zero exports zero. Missing samples for 90 seconds
+raise a scaler error. If using [fallback](#when-metrics-stop-arriving),
+choose `currentReplicas` or `currentReplicasIfHigher`. Composite
+`scalingModifiers` replace independent triggers and are incompatible.
+
+Check that `bb_worker_operator_busy_pods{pool_namespace="buildbarn",pool="worker-linux"}`
+returns a value in the pool's metrics backend, substituting your namespace
+and pool. The trigger selects the pool UID to isolate recreated pools.
+Inspect the costs and the KEDA trigger with these commands.
+
+```sh
+kubectl -n buildbarn get pods -l bb.hermetiq.com/worker=worker-linux \
+  -o 'custom-columns=NAME:.metadata.name,COST:.metadata.annotations.controller\.kubernetes\.io/pod-deletion-cost'
+kubectl -n buildbarn describe scaledobject worker-linux
+```
+
+[Kubernetes deletion costs](https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#pod-deletion-cost)
+are a preference within a ReplicaSet. Assignments can change between polls,
+and pod readiness affects deletion order. Rollouts, node drains, explicit
+deletions and forced scaling can still interrupt work. Keep the
+[termination grace period](#draining-actions-on-termination) long enough for
+actions to finish.
+
+To turn this off, remove `spec.autoscaling.scaleDownProtection` from each
+pool first. Wait for the extra trigger and operator-managed pod annotations
+to disappear before disabling the chart setting. The operator leaves
+manually assigned deletion costs alone.
 
 ### Tuning generated autoscaling
 
@@ -1080,8 +1286,8 @@ Buildbarn installation it uses.
 
 Switching an existing release to namespace mode removes its old ClusterRoles
 and ClusterRoleBindings, so that upgrade requires permission to delete them.
-The `RbeWorker` CRD also needs cluster-level installation; a platform team can
-install it separately before a namespace-scoped chart install.
+Both CRDs need cluster-level installation. A platform team can install them
+separately before a namespace-scoped chart install.
 
 To manage all RBAC outside the chart, set `rbac.create=false` and supply
 `serviceAccount.name`.
@@ -1104,6 +1310,12 @@ otel:
 
 `otel.serviceName` sets the exported service name and defaults to the Helm
 fullname.
+
+With OTLP metrics enabled, `bb_worker_operator_pool_min_replicas` reports the
+configured `minReplicas` for each successfully reconciled, autoscaled pool
+using generated configuration. It excludes cron floors. A zero is an explicit
+minimum of zero. Treat a missing series as unknown. This gauge is available
+only through OTLP.
 
 `metrics.serviceMonitor.enabled` and `metrics.vmServiceScrape.enabled` are
 available for clusters that install the Prometheus Operator or VictoriaMetrics
@@ -1141,7 +1353,7 @@ helm template bb-worker-operator ./charts/bb-worker-operator \
 
 ## License
 
-The chart source in this package is licensed under the Apache License 2.0;
-see the packaged `LICENSE` file. The operator image it deploys is proprietary
+The chart and operator source are licensed under Apache 2.0. See the packaged
+`LICENSE` file. The prebuilt operator image pinned by this chart is proprietary
 software distributed under the
 [Hermetiq Software License Agreement](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md).

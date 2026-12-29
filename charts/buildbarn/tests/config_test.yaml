@@ -245,6 +245,170 @@ tests:
           path: data["scheduler.jsonnet"]
           pattern: sizeclass
 
+  # A background run is reported as one more action of the build that ran the
+  # action first, so it is something an operator turns on, not a side effect of
+  # size class analysis.
+  - it: leaves background learning off until a limit is set
+    set:
+      scheduler.configurationReloadInterval: ""
+      scheduler.sizeClassAnalysis.enabled: true
+      scheduler.predeclaredPlatformQueues:
+        - platform:
+            - name: pool
+              value: sizeclass
+          sizeClasses: [1, 2]
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - notMatchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: "BackgroundLearning"
+
+  - it: turns on background learning for a multi-size-class queue when a limit is set
+    set:
+      scheduler.configurationReloadInterval: ""
+      scheduler.sizeClassAnalysis.enabled: true
+      scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations: 1000
+      scheduler.predeclaredPlatformQueues:
+        - platform:
+            - name: pool
+              value: sizeclass
+          sizeClasses: [1, 2]
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - matchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: 'sizeClasses: \[1,2\],\n(\s+//.*\n)+\s+maximumQueuedBackgroundLearningOperations: 1000,\n\s+backgroundLearningOperationPriority: 0,'
+
+  # The scheduler only creates background runs on a queue with a smaller class
+  # to learn about, and only when the analyzer is feedback driven.
+  - it: leaves background learning out where the scheduler would not use it
+    set:
+      scheduler.configurationReloadInterval: ""
+      scheduler.sizeClassAnalysis.enabled: true
+      scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations: 1000
+      scheduler.predeclaredPlatformQueues:
+        - platform:
+            - name: pool
+              value: single
+          sizeClasses: [0]
+        - platform:
+            - name: pool
+              value: sizeclass
+          sizeClasses: [1, 2]
+          maximumQueuedBackgroundLearningOperations: 0
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - notMatchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: "BackgroundLearning"
+
+  - it: leaves background learning out when size class analysis is off
+    set:
+      scheduler.configurationReloadInterval: ""
+      scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations: 1000
+      scheduler.predeclaredPlatformQueues:
+        - platform:
+            - name: pool
+              value: sizeclass
+          sizeClasses: [1, 2]
+          maximumQueuedBackgroundLearningOperations: 50
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - notMatchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: "BackgroundLearning"
+
+  - it: lets a queue set its own background learning limit and priority
+    set:
+      scheduler.configurationReloadInterval: ""
+      scheduler.sizeClassAnalysis.enabled: true
+      scheduler.predeclaredPlatformQueues:
+        - platform:
+            - name: pool
+              value: sizeclass
+          sizeClasses: [1, 2, 4]
+          maximumQueuedBackgroundLearningOperations: 50
+          backgroundLearningOperationPriority: 100
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - matchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: 'maximumQueuedBackgroundLearningOperations: 50,\n\s+backgroundLearningOperationPriority: 100,'
+
+  # A queue's 0 is a value of its own, not a missing one.
+  - it: lets a queue's priority of 0 replace a different priority for all queues
+    set:
+      scheduler.configurationReloadInterval: ""
+      scheduler.sizeClassAnalysis.enabled: true
+      scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations: 1000
+      scheduler.sizeClassAnalysis.backgroundLearningOperationPriority: 100
+      scheduler.predeclaredPlatformQueues:
+        - platform:
+            - name: pool
+              value: sizeclass
+          sizeClasses: [1, 2]
+          backgroundLearningOperationPriority: 0
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - matchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: 'maximumQueuedBackgroundLearningOperations: 1000,\n\s+backgroundLearningOperationPriority: 0,'
+
+  # helm upgrade --reuse-values from a chart without these settings keeps that
+  # chart's defaults, so the values are absent. The upgrade must not start
+  # background runs on its own.
+  - it: leaves background learning off when the settings are absent
+    set:
+      scheduler.configurationReloadInterval: ""
+      scheduler.sizeClassAnalysis.enabled: true
+      scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations: null
+      scheduler.sizeClassAnalysis.backgroundLearningOperationPriority: null
+      scheduler.predeclaredPlatformQueues:
+        - platform:
+            - name: pool
+              value: sizeclass
+          sizeClasses: [1, 2]
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - notMatchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: "BackgroundLearning"
+
+  # The same upgrade with a limit only on the queue: the missing priority is 0.
+  - it: uses priority 0 for a queue's own limit when the settings are absent
+    set:
+      scheduler.configurationReloadInterval: ""
+      scheduler.sizeClassAnalysis.enabled: true
+      scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations: null
+      scheduler.sizeClassAnalysis.backgroundLearningOperationPriority: null
+      scheduler.predeclaredPlatformQueues:
+        - platform:
+            - name: pool
+              value: sizeclass
+          sizeClasses: [1, 2]
+          maximumQueuedBackgroundLearningOperations: 200
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - matchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: 'maximumQueuedBackgroundLearningOperations: 200,\n\s+backgroundLearningOperationPriority: 0,'
+
   - it: omits actionResultExpiring by default, leaving completenessChecking bare
     documentSelector:
       path: metadata.name
@@ -496,10 +660,10 @@ tests:
           path: data["common.libsonnet"]
       - equal:
           path: data["workerImage"]
-          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker:v1.2.0-beta.1
+          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker:v1.2.1-beta.2
       - equal:
           path: data["runnerInstallerImage"]
-          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer:v1.2.0-beta.1
+          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer:v1.2.1-beta.2
       - notExists:
           path: data["worker-common.libsonnet"]
       - notExists:

@@ -473,8 +473,7 @@ namespace UID, so the license goes `invalid` with
 
 With `scheduler.handover.enabled`, chart 1.2.0 fails to render:
 `scheduler.handover.enabled requires scheduler.handover.coordinator.image.repository and ... tag`.
-`custom-values/buildbarn-values-ha.yaml` sets the public image; later charts
-default to it.
+Use chart 1.2.1 or later, which defaults to Hermetiq's public image.
 
 ## 21. Storage replication doesn't survive a reclaimed node pool
 

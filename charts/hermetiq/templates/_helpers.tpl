@@ -283,6 +283,39 @@ true
 {{- default "bep-nats" .Values.serviceAccount.name -}}
 {{- end -}}
 
+{{/* Auto-enable the request Role only where the API can already read the
+     fleet. A missing key on --reuse-values upgrades has the same meaning
+     as null. Explicit true keeps the prerequisite checks in validate.yaml. */}}
+{{- define "hermetiq-core.workerReplacementEnabled" -}}
+{{- $config := .Values.rbe.workerReplacement | default dict -}}
+{{- $rules := .Values.rbac.rules -}}
+{{- $token := .Values.api.automountServiceAccountToken -}}
+{{- if eq $token nil -}}
+  {{- $token = or (not .Values.serviceAccount.create) .Values.serviceAccount.automountServiceAccountToken -}}
+{{- end -}}
+{{- if or $config.enabled (and (eq $config.enabled nil) .Values.rbe.enabled .Values.rbac.enabled $token
+      $rules.configMaps $rules.deployments $rules.pods $rules.rbeFleet $rules.rbeWorkers
+      (or $config.dedicatedServiceAccount (ne (include "hermetiq-core.serviceAccountName" .) "default"))) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/* Changing the API's ServiceAccount changes its cloud identity. Keep that
+     decision separate from granting namespaced request permissions. */}}
+{{- define "hermetiq-core.dedicatedRbeApi" -}}
+{{- if and (.Values.rbe.workerReplacement).dedicatedServiceAccount (include "hermetiq-core.workerReplacementEnabled" .) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{- define "hermetiq-core.apiServiceAccountName" -}}
+{{- if include "hermetiq-core.dedicatedRbeApi" . -}}
+{{- printf "%s-rbe-api" .Release.Name -}}
+{{- else -}}
+{{- include "hermetiq-core.serviceAccountName" . -}}
+{{- end -}}
+{{- end -}}
+
 {{/* Top-level OIDC issuer URL preserved as-is (trailing slash matters for
      OIDC issuer comparison — Auth0 JWTs include it). */}}
 {{- define "hermetiq-core.oidcIssuerUrl" -}}
@@ -446,6 +479,8 @@ OAUTH2_PROXY_EMAIL_DOMAINS: {{ join "," .Values.dashboard.oauth2Proxy.emailDomai
 {{- if .Values.dashboard.oauth2Proxy.allowedGroups }}
 OAUTH2_PROXY_ALLOWED_GROUPS: {{ join "," .Values.dashboard.oauth2Proxy.allowedGroups | quote }}
 {{- end }}
+{{- /* "-" removes the footer, which names the oauth2-proxy version on every error page. */}}
+OAUTH2_PROXY_FOOTER: "-"
 OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:8888
 OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: {{ .Values.dashboard.oauth2Proxy.insecureOidcAllowUnverifiedEmail | quote }}
 OAUTH2_PROXY_INSECURE_OIDC_SKIP_ISSUER_VERIFICATION: {{ .Values.dashboard.oauth2Proxy.insecureOidcSkipIssuerVerification | quote }}

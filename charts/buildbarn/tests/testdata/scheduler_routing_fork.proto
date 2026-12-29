@@ -126,6 +126,11 @@ message DemultiplexingActionRouterConfiguration {
 //
 // The instance name is not affected. Workers with an empty instance name
 // prefix can therefore be shared by all tenants.
+//
+// In the example above all of these actions are sent to the same workers,
+// regardless of their other platform properties, such as the container
+// image. See PlatformKeyExtractorConfiguration.stripping for how every
+// platform can be given its own workers.
 message PlatformPropertyPresenceActionRouterConfiguration {
   // The names of platform properties to look for. It is sufficient for the
   // action to have one of them.
@@ -172,6 +177,62 @@ message PlatformKeyExtractorConfiguration {
     // out, and best effort support is provided by directing requests to
     // workers of a newer similar platform.
     build.bazel.remote.execution.v2.Platform static = 3;
+
+    // Ignore platform properties having certain names when determining
+    // which workers are capable of running an action. Workers still
+    // receive these properties as part of the action.
+    //
+    // This option exists for actions that use persistent workers (i.e.,
+    // Bazel is invoked with --experimental_remote_mark_tool_inputs).
+    // Bazel sets the property "persistentWorkerKey" on those actions to
+    // a hash of the tool, which workers can't announce. Using 'static'
+    // to work around this discards all other properties as well. All of
+    // these actions are then sent to the same workers, even if they
+    // request different container images.
+    //
+    // By only ignoring the properties that workers can't announce, the
+    // remaining ones can still be used to select workers. The example
+    // below gives actions that request the container image "ubuntu24"
+    // their own workers for running persistent workers, while those of
+    // any other platform share a single set of workers:
+    //
+    //     actionRouter: {
+    //       platformPropertyPresence: {
+    //         platformPropertyNames: ['persistentWorkerKey'],
+    //         presentActionRouter: { demultiplexing: {
+    //           platformKeyExtractor: { stripping: {
+    //             propertyNames: ['persistentWorkerKey'],
+    //             base: { action: {} },
+    //           } },
+    //           backends: [{
+    //             platform: { properties: [
+    //               { name: 'container-image', value: 'ubuntu24' },
+    //             ] },
+    //             actionRouter: { simple: {
+    //               platformKeyExtractor: { static: { properties: [
+    //                 { name: 'pool', value: 'persistent-workers-ubuntu24' },
+    //               ] } },
+    //               ...
+    //             } },
+    //           }],
+    //           defaultActionRouter: { simple: {
+    //             platformKeyExtractor: { static: { properties: [
+    //               { name: 'pool', value: 'persistent-workers' },
+    //             ] } },
+    //             ...
+    //           } },
+    //         } },
+    //         absentActionRouter: { simple: {
+    //           platformKeyExtractor: { action: {} },
+    //           ...
+    //         } },
+    //       },
+    //     }
+    //
+    // When used without PlatformPropertyPresenceActionRouter, these
+    // actions are sent to the same workers as all other actions that
+    // have the same remaining properties.
+    StrippingPlatformKeyExtractorConfiguration stripping = 4;
   }
 
   // Was 'action_and_command', which caused it to extract platform
@@ -179,6 +240,20 @@ message PlatformKeyExtractorConfiguration {
   // Command message in case the Action message contains no platform
   // properties. This was provided to support REv2.1 and earlier.
   reserved 2;
+}
+
+message StrippingPlatformKeyExtractorConfiguration {
+  // The names of platform properties to ignore.
+  //
+  // When used behind PlatformPropertyPresenceActionRouter, the names
+  // provided to that router should be listed here as well. Properties
+  // that are not listed remain part of the platform that the backends
+  // of DemultiplexingActionRouter need to match.
+  repeated string property_names = 1;
+
+  // The method that is used to extract platform properties from the
+  // action, after removing the ones listed above.
+  PlatformKeyExtractorConfiguration base = 2;
 }
 
 message InvocationKeyExtractorConfiguration {

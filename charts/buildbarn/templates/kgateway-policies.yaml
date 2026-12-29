@@ -3,7 +3,9 @@ kgateway (gateway.kgateway.dev) policies for the chart's routes, rendered with
 routing.provider=gateway and gateway.policies=kgateway. Each gRPC route's
 backendTrafficPolicy values render a TrafficPolicy with its request timeout
 and, when its circuit breaker is enabled, a BackendConfigPolicy on the route's
-Service. Browser CORS from gateway.cors renders a TrafficPolicy on the browser
+Service. A route whose request timeout is 0 also gets no stream idle timeout,
+as on Envoy Gateway: Envoy otherwise resets a stream that is quiet for 5
+minutes. Browser CORS from gateway.cors renders a TrafficPolicy on the browser
 route. kgateway has no counterpart for maxStreamDuration or
 connectionIdleTimeout; Envoy's defaults apply there.
 */ -}}
@@ -38,6 +40,9 @@ spec:
       name: {{ $entry.route.name }}
   timeouts:
     request: {{ . | quote }}
+    {{- if regexMatch "^(0+(h|ms|m|s))+$" . }}
+    streamIdle: "0s"
+    {{- end }}
 {{- end }}
 {{- $cb := $policy.circuitBreaker -}}
 {{- if and $cb $cb.enabled (or $cb.maxConnections $cb.maxPendingRequests $cb.maxParallelRequests $cb.maxParallelRetries $cb.maxRequestsPerConnection) }}

@@ -13,15 +13,22 @@ spec:
     {{- include "hermetiq-core.parentRefs" . | nindent 4 }}
   hostnames:
     - {{ include "hermetiq-core.bepGrpcHost" . | quote }}
-  # Only Bazel's build event service is public. The publisher's Completed
-  # Action Logger admits callers by network address, and every caller routed
-  # here arrives from the Gateway's in-cluster address.
+  # Only Bazel's build event service and the two checks CI runs before a build
+  # are public. The publisher's Completed Action Logger admits callers by
+  # network address, and every caller routed here arrives from the Gateway's
+  # in-cluster address.
   rules:
     {{- if $httpRouteOnly }}
     - matches:
         - path:
             type: PathPrefix
             value: /google.devtools.build.v1.PublishBuildEvent/
+        - path:
+            type: Exact
+            value: /grpc.health.v1.Health/Check
+        - path:
+            type: Exact
+            value: /hermetiq.publish.v1.PublishAccess/CheckPublishAccess
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -35,6 +42,14 @@ spec:
         - method:
             type: Exact
             service: google.devtools.build.v1.PublishBuildEvent
+        - method:
+            type: Exact
+            service: grpc.health.v1.Health
+            method: Check
+        - method:
+            type: Exact
+            service: hermetiq.publish.v1.PublishAccess
+            method: CheckPublishAccess
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:

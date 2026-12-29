@@ -162,6 +162,27 @@ Call with (dict "root" $ "workload" .Values.<workload>).
 {{- if and (include "buildbarn.fullDeployment" .) (default (dict) .Values.persistentWorkers).enabled -}}true{{- end -}}
 {{- end -}}
 
+{{/* persistentWorkers.pools as JSON, "[]" when persistent workers are off.
+     `helm upgrade --reuse-values` from a chart without pools leaves it unset. */}}
+{{- define "buildbarn.persistentWorkerPools" -}}
+{{- $pools := list -}}
+{{- if include "buildbarn.persistentWorkersEnabled" . -}}
+{{- $pools = default (list) .Values.persistentWorkers.pools -}}
+{{- end -}}
+{{- toJson $pools -}}
+{{- end -}}
+
+{{/* "true" when images.scheduler is Hermetiq's v1.2.0-beta.1. It is the only
+     public release that has the persistent worker router but not the
+     `stripping` platform key extractor that persistentWorkers.pools needs. */}}
+{{- define "buildbarn.schedulerWithoutPlatformStripping" -}}
+{{- $image := .Values.images.scheduler -}}
+{{- $digest := trimPrefix "@" (default "" $image.digest) -}}
+{{- if $digest -}}
+{{- if eq $digest "sha256:73189649ed2daccda8a9f9817bbc215b601f5edba4e99b46dde68846b84655bd" -}}true{{- end -}}
+{{- else if eq (toString $image.tag) "v1.2.0-beta.1" -}}true{{- end -}}
+{{- end -}}
+
 {{/* storage.sharding.extraConfig maps a component (frontend, scheduler,
      worker, browser, remoteAsset, portal) to extra fields merged into that
      component's client sharding blocks, for images built with sharding fields
@@ -362,6 +383,8 @@ OAUTH2_PROXY_COOKIE_HTTPONLY: "true"
 OAUTH2_PROXY_COOKIE_SAMESITE: lax
 OAUTH2_PROXY_COOKIE_SECURE: {{ .Values.browser.oauth2Proxy.cookieSecure | quote }}
 OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+{{- /* "-" removes the footer, which names the oauth2-proxy version on every error page. */}}
+OAUTH2_PROXY_FOOTER: "-"
 OAUTH2_PROXY_HTTP_ADDRESS: "0.0.0.0:8888"
 OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: {{ .Values.browser.oauth2Proxy.insecureOidcAllowUnverifiedEmail | quote }}
 OAUTH2_PROXY_INSECURE_OIDC_SKIP_ISSUER_VERIFICATION: {{ .Values.browser.oauth2Proxy.insecureOidcSkipIssuerVerification | quote }}
@@ -693,9 +716,77 @@ proxy
 {{- end -}}
 {{- end -}}
 
+{{/*
+"true" unless bb-browser is explicitly scaled to zero. A blank replica count
+runs one Pod, because Kubernetes defaults it.
+*/}}
+{{- define "buildbarn.browserRuns" -}}
+{{- if ne (toString .Values.browser.replicas) "0" -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+"true" when bb-browser reads CAS from the frontend without credentials: the
+chart's own browser.jsonnet, without browser.backendAuth.oauth2. Such a browser
+needs frontend-internal once frontend-grpc asks for authentication.
+*/}}
+{{- define "buildbarn.browserReadsWithoutToken" -}}
+{{- $oauth2 := (.Values.browser.backendAuth | default dict).oauth2 | default dict -}}
+{{- if and (include "buildbarn.browserRuns" .) (not $oauth2.enabled) (not (index (default (dict) .Values.configOverrides) "browser.jsonnet")) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+"true" when every client must have a JWT but frontend-internal's callers don't.
+The frontend then serves them apart, because Hermetiq dials frontend-internal
+without a token.
+*/}}
+{{- define "buildbarn.frontendJwtClients" -}}
+{{- $jwks := .Values.frontend.jwks -}}
+{{- if and $jwks.enabled (eq (toString $jwks.allowAnonymous) "false") .Values.frontend.internalService.enabled (not (index (default (dict) .Values.configOverrides) "frontend.jsonnet")) -}}true{{- end -}}
+{{- end -}}
+
+{{/* Buildbarn's JWT authentication policy. */}}
+{{- define "buildbarn.frontendJwtPolicy" -}}
+jwt: {
+  jwksFile: '/etc/buildbarn/jwks/{{ .Values.frontend.jwks.configMapKey }}',
+  maximumCacheSize: 1000,
+  cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+  claimsValidationJmespathExpression: { expression:
+    {{- $expr := .Values.frontend.jwks.claimsValidationExpression -}}
+    {{- $issuer := .Values.frontend.jwks.issuer -}}
+    {{- $audience := .Values.frontend.jwks.audience -}}
+    {{- if $expr }}
+    {{ $expr | quote }}
+    {{- else if and $issuer $audience }}
+    {{ printf "payload.iss == '%s' && contains(to_array(payload.aud), '%s')" (replace "'" "\\'" $issuer) (replace "'" "\\'" $audience) | quote }}
+    {{- else if $issuer }}
+    {{ printf "payload.iss == '%s'" (replace "'" "\\'" $issuer) | quote }}
+    {{- else if $audience }}
+    {{ printf "contains(to_array(payload.aud), '%s')" (replace "'" "\\'" $audience) | quote }}
+    {{- else }}
+    '`true`'
+    {{- end }}
+  },
+  {{- with .Values.frontend.jwks.metadataExtractionExpression }}
+  metadataExtractionJmespathExpression: { expression: {{ . | quote }} },
+  {{- else }}
+  metadataExtractionJmespathExpression: { expression: '{ "private": { "canWriteToCache": `true` }}' },
+  {{- end }}
+},
+{{- end -}}
+
+{{/*
+Container port for in-cluster callers of the frontend. When every client must
+authenticate, clients own 8980, so these callers get a port of their own.
+*/}}
+{{- define "buildbarn.frontendInternalTargetPort" -}}
+{{- if or .Values.frontend.remoteAuthentication.enabled (include "buildbarn.frontendJwtClients" .) }}8979{{ else }}8980{{ end -}}
+{{- end -}}
+
 {{- define "buildbarn.frontendGrpcTargetPort" -}}
 {{- if .Values.frontend.grpcCacheProxy.enabled -}}
 {{- .Values.frontend.grpcCacheProxy.port -}}
+{{- else if .Values.frontend.remoteAuthentication.enabled -}}
+{{- .Values.frontend.remoteAuthentication.port -}}
 {{- else -}}
 8980
 {{- end -}}

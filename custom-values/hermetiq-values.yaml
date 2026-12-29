@@ -252,6 +252,10 @@ dashboard:
 # Optional: enable the RBE Infrastructure page and live fleet evidence for project IDs:
 # rbe:
 #   enabled: true
+#   # The existing API account can submit replacement requests with fleet reads.
+#   # Uncomment for read-only fleet access.
+#   # workerReplacement:
+#   #   enabled: false
 #   accessPolicy:
 #     projects:
 #       "0":

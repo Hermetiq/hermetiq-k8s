@@ -1,3 +1,15 @@
+{{- $addr := .Values.scaleDownProtection.schedulerAddress -}}
+{{- if or .Values.scaleDownProtection.enabled $addr -}}
+{{- if or (not (regexMatch `^([a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\]):[1-9][0-9]{0,4}$` $addr)) (gt (last (splitList ":" $addr) | int) 65535) -}}
+{{- fail "scaleDownProtection.schedulerAddress must be the BuildQueueState host:port" -}}
+{{- end -}}
+{{- if not .Values.leaderElection.enabled -}}
+{{- fail "worker replacement requires leaderElection.enabled=true when scaleDownProtection.schedulerAddress is set" -}}
+{{- end -}}
+{{- if and .Values.scaleDownProtection.enabled (or (not .Values.metrics.enabled) (eq .Values.metrics.bindAddress "0")) -}}
+{{- fail "scaleDownProtection requires the operator metrics endpoint" -}}
+{{- end -}}
+{{- end -}}
 {{- if and .Values.rbac.create (not .Values.serviceAccount.create) (not .Values.serviceAccount.name) -}}
 {{- fail "serviceAccount.name is required when rbac.create=true and serviceAccount.create=false" -}}
 {{- end -}}

@@ -2314,7 +2314,7 @@
           ],
           "title": "Lease Renewal Outcomes",
           "type": "timeseries",
-          "description": "InProgress outcomes by bounded scope: dispatcher_held, worker_dequeue, coalescer_wait, coalescer_pre_store, and missing_start. Any sustained error series directly explains silent AckWait expiry; high success volume identifies where messages are spending their lease."
+          "description": "InProgress outcomes by bounded scope: dispatcher_held, worker_dequeue, coalescer_enqueue, coalescer_wait (queued in the coordinator), coalescer_pre_store, coalescer_in_store (waiting for a store slot or inside StoreEvents), and missing_start. Any sustained error series directly explains silent AckWait expiry; high success volume identifies where messages are spending their lease."
         },
         {
           "datasource": {
@@ -4428,6 +4428,123 @@
           "title": "Oldest Aged-Out Partition Overdue",
           "type": "timeseries",
           "description": "How long the oldest undeleted aged-out partition is overdue beyond retention plus grace, in hours. Zero means no aged-out partitions remain. Replica observations are consolidated per cluster, namespace, database, and table: minimum coverage/future count and maximum threshold/overdue age/aged-out count preserve the least healthy reported value."
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "decimals": 1,
+              "min": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": 0
+                  }
+                ]
+              },
+              "unit": "bytes"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 23
+          },
+          "id": 94,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "area",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "percentChangeColorMode": "standard",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "showPercentChange": false,
+            "textMode": "auto",
+            "wideLayout": true
+          },
+          "pluginVersion": "12.3.3",
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "editorMode": "code",
+              "expr": "sum by (\"k8s.cluster.uid\", \"k8s.namespace.name\", database) (max by (\"k8s.cluster.uid\", \"k8s.namespace.name\", database, parent_table) (hermetiq_db_partition_recent_bytes{database=~\"${database_regex:raw}\", parent_table=~\"${parent_table_regex:raw}\"}) / (max by (\"k8s.cluster.uid\", \"k8s.namespace.name\", database, parent_table) (hermetiq_db_partition_recent_invocations{database=~\"${database_regex:raw}\", parent_table=~\"${parent_table_regex:raw}\"}) > 0))",
+              "legendFormat": "{{database}}",
+              "range": true,
+              "refId": "A"
+            }
+          ],
+          "title": "Database Disk per Build",
+          "type": "stat",
+          "description": "Database disk one build takes, added up over the partitioned tables. Multiply by builds a day and retention days to size the database. Read once a day from the last week's closed partitions, with their indexes. Each Bazel invocation counts as a build. Empty until a table has a closed partition with builds in it."
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "unit": "bytes"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 23
+          },
+          "id": 95,
+          "options": {
+            "legend": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "displayMode": "table",
+              "placement": "right",
+              "showLegend": true,
+              "sortBy": "Last *",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "pluginVersion": "12.3.3",
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "editorMode": "code",
+              "expr": "max by (\"k8s.cluster.uid\", \"k8s.namespace.name\", database, parent_table) (hermetiq_db_partition_recent_bytes{database=~\"${database_regex:raw}\", parent_table=~\"${parent_table_regex:raw}\"}) / (max by (\"k8s.cluster.uid\", \"k8s.namespace.name\", database, parent_table) (hermetiq_db_partition_recent_invocations{database=~\"${database_regex:raw}\", parent_table=~\"${parent_table_regex:raw}\"}) > 0)",
+              "legendFormat": "{{database}} {{parent_table}}",
+              "range": true,
+              "refId": "A"
+            }
+          ],
+          "title": "Database Disk per Build by Table",
+          "type": "timeseries",
+          "description": "Database disk one build takes in each partitioned table, largest first. Read once a day from the last week's closed partitions, with their indexes. Each Bazel invocation counts as a build. A table whose retention is shorter than a week is measured over the partitions it still has."
         }
       ],
       "title": "DB Partition Health",

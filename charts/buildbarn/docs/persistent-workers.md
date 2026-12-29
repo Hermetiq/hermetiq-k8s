@@ -63,9 +63,10 @@ but no action uses a persistent worker.
 ### The scheduler sends those actions to a dedicated pool
 
 The scheduler looks for `persistentWorkerKey` in an action's platform properties.
-Actions that have it go to `pool=persistent-workers`. All others, such as C++
-compiles, tests and genrules, go to your other pools as before, through
-`scheduler.actionRouter`.
+Actions that have it go to `pool=persistent-workers`, or to
+[the pool you set up for their container image](#give-a-container-image-its-own-pool).
+All others, such as C++ compiles, tests and genrules, go to your other pools as
+before, through `scheduler.actionRouter`.
 
 Only the presence of the property counts. Each tool has its own key, which
 changes when the tool does, so no pool could list the keys. That is also why
@@ -206,6 +207,64 @@ scheduler:
 It works without a shared pool too. Leave out the shared pool's queue in that
 case: actions would wait in it for workers that never come.
 
+### Give a container image its own pool
+
+The shared pool runs every action in its own image, whatever `container-image` the
+action asks for. If your builds use several images, give each one a persistent
+worker pool that runs it:
+
+```yaml
+persistentWorkers:
+  enabled: true
+  pools:
+    - platform:
+        - { name: container-image, value: "docker://registry.example.com/build/ubuntu:24.04" }
+      pool: persistent-workers-ubuntu24-04
+
+scheduler:
+  predeclaredPlatformQueues:
+    # ...your other queues, unchanged
+    - platform:
+        - { name: pool, value: persistent-workers-ubuntu24-04 }
+      sizeClasses: [0]
+```
+
+> **This needs `bb-scheduler` v1.2.1-beta.2 or later**, the chart's default. The
+> chart refuses `pools` with v1.2.0-beta.1, because that scheduler would not
+> start.
+
+Then copy `worker-persistent.yaml` and change these fields:
+
+```yaml
+metadata:
+  name: worker-persistent-ubuntu24-04
+spec:
+  autoscaling:
+    prometheus:
+      metricName: worker_persistent_ubuntu24_04_active_or_queued_tasks
+  config:
+    generated:
+      platformProperties:
+        - name: pool
+          value: persistent-workers-ubuntu24-04
+  images:
+    runner: registry.example.com/build/ubuntu:24.04
+```
+
+- **`platform` has to match the action exactly.** List every property that your
+  build sets, sorted by name and then value, without `persistentWorkerKey` and
+  `persistentWorkerProtocol`. The `docker://` prefix and the tag count, and so does
+  each extra property, such as `OSFamily`. If builds spell a platform in two ways,
+  add an entry for each and give both the same `pool`.
+- **Everything else goes to the shared pool.** An action whose platform has no entry
+  runs there, in the shared pool's image. Without a shared pool, it fails with
+  `No workers exist`. If it waits instead, the shared pool's queue is still declared.
+- **The image's other actions need an ordinary pool.** That is one that announces
+  the same `container-image`. Persistent worker pools only get the actions
+  that can use a persistent worker.
+- **For one tenant only,** add `instanceNamePrefix` to the entry. Give the pool and
+  its queue the same prefix, as for any [private pool](#add-a-private-pool).
+
 ## Build with it
 
 Once the pool exists, turn on the Bazel flag. Keep the instance name and the
@@ -219,12 +278,13 @@ build:persistent --experimental_remote_mark_tool_inputs
 bazel build --config=hermetiq --config=persistent //...
 ```
 
-- **Actions in the pool run in the pool's runner image.** The scheduler ignores
+- **Actions in the shared pool run in its runner image.** The scheduler ignores
   their other platform properties, including `container-image`. Set
   `spec.images.runner` on the pool to an image that your compilers work in,
-  usually the one your other pools use. Other actions still run in the image they
-  ask for.
-- **Actions in the pool run on the pool's operating system and CPU.** The
+  usually the one your other pools use, or
+  [give an image its own pool](#give-a-container-image-its-own-pool). Other actions
+  still run in the image they ask for.
+- **Actions in the shared pool run on its operating system and CPU.** The
   scheduler also ignores `OSFamily` and `Arch`, so an action that asks for macOS or
   arm64 still goes to this pool, which is Linux on amd64 by default. Leave the flag
   out of builds for another operating system or CPU.
@@ -286,6 +346,8 @@ place.
 | The `RbeWorker` is not `Ready`, with reason `SpecInvalid` and a message about images | It would run upstream's `bb-worker` or `bb-runner-installer`. Set the fork's in the Buildbarn values or in the pool's `spec.images`. |
 | `kubectl apply` says `unknown field "spec.config.generated.persistentWorkers"` | The cluster has the CRD of an older bb-worker-operator. |
 | The scheduler restarts with `unknown field "platformPropertyPresence"` | Its image is an upstream one, or a release of the fork from before [bb-remote-execution#46](https://github.com/Hermetiq/bb-remote-execution/pull/46). |
+| The scheduler restarts, or rejects a reload, with `unknown field "stripping"` | Its image is older than v1.2.1-beta.2, which `persistentWorkers.pools` needs. |
+| Compiles run in the shared pool although their image has an entry in `persistentWorkers.pools` | The action's platform differs from the entry's, often by `docker://`, the tag, or an extra property. |
 | The build waits and no pod starts | The pool's autoscaling doesn't reach your metrics server, or a queue is declared without a pool that has the same `instanceNamePrefix`. |
 | `No workers exist for instance name prefix ...` for a compile action that has `persistentWorkerKey` | `persistentWorkers` is off, or there is no shared pool and no private one for this tenant. |
 | `No workers exist for instance name prefix ...` for any other action | None of your other pools match that action. The persistent worker pool doesn't run it. |
@@ -299,7 +361,8 @@ actions match no other pool while it is set. Then delete the pool:
 kubectl delete rbeworker worker-persistent -n hermetiq
 ```
 
-Finally, set `persistentWorkers.enabled: false`, remove the queue and upgrade.
+Delete the pools of `persistentWorkers.pools` too, if you have any. Finally, set
+`persistentWorkers.enabled: false`, remove the queues and upgrade.
 
 ## Where the worker support comes from
 
@@ -322,6 +385,7 @@ We added these changes on top, and we intend to contribute them upstream:
 | [0635525](https://github.com/Hermetiq/bb-remote-execution/commit/0635525ff77576f0b0d9d3b3f51a6ebc44c4ab42) | Free the slot when a stopped persistent worker's directory can't be removed |
 | [de4c6e0](https://github.com/Hermetiq/bb-remote-execution/commit/de4c6e016f11a7fbbb15933459eedae312d55083) | Stop a persistent worker when `bb_worker` doesn't learn whether it started |
 | [#46](https://github.com/Hermetiq/bb-remote-execution/pull/46) | Let the scheduler send only actions that can use a persistent worker to a pool, support the JSON protocol, and fix several causes of persistent workers not being reused |
+| [#53](https://github.com/Hermetiq/bb-remote-execution/pull/53) | Let the scheduler ignore only the properties that Bazel adds, so that each container image can have its own persistent worker pool |
 
 When upstream Buildbarn supports persistent workers, its settings may differ from
 the ones here.
