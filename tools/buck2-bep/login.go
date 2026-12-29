@@ -30,10 +30,21 @@ import (
 // values, and starts a new daemon with them when the running one may not have
 // a valid token. It records the daemons it started, and when their token
 // expires, but never the token itself.
+//
+// A Hermetiq API key has no expiry that the wrapper can see. A daemon keeps
+// its key until the helper gives another one.
 
 // tokenMargin is how long a daemon's token must still be valid for the build
 // to use that daemon, rather than a new one with a new token.
 const tokenMargin = 15 * time.Minute
+
+// apiKeyLifetime is how long a daemon started with an API key is used. It only
+// bounds how long its record is kept.
+const apiKeyLifetime = 30 * 24 * time.Hour
+
+// apiKey is a Hermetiq API key. The part it captures is the key's ID, which
+// isn't secret.
+var apiKey = regexp.MustCompile(`^hmq_([0-9a-f]{32})_[0-9a-f]{64}$`)
 
 // headerVar is a header in http_headers whose value holds one variable.
 type headerVar struct {
@@ -125,6 +136,19 @@ func tokenExpiry(value string) time.Time {
 	return time.Unix(int64(claims.Exp), 0)
 }
 
+// apiKeyID is the ID of the Hermetiq API key in the helper's headers, or empty
+// if there is none.
+func apiKeyID(headers map[string][]string) string {
+	for _, values := range headers {
+		for _, value := range values {
+			if m := apiKey.FindStringSubmatch(value); m != nil {
+				return m[1]
+			}
+		}
+	}
+	return ""
+}
+
 // remoteHost is the host and port of a Buck2 remote address, which may start
 // with a scheme.
 func remoteHost(address string) string {
@@ -152,10 +176,14 @@ func (b *buck2Build) login(ctx context.Context, helper string) []string {
 		log.Printf("can't log Buck2 in: %v", err)
 		return nil
 	}
+	keyID, variable := apiKeyID(headers), "HERMETIQ_TOKEN"
+	if keyID != "" {
+		variable = "HERMETIQ_API_KEY"
+	}
 	env, unused := fill(b.remote.headerVars, headers)
 	for _, name := range unused {
 		if !slices.Contains(b.remote.headerNames, name) {
-			log.Printf("Buck2 doesn't send the credential helper's %s header. Add \"http_headers = %s: $HERMETIQ_TOKEN\" to [buck2_re_client], and buck2-bep sets HERMETIQ_TOKEN.", name, name)
+			log.Printf("Buck2 doesn't send the credential helper's %s header. Set \"http_headers = %s: $%s\" in [buck2_re_client], and buck2-bep sets %s.", name, name, variable, variable)
 		}
 	}
 	if len(env) == 0 {
@@ -169,9 +197,13 @@ func (b *buck2Build) login(ctx context.Context, helper string) []string {
 		}
 	}
 	if expires.IsZero() {
-		expires = time.Now().Add(bep.HelperCacheDuration)
+		lifetime := bep.HelperCacheDuration
+		if keyID != "" {
+			lifetime = apiKeyLifetime
+		}
+		expires = time.Now().Add(lifetime)
 	}
-	b.restartDaemon(ctx, env, expires)
+	b.restartDaemon(ctx, env, daemonLogin{expires: expires, keyID: keyID})
 	return env
 }
 
@@ -216,22 +248,23 @@ func (b *buck2Build) global(args ...string) []string {
 }
 
 // restartDaemon starts a daemon with env unless the running one was started
-// by the wrapper with a token that is still valid for tokenMargin.
-func (b *buck2Build) restartDaemon(ctx context.Context, env []string, expires time.Time) {
+// by the wrapper with the same API key, or with a token that is still valid
+// for tokenMargin.
+func (b *buck2Build) restartDaemon(ctx context.Context, env []string, login daemonLogin) {
 	running, err := b.status(ctx)
 	if err != nil {
-		log.Printf("can't tell whether Buck2's daemon has a token: %v", err)
+		log.Printf("can't tell whether Buck2's daemon is logged in: %v", err)
 		return
 	}
 	if running != nil {
-		if t, ok := b.daemons.expiry(running.id); ok && time.Until(t) > tokenMargin {
+		if l, ok := b.daemons.login(running.id); ok && l.keyID == login.keyID && time.Until(l.expires) > tokenMargin {
 			return
 		}
 		if running.active > 0 {
-			log.Print("Buck2's daemon may not have a valid token, but it is running other commands, so buck2-bep doesn't restart it. If this build is refused, run it again once they finish.")
+			log.Print("Buck2's daemon may not have a valid login, but it is running other commands, so buck2-bep doesn't restart it. If this build is refused, run it again once they finish.")
 			return
 		}
-		log.Print("restarting Buck2's daemon with a new token")
+		log.Print("restarting Buck2's daemon with a new login")
 		if _, err := b.buck2(ctx, nil, b.global("kill")...); err != nil {
 			log.Printf("can't stop Buck2's daemon: %v", err)
 			return
@@ -242,12 +275,19 @@ func (b *buck2Build) restartDaemon(ctx context.Context, env []string, expires ti
 		return
 	}
 	if started, err := b.status(ctx); err == nil && started != nil {
-		b.daemons.record(started.id, expires)
+		b.daemons.record(started.id, login)
 	}
 }
 
-// daemonRecords holds, in one file per daemon, when the token that the
-// wrapper started the daemon with expires.
+// daemonLogin is what the wrapper remembers about the login that it started a
+// daemon with.
+type daemonLogin struct {
+	expires time.Time
+	keyID   string // of an API key, or empty for a token
+}
+
+// daemonRecords holds the daemonLogin of each daemon in its own file: when it
+// expires, followed by the ID of the API key, if any.
 type daemonRecords string
 
 // recordsKept is how long a record outlives its token, in case a clock
@@ -262,19 +302,20 @@ func defaultDaemonRecords() daemonRecords {
 	return daemonRecords(filepath.Join(dir, "buck2-bep", "daemons"))
 }
 
-func (r daemonRecords) expiry(id string) (time.Time, bool) {
+func (r daemonRecords) login(id string) (daemonLogin, bool) {
 	if r == "" || uuid.Validate(id) != nil {
-		return time.Time{}, false
+		return daemonLogin{}, false
 	}
 	data, err := os.ReadFile(filepath.Join(string(r), id))
 	if err != nil {
-		return time.Time{}, false
+		return daemonLogin{}, false
 	}
-	t, err := time.Parse(time.RFC3339, strings.TrimSpace(string(data)))
-	return t, err == nil
+	expires, keyID, _ := strings.Cut(strings.TrimSpace(string(data)), " ")
+	t, err := time.Parse(time.RFC3339, expires)
+	return daemonLogin{expires: t, keyID: keyID}, err == nil
 }
 
-func (r daemonRecords) record(id string, expires time.Time) {
+func (r daemonRecords) record(id string, login daemonLogin) {
 	if r == "" || uuid.Validate(id) != nil {
 		return
 	}
@@ -283,12 +324,12 @@ func (r daemonRecords) record(id string, expires time.Time) {
 		log.Printf("can't record Buck2's daemon: %v", err)
 		return
 	}
-	if err := os.WriteFile(filepath.Join(dir, id), []byte(expires.UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, id), []byte(strings.TrimSpace(login.expires.UTC().Format(time.RFC3339)+" "+login.keyID)+"\n"), 0o600); err != nil {
 		log.Printf("can't record Buck2's daemon: %v", err)
 	}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		if t, ok := r.expiry(e.Name()); ok && time.Since(t) > recordsKept {
+		if l, ok := r.login(e.Name()); ok && time.Since(l.expires) > recordsKept {
 			_ = os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}

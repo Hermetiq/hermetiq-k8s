@@ -35,6 +35,8 @@ instance_name = <project ID>
 http_headers = x-hermetiq-m2m-access-token: $HERMETIQ_TOKEN
 ```
 
+If your project has Hermetiq API keys, use one instead of a token, so that builds of any length work. See [Logging in](#logging-in).
+
 Buck2 also accepts a single `address` instead of the three addresses. Write addresses without `grpcs://`; `tls = true`, the default, encrypts the connection.
 
 Then put `buck2-bep` and its flags in front of the build command, followed by `--`:
@@ -71,11 +73,20 @@ With `--credential_helper`, `buck2-bep` logs in both itself and Buck2 with a [Ba
 Buck2 can't run a credential helper. It sends the headers in `http_headers`, and replaces each `$VAR` in them with that variable from the environment its daemon started with. The daemon keeps that value for as long as it runs. So `buck2-bep`:
 
 1. Runs the helper for the remote execution address, and sets each variable that `http_headers` uses to the value of the helper's header of the same name. A value can have text around the variable, such as `Authorization: Bearer $TOKEN`.
-2. Restarts Buck2's daemon with those variables, unless the running daemon is one it started with a token that is still valid for at least 15 minutes. It doesn't restart a daemon that is running other commands.
+2. Restarts Buck2's daemon with those variables, unless the running daemon is one it started with the same API key, or with a token that is still valid for at least 15 minutes. It doesn't restart a daemon that is running other commands.
 
-A token is valid until the helper's `expires` time, or else the `exp` claim of a JWT, or else for 30 minutes, as in Bazel. `buck2-bep` keeps a file for each daemon it started, with only that time in it, in the user's cache directory. It never writes the token.
+Which header to use depends on what the helper returns:
 
-Other `buck2` commands use the same daemon, and its token, until the daemon stops. `buck2 clean` and `buck2 kill` stop it, so run the next build through `buck2-bep`. A build that outlasts its token fails, because Buck2 can't get a new one while it runs.
+| Login | `http_headers` | Longest build |
+| --- | --- | --- |
+| Hermetiq API key | `x-hermetiq-api-key: $HERMETIQ_API_KEY` | No limit, until the key expires or is revoked |
+| Token | The helper's header, for example `x-hermetiq-m2m-access-token: $HERMETIQ_TOKEN` or `Authorization: Bearer $HERMETIQ_TOKEN` | Until the token expires, often an hour |
+
+Create a key with full access, because a read-only key can't run actions remotely. Store it with the credential helper, or set `HERMETIQ_API_KEY`, which the helper reads too.
+
+A token is valid until the helper's `expires` time, or else the `exp` claim of a JWT, or else for 30 minutes, as in Bazel. `buck2-bep` keeps a file for each daemon it started, with only that time and the ID of the API key in it, in the user's cache directory. It never writes the token or the key.
+
+Other `buck2` commands use the same daemon, and its login, until the daemon stops. `buck2 clean` and `buck2 kill` stop it, so run the next build through `buck2-bep`. A build that outlasts its token fails, because Buck2 can't get a new one while it runs.
 
 Buck2 doesn't expand `${VAR}`, and ignores `http_headers` given with `-c`. The headers go only to remote addresses with `tls = true`, and the program that `buck2 run` starts doesn't get the variables.
 

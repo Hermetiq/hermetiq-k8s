@@ -157,8 +157,8 @@ func TestLoginStartsAndReusesTheDaemon(t *testing.T) {
 		t.Errorf("the helper was asked %s", got)
 	}
 	id := l.read("daemon")
-	if exp, ok := l.b.daemons.expiry(id); !ok || time.Until(exp) < 29*time.Minute {
-		t.Errorf("daemon %s recorded with %v, %v; want the 30 minutes of a token without an expiry", id, exp, ok)
+	if got, ok := l.b.daemons.login(id); !ok || time.Until(got.expires) < 29*time.Minute {
+		t.Errorf("daemon %s recorded with %v, %v; want the 30 minutes of a token without an expiry", id, got.expires, ok)
 	}
 
 	t.Setenv("HELPER_TOKEN", "t2")
@@ -191,7 +191,7 @@ func TestLoginRestartsTheDaemon(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tt.expires != 0 {
-				l.b.daemons.record(id, time.Now().Add(tt.expires))
+				l.b.daemons.record(id, daemonLogin{expires: time.Now().Add(tt.expires)})
 			}
 			env, calls, logged := l.login()
 			if calls != tt.want || len(env) != 1 {
@@ -209,8 +209,42 @@ func TestLoginUsesTheTokensExpiry(t *testing.T) {
 	exp := time.Now().Add(time.Hour).Unix()
 	t.Setenv("HELPER_TOKEN", jwt(exp))
 	l.login()
-	if got, _ := l.b.daemons.expiry(l.read("daemon")); got.Unix() != exp {
-		t.Errorf("recorded %v, want the token's exp %v", got, time.Unix(exp, 0))
+	if got, _ := l.b.daemons.login(l.read("daemon")); got.expires.Unix() != exp {
+		t.Errorf("recorded %v, want the token's exp %v", got.expires, time.Unix(exp, 0))
+	}
+}
+
+// An API key outlives any build, so the daemon is only restarted for another key.
+func TestLoginKeepsTheDaemonWithAnAPIKey(t *testing.T) {
+	key := func(id, secret string) string {
+		return "hmq_" + strings.Repeat(id, 32) + "_" + strings.Repeat(secret, 64)
+	}
+	l := newLoginTest(t)
+	first, second := key("a", "1"), key("b", "2")
+	for _, tt := range []struct{ name, token, want string }{
+		{"no daemon", first, "server " + first},
+		{"the same key", first, ""},
+		{"another key", second, "kill\nserver " + second},
+		{"a token", "t1", "kill\nserver t1"},
+		{"a key again", first, "kill\nserver " + first},
+	} {
+		t.Setenv("HELPER_TOKEN", tt.token)
+		_, calls, logged := l.login()
+		if calls != tt.want {
+			t.Errorf("%s: buck2 was asked %q, want %q", tt.name, calls, tt.want)
+		}
+		record := l.read("records/" + l.read("daemon"))
+		if secret := strings.Repeat("1", 64); strings.Contains(logged+record, secret) {
+			t.Errorf("%s: the key's secret was logged or recorded", tt.name)
+		}
+	}
+	if got, _ := l.b.daemons.login(l.read("daemon")); time.Until(got.expires) < 24*time.Hour {
+		t.Errorf("an API key was given until %v", got.expires)
+	}
+
+	l.b.remote.headerNames, l.b.remote.headerVars = nil, nil
+	if _, _, logged := l.login(); !strings.Contains(logged, `x-token: $HERMETIQ_API_KEY"`) {
+		t.Errorf("logged %q, want how to send the key", logged)
 	}
 }
 
@@ -231,7 +265,7 @@ func TestNoLogin(t *testing.T) {
 		{"no helper", func(l *loginTest) { l.helper = "" }, ""},
 		{"no remote", func(l *loginTest) { l.b.remote.engine = "" }, ""},
 		{"plaintext", func(l *loginTest) { l.b.remote.tls = false }, "tls is false"},
-		{"no http_headers", func(l *loginTest) { l.b.remote.headerNames, l.b.remote.headerVars = nil, nil }, `Add "http_headers = x-token: $HERMETIQ_TOKEN"`},
+		{"no http_headers", func(l *loginTest) { l.b.remote.headerNames, l.b.remote.headerVars = nil, nil }, `Set "http_headers = x-token: $HERMETIQ_TOKEN"`},
 		{"a literal value", func(l *loginTest) { l.b.remote.headerVars = nil }, ""},
 		{"a failing helper", func(l *loginTest) { l.helper = "/bin/false" }, "can't log Buck2 in"},
 	} {
@@ -255,19 +289,19 @@ func TestNoLogin(t *testing.T) {
 func TestDaemonRecords(t *testing.T) {
 	r := daemonRecords(t.TempDir())
 	const old, current = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
-	r.record(old, time.Now().Add(-2*recordsKept))
-	r.record(current, time.Now().Add(time.Hour))
-	if _, ok := r.expiry(old); ok {
+	r.record(old, daemonLogin{expires: time.Now().Add(-2 * recordsKept)})
+	r.record(current, daemonLogin{expires: time.Now().Add(time.Hour)})
+	if _, ok := r.login(old); ok {
 		t.Error("a record long past its token was kept")
 	}
-	if _, ok := r.expiry(current); !ok {
+	if _, ok := r.login(current); !ok {
 		t.Error("the new record is missing")
 	}
-	r.record("../escape", time.Now())
+	r.record("../escape", daemonLogin{expires: time.Now()})
 	if _, err := os.Stat(filepath.Join(string(r), "..", "escape")); err == nil {
 		t.Error("a daemon ID that isn't a UUID was used as a file name")
 	}
-	if _, ok := daemonRecords("").expiry(current); ok {
+	if _, ok := daemonRecords("").login(current); ok {
 		t.Error("no records directory found a record")
 	}
 }
