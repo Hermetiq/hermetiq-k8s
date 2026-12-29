@@ -65,6 +65,7 @@ bootstrap:
   projectId: "0" # leave this as-is or update in buildbarn config too
   projectName: build-analytics
   # Defaults to the Helm release namespace. Override when Buildbarn is installed elsewhere.
+  # Also scopes the API's worker replacement Role when rbe.workerReplacement is enabled.
   projectNamespace: ""
   # User-facing Buildbarn Browser URL for the managed namespace. Empty defaults
   # to https://browser.<hosts.domainBase> when domainBase is set.
@@ -1329,6 +1330,7 @@ rbac:
     licenseState: true
     # Read-only ReplicaSets, KEDA ScaledObjects, and HPAs for RBE fleet
     # ownership and effective scaler state. Limited to the release namespace.
+    # With RBE enabled, also review the separate rbe.workerReplacement Role.
     rbeFleet: false
 
 # Applied to every pod and container the chart renders. Together they meet the
@@ -1438,6 +1440,13 @@ assistant:
 # endpoint. Keys must be project IDs, not Kubernetes namespace names.
 rbe:
   enabled: false
+  workerReplacement:
+    # null grants the API's existing ServiceAccount get/list/create on replacement
+    # requests when RBE, fleet reads and the API token are enabled. Other users
+    # of that account get the same permission. Set false to omit the Role.
+    enabled: null
+    # Only set true after granting <release>-rbe-api the required cloud access.
+    dedicatedServiceAccount: false
   accessPolicy:
     # Explicit per-project access is required when the RBE page is enabled.
     # Example: {"0": {enabled: true, minimum_role: viewer}}

@@ -2118,6 +2118,18 @@
         "enabled": {
           "type": "boolean"
         },
+        "workerReplacement": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": ["boolean", "null"]
+            },
+            "dedicatedServiceAccount": {
+              "type": "boolean"
+            }
+          }
+        },
         "accessPolicy": {
           "type": "object",
           "properties": {

@@ -74,7 +74,10 @@ spec:
             - --watch-namespace={{ . }}
             {{- end }}
             {{- end }}
-            {{- if .Values.scaleDownProtection.enabled }}
+            {{- if .Values.scaleDownProtection.schedulerAddress }}
+            {{- if not .Values.scaleDownProtection.enabled }}
+            - --worker-replacement-only=true
+            {{- end }}
             - {{ printf "--build-queue-state-address=%s" .Values.scaleDownProtection.schedulerAddress | quote }}
             {{- if .Values.scaleDownProtection.tlsSecretName }}
             - --build-queue-state-tls-dir=/certs/build-queue-state
@@ -174,7 +177,7 @@ spec:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- $queueTLS := and .Values.scaleDownProtection.enabled .Values.scaleDownProtection.tlsSecretName }}
+          {{- $queueTLS := and .Values.scaleDownProtection.schedulerAddress .Values.scaleDownProtection.tlsSecretName }}
           {{- if or .Values.metrics.cert.existingSecret .Values.extraVolumeMounts $queueTLS }}
           volumeMounts:
             {{- if $queueTLS }}

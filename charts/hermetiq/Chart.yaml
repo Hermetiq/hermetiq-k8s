@@ -16,6 +16,8 @@ annotations:
   artifacthub.io/changes: |
     - kind: added
       description: "Preview: optionally deploy the ClickHouse server for ClickHouse analytics through the ClickHouse Operator (clickhouseCluster), and connect Hermetiq to it"
+    - kind: added
+      description: "With RBE Ops and fleet reads enabled, the existing API service account can submit and read worker replacement requests by default. Review shared account access or set rbe.workerReplacement.enabled=false before upgrading."
     - kind: changed
       description: "Update Hermetiq application images to v1.2.1"
     - kind: security
@@ -28,6 +30,8 @@ annotations:
       description: "The BB RBE Grafana dashboard has a row for persistent workers: how many actions they ran, how many workers started, and failed calls"
     - kind: added
       description: "Installation guides for Amazon EKS and Okta, with starter values and an Okta credential helper for Bazel"
+    - kind: fixed
+      description: "With gateway.policies=kgateway, a build that sends no build events for 5 minutes no longer loses its upload with a stream timeout error. Routes with a 0s request timeout now get no stream idle timeout, as on Envoy Gateway"
     - kind: changed
       description: "With no license key and license.trial.enabled=false, the API and publisher exit at startup instead of serving for 24 hours. Install a key before upgrading"
     - kind: changed

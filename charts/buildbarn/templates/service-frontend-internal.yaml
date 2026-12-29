@@ -19,7 +19,7 @@ spec:
   ports:
     - name: grpc
       port: 8980
-      targetPort: 8980
+      targetPort: {{ include "buildbarn.frontendInternalTargetPort" . }}
       protocol: TCP
       appProtocol: kubernetes.io/h2c
 {{- end }}

@@ -1,40 +1,50 @@
 local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "frontend") }};
 
+{{- /* Reads are closed when tokens are mandatory, a service decides who may
+connect, or a read authorizer is anything but allow. bb-browser, bb-portal and
+Remote Asset read storage directly, past the frontend's authentication and
+authorizers. */}}
+{{- $anonymousOff := eq (toString .Values.frontend.jwks.allowAnonymous) "false" }}
+{{- if and $anonymousOff (not .Values.frontend.jwks.enabled) }}
+{{- fail "frontend.jwks.allowAnonymous=false needs frontend.jwks.enabled=true; without it the frontend accepts every request" }}
+{{- end }}
+{{- $closedByJWT := and .Values.frontend.jwks.enabled $anonymousOff }}
+{{- $closedReads := or $closedByJWT .Values.frontend.remoteAuthentication.enabled }}
+{{- range (list (default dict .Values.frontend.contentAddressableStorage.getAuthorizer) (default dict .Values.frontend.contentAddressableStorage.findMissingAuthorizer) (default dict (default dict .Values.frontend.actionCache).getAuthorizer)) }}
+{{- if has (default "allow" .mode) (list "deny" "custom") }}{{- $closedReads = true }}{{- end }}
+{{- end }}
+{{- if $closedByJWT }}
+{{- if not (or .Values.frontend.jwks.claimsValidationExpression (and .Values.frontend.jwks.issuer .Values.frontend.jwks.audience)) }}
+{{- fail "frontend.jwks.allowAnonymous=false needs frontend.jwks.claimsValidationExpression, or both issuer and audience; otherwise any token from the identity provider is accepted" }}
+{{- end }}
+{{- end }}
+{{- if $closedReads }}
+{{- /* 7984 is bb-browser's own port, so an override to it has no sidecar in front. */}}
+{{- $sidecarPort := .Values.browser.service.targetPortOverride }}
+{{- if and (include "buildbarn.browserRuns" .) (not .Values.browser.oauth2Proxy.enabled) (or (not $sidecarPort) (eq (int $sidecarPort) 7984)) }}
+{{- fail "closed reads (frontend.jwks.allowAnonymous=false, frontend.remoteAuthentication.enabled or a read authorizer other than allow) need browser.oauth2Proxy.enabled, browser.service.targetPortOverride for a sign-in sidecar of your own (not 7984, which is bb-browser itself), or browser.replicas=0: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in" }}
+{{- end }}
+{{- /* Remote authentication guards the frontend's client port only, as the
+README says, so it does not vouch for what these two read. */}}
+{{- if and (not .Values.frontend.remoteAuthentication.enabled) (or (default dict .Values.portal).enabled (default dict .Values.remoteAsset).enabled) }}
+{{- fail "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) can't be combined with portal.enabled or remoteAsset.enabled: they read storage directly without authentication" }}
+{{- end }}
+{{- end }}
+{{- if and $closedByJWT (not .Values.frontend.internalService.enabled) (include "buildbarn.browserReadsWithoutToken" .) }}
+{{- fail "frontend.jwks.allowAnonymous=false with frontend.internalService.enabled=false needs browser.backendAuth.oauth2.enabled: bb-browser then reads CAS through frontend-grpc and would be refused every read without a token" }}
+{{- end }}
+{{- /* When clients must authenticate, the first server takes calls without a
+token, so it exists only while frontend-internal does. Its callers may read,
+so an authorizer left at allow refuses them writes and execution. */}}
+{{- $remote := .Values.frontend.remoteAuthentication }}
+{{- $jwtClients := include "buildbarn.frontendJwtClients" . }}
+{{- $internalReadsOnly := or $jwtClients (and $remote.enabled .Values.frontend.internalService.enabled) }}
+
 {
-  grpcServers: [{
-    listenAddresses: [':8980'],
+  grpcServers: [{{ if or (not $remote.enabled) .Values.frontend.internalService.enabled }}{
+    listenAddresses: [':{{ include "buildbarn.frontendInternalTargetPort" . }}'],
     stopGracefully: true,
-    {{- /* Reads are closed when tokens are mandatory or a read authorizer is
-    anything but allow. bb-browser, bb-portal and Remote Asset read storage
-    directly, past the frontend's authentication and authorizers. */}}
-    {{- $anonymousOff := eq (toString .Values.frontend.jwks.allowAnonymous) "false" }}
-    {{- if and $anonymousOff (not .Values.frontend.jwks.enabled) }}
-    {{- fail "frontend.jwks.allowAnonymous=false needs frontend.jwks.enabled=true; without it the frontend accepts every request" }}
-    {{- end }}
-    {{- $closedByJWT := and .Values.frontend.jwks.enabled $anonymousOff }}
-    {{- $closedReads := $closedByJWT }}
-    {{- range (list (default dict .Values.frontend.contentAddressableStorage.getAuthorizer) (default dict .Values.frontend.contentAddressableStorage.findMissingAuthorizer) (default dict (default dict .Values.frontend.actionCache).getAuthorizer)) }}
-    {{- if has (default "allow" .mode) (list "deny" "custom") }}{{- $closedReads = true }}{{- end }}
-    {{- end }}
-    {{- if $closedByJWT }}
-    {{- if not (or .Values.frontend.jwks.claimsValidationExpression (and .Values.frontend.jwks.issuer .Values.frontend.jwks.audience)) }}
-    {{- fail "frontend.jwks.allowAnonymous=false needs frontend.jwks.claimsValidationExpression, or both issuer and audience; otherwise any token from the identity provider is accepted" }}
-    {{- end }}
-    {{- end }}
-    {{- if $closedReads }}
-    {{- if not .Values.browser.oauth2Proxy.enabled }}
-    {{- fail "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) need browser.oauth2Proxy.enabled: bb-browser reads the Action Cache from storage and would otherwise serve it without sign-in" }}
-    {{- end }}
-    {{- if or (default dict .Values.portal).enabled (default dict .Values.remoteAsset).enabled }}
-    {{- fail "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) can't be combined with portal.enabled or remoteAsset.enabled: they read storage directly without authentication" }}
-    {{- end }}
-    {{- end }}
-    {{- if $closedByJWT }}
-    {{- if not ((.Values.browser.backendAuth | default dict).oauth2 | default dict).enabled }}
-    {{- fail "frontend.jwks.allowAnonymous=false needs browser.backendAuth.oauth2.enabled: bb-browser reads CAS through the frontend and would otherwise be refused every read" }}
-    {{- end }}
-    {{- end }}
-    {{- if .Values.frontend.jwks.enabled }}
+    {{- if and .Values.frontend.jwks.enabled (not $jwtClients) }}
     {{- $anonymous := ne (toString .Values.frontend.jwks.allowAnonymous) "false" }}
     authenticationPolicy: {
       {{- if $anonymous }}
@@ -42,32 +52,7 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "f
         policies: [
           {
       {{- end }}
-            jwt: {
-              jwksFile: '/etc/buildbarn/jwks/{{ .Values.frontend.jwks.configMapKey }}',
-              maximumCacheSize: 1000,
-              cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
-              claimsValidationJmespathExpression: { expression:
-                {{- $expr := .Values.frontend.jwks.claimsValidationExpression -}}
-                {{- $issuer := .Values.frontend.jwks.issuer -}}
-                {{- $audience := .Values.frontend.jwks.audience -}}
-                {{- if $expr }}
-                {{ $expr | quote }}
-                {{- else if and $issuer $audience }}
-                {{ printf "payload.iss == '%s' && contains(to_array(payload.aud), '%s')" (replace "'" "\\'" $issuer) (replace "'" "\\'" $audience) | quote }}
-                {{- else if $issuer }}
-                {{ printf "payload.iss == '%s'" (replace "'" "\\'" $issuer) | quote }}
-                {{- else if $audience }}
-                {{ printf "contains(to_array(payload.aud), '%s')" (replace "'" "\\'" $audience) | quote }}
-                {{- else }}
-                '`true`'
-                {{- end }}
-              },
-              {{- with .Values.frontend.jwks.metadataExtractionExpression }}
-              metadataExtractionJmespathExpression: { expression: {{ . | quote }} },
-              {{- else }}
-              metadataExtractionJmespathExpression: { expression: '{ "private": { "canWriteToCache": `true` }}' },
-              {{- end }}
-            },
+            {{ include "buildbarn.frontendJwtPolicy" . | nindent 12 | trim }}
       {{- if $anonymous }}
           },
           { allow: {} },
@@ -75,6 +60,9 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "f
       },
       {{- end }}
     },
+    {{- else if or $jwtClients $remote.enabled }}
+    // In-cluster callers need no token. Authorizers tell them apart by this.
+    authenticationPolicy: { allow: { private: { internal: true } } },
     {{- else }}
     authenticationPolicy: { allow: {} },
     {{- end }}
@@ -88,7 +76,39 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "f
       },
     },
     {{- end }}
-  }],
+  }{{ if or $jwtClients $remote.enabled }}, {{ end }}{{ end }}{{ if or $jwtClients $remote.enabled }}{
+    // Clients, through the frontend-grpc Service. 8980 is always one of the
+    // ports: frontend-grpc targets it when authentication is optional, so a
+    // rollout that goes back to that never sends clients to a port that needs
+    // no token.
+    listenAddresses: [':8980'{{ if and $remote.enabled (ne (int $remote.port) 8980) }}, ':{{ int $remote.port }}'{{ end }}],
+    stopGracefully: true,
+    // gRPC's default closes connections that send keepalive pings more often
+    // than every 5 minutes, which clients and gateways commonly do.
+    keepaliveEnforcementPolicy: { minTime: '5s' },
+    authenticationPolicy: {
+      {{- if $jwtClients }}
+      {{ include "buildbarn.frontendJwtPolicy" . | nindent 6 | trim }}
+      {{- else }}
+      remote: {
+        headers: {{ $remote.headers | toJson }},
+        endpoint: {{ $remote.endpoint | toJson }},
+        maximumCacheSize: {{ int64 $remote.maximumCacheSize }},
+        cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+      },
+      {{- end }}
+    },
+    {{- if .Values.frontend.tracingAttributes.actionCacheDigests.enabled }}
+    tracing: {
+      '/build.bazel.remote.execution.v2.ActionCache/GetActionResult': {
+        attributesFromFirstRequestMessage: ['action_digest.hash'],
+      },
+      '/build.bazel.remote.execution.v2.ActionCache/UpdateActionResult': {
+        attributesFromFirstRequestMessage: ['action_digest.hash'],
+      },
+    },
+    {{- end }}
+  }{{ end }}],
   schedulers: {
     '': {
       endpoint: {
@@ -199,7 +219,9 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "f
     {{- fail "frontend.contentAddressableStorage.getAuthorizer.mode must be one of allow, deny, custom" }}
     {{- end }}
     putAuthorizer: {
-      {{- if eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "allow" }}
+      {{- if and $internalReadsOnly (eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "allow") }}
+      jmespathExpression: { expression: 'authenticationMetadata.private.internal != `true`' },
+      {{- else if eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "allow" }}
       allow: {},
       {{- else if eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "deny" }}
       deny: {},
@@ -242,7 +264,9 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "f
     {{- fail "frontend.actionCache.getAuthorizer.mode must be one of allow, deny, custom" }}
     {{- end }}
     putAuthorizer: {
-      {{- if eq .Values.frontend.actionCache.putAuthorizer.mode "allow" }}
+      {{- if and $internalReadsOnly (eq .Values.frontend.actionCache.putAuthorizer.mode "allow") }}
+      jmespathExpression: { expression: 'authenticationMetadata.private.internal != `true`' },
+      {{- else if eq .Values.frontend.actionCache.putAuthorizer.mode "allow" }}
       allow: {},
       {{- else if eq .Values.frontend.actionCache.putAuthorizer.mode "deny" }}
       deny: {},
@@ -258,7 +282,9 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "f
     },
   },
   executeAuthorizer: {
-    {{- if eq .Values.frontend.executeAuthorizer.mode "allow" }}
+    {{- if and $internalReadsOnly (eq .Values.frontend.executeAuthorizer.mode "allow") }}
+    jmespathExpression: { expression: 'authenticationMetadata.private.internal != `true`' },
+    {{- else if eq .Values.frontend.executeAuthorizer.mode "allow" }}
     allow: {},
     {{- else if eq .Values.frontend.executeAuthorizer.mode "deny" }}
     deny: {},

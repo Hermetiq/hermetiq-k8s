@@ -18,6 +18,19 @@ rules:
   - watch
 - apiGroups:
   - ""
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - ""
+  resources:
+  - pods/eviction
+  verbs:
+  - create
+- apiGroups:
+  - ""
   - events.k8s.io
   resources:
   - events
@@ -37,6 +50,30 @@ rules:
   - update
   - watch
 - apiGroups:
+  - apps
+  resources:
+  - replicasets
+  verbs:
+  - list
+- apiGroups:
+  - bb.hermetiq.com
+  resources:
+  - rbeworkerreplacements
+  verbs:
+  - delete
+  - get
+  - list
+  - watch
+- apiGroups:
+  - bb.hermetiq.com
+  resources:
+  - rbeworkerreplacements/status
+  - rbeworkers/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
   - bb.hermetiq.com
   resources:
   - rbeworkers
@@ -53,14 +90,6 @@ rules:
   resources:
   - rbeworkers/finalizers
   verbs:
-  - update
-- apiGroups:
-  - bb.hermetiq.com
-  resources:
-  - rbeworkers/status
-  verbs:
-  - get
-  - patch
   - update
 - apiGroups:
   - keda.sh

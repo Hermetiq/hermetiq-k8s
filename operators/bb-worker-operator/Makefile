@@ -56,12 +56,12 @@ manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and Cust
 	"$(CONTROLLER_GEN)" rbac:roleName=manager-role crd webhook paths="./..." output:crd:artifacts:config=config/crd/bases
 
 .PHONY: check-crd
-check-crd: controller-gen ## Compare the API schema with both checked-in RbeWorker CRDs.
+check-crd: controller-gen ## Compare the API schema with the operator and chart CRDs.
 	@set -eu; tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
 	"$(CONTROLLER_GEN)" crd paths="./api/..." output:crd:artifacts:config="$$tmp"; \
-	crd=bb.hermetiq.com_rbeworkers.yaml; \
+	for crd in bb.hermetiq.com_rbeworkers.yaml bb.hermetiq.com_rbeworkerreplacements.yaml; do \
 	diff -u "config/crd/bases/$$crd" "$$tmp/$$crd"; \
-	diff -u "../../charts/bb-worker-operator/crds/$$crd" "$$tmp/$$crd"
+	diff -u "../../charts/bb-worker-operator/crds/$$crd" "$$tmp/$$crd"; done
 
 .PHONY: generate
 generate: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.

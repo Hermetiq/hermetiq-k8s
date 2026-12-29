@@ -83,6 +83,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 - [Frontend authentication and writes](#frontend-authentication-and-writes):
   JWT validation, write authorizers, JWKS sync
   - [Reads are open by default](#reads-are-open-by-default)
+  - [Authentication with your own service](#authentication-with-your-own-service)
   - [CAS read efficiency](#cas-read-efficiency)
   - [JWKS ConfigMap management](#jwks-configmap-management)
 - [Browser SSO](#browser-sso)
@@ -865,7 +866,7 @@ Each kgateway policy takes its name from `backendTrafficPolicy.name` or
 `commonHttpProtocolOptions.maxRequestsPerConnection`. `gateway.cors.maxAge`
 becomes whole seconds. `maxStreamDuration` and `connectionIdleTimeout` have no
 kgateway counterpart, so Envoy's defaults apply: no stream limit and a
-one-hour idle timeout.
+one-hour idle timeout for connections without open streams.
 
 What each policy is for:
 
@@ -873,7 +874,9 @@ What each policy is for:
   client finishes sending, unless a `TrafficPolicy` sets `timeouts.request`.
   Bazel finishes sending an `Execute` request or a `ByteStream` read request
   at once, so without the policy any action or download that takes longer
-  than 15 seconds fails. The frontend's `0s` removes the limit. The
+  than 15 seconds fails. The frontend's `0s` removes the limit. A route with
+  `0s` also gets `timeouts.streamIdle: 0s`, because Envoy otherwise resets a
+  stream that carries no data for 5 minutes. The
   scheduler's execution timeouts bound actions, and Bazel's
   `--remote_timeout` bounds cache calls.
 - **Circuit breaker.** Each Envoy proxy allows 1,024 requests at once to a
@@ -1910,17 +1913,36 @@ attached. The result is an open read cache with authenticated writes, which is
 what most deployments want.
 
 If you want reads closed too, set `frontend.jwks.allowAnonymous: false`. The
-frontend then requires the JWT arm alone. Before doing it, check every caller.
-`bb-browser` reads CAS through the frontend, so give it a token with
+public address, `frontend-grpc`, then requires the JWT arm alone.
+`frontend-internal` still needs no token, so Hermetiq and other in-cluster
+readers keep working. They reach the frontend on container port `8979` and can
+read, not write or execute.
+
+They get the metadata `private.internal: true`. If you set a read authorizer to
+`custom`, accept it there, as `custom-values/buildbarn-values-entra.yaml` does,
+or those callers are refused. If you set a write or execute authorizer to
+`custom`, make sure it refuses them. One that checks the token's metadata does,
+but one that only checks the instance name lets them in. `frontend-internal`
+ignores tokens, so in-cluster clients that write or execute must use
+`frontend-grpc`. Never route `frontend-internal` externally. With
+`frontend.internalService.enabled: false`, no port skips the token. Turning
+`allowAnonymous` off or on moves the container port behind `frontend-internal`,
+so its callers can fail until the frontend rollout finishes.
+
+Before closing reads, make sure every public caller presents a token for reads
+too, including CI. bb-browser reads CAS through `frontend-internal`, so it needs
+no token. If you disable that Service, give bb-browser a token with
 `browser.backendAuth.oauth2` (OAuth2 client credentials, the secret from an
 existing Secret; the browser then dials the frontend's public TLS address,
-because gRPC sends tokens only over TLS), and make sure CI presents a token
-for reads too. bb-browser also reads the Action Cache from storage directly,
-so the chart requires `browser.oauth2Proxy.enabled` and
-`browser.backendAuth.oauth2.enabled` in this mode, and a claims check
-(`claimsValidationExpression`, or both `issuer` and `audience`).
-`allowAnonymous: false` also requires `frontend.jwks.enabled: true`. bb-portal reads the storage
-shards directly and is not affected.
+because gRPC sends tokens only over TLS).
+
+The chart also requires `frontend.jwks.enabled: true` and a claims check
+(`claimsValidationExpression`, or both `issuer` and `audience`). bb-browser
+reads the Action Cache from storage directly, so it needs
+`browser.oauth2Proxy.enabled`, a [sign-in sidecar of your own](#custom-auth-sidecar-hook)
+on a port other than bb-browser's 7984, or `browser.replicas: 0`. bb-portal and
+Remote Asset read storage directly too, so the chart refuses to combine them
+with closed reads.
 
 `frontend.jwks.metadataExtractionExpression` replaces the fixed
 `canWriteToCache` metadata with your own expression over the token, and
@@ -1932,6 +1954,79 @@ different permission. The
 [Microsoft Entra ID guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/entra-id.md)
 and `custom-values/buildbarn-values-entra.yaml` derive them from Entra app
 roles.
+
+### Authentication with your own service
+
+If Buildbarn can't verify your clients' credentials itself, for example because
+they arrive in a header other than `authorization`, have the frontend ask a gRPC
+service you run. The service implements
+[`buildbarn.auth.Authentication`](https://github.com/buildbarn/bb-storage/blob/main/pkg/proto/auth/auth.proto).
+It receives the headers you list and answers with the caller's metadata, or a
+refusal. Buildbarn's authorizers then decide what that caller may do:
+
+```yaml
+frontend:
+  remoteAuthentication:
+    enabled: true
+    headers: [authorization]
+    endpoint:
+      address: my-auth.my-namespace.svc.cluster.local:50051
+  actionCache:
+    getAuthorizer: &read
+      mode: custom
+      custom: |
+        jmespathExpression: { expression: |||
+          authenticationMetadata.private.internal ||
+          contains(authenticationMetadata.private.scopes || `[]`, 'read:cache')
+        ||| },
+    putAuthorizer: &write
+      mode: custom
+      custom: |
+        jmespathExpression: { expression: |||
+          contains(authenticationMetadata.private.scopes || `[]`, 'write:cache')
+        ||| },
+  contentAddressableStorage:
+    getAuthorizer: *read
+    findMissingAuthorizer: *read
+    putAuthorizer: *write
+  executeAuthorizer:
+    mode: custom
+    custom: |
+      jmespathExpression: { expression: |||
+        contains(authenticationMetadata.private.scopes || `[]`, 'exec:rbe')
+      ||| },
+```
+
+`private.scopes` is whatever your service returned in this example. An
+expression can also use `instanceName`, for example to keep each tenant to its
+own instance name.
+
+- **Set the authorizers too.** They default to `allow`, which lets every
+  authenticated client read, write and execute.
+- **In-cluster callers.** Clients come in through `frontend-grpc` and always need
+  authentication. Callers of `frontend-internal` don't. They get
+  `private.internal: true`, so the authorizers above let them read but not write
+  or execute. `allow` does the same, but a `custom` write or execute authorizer
+  has to refuse them itself. Never route `frontend-internal` externally. Set
+  `frontend.internalService.enabled: false` to serve no one without a token. If
+  bb-browser runs, it then needs `browser.backendAuth.oauth2`.
+- **When the service fails.** Buildbarn refuses a request it can't get an answer
+  for, unless it still holds one from earlier. The service sets how long each
+  answer may be reused with `cache_expiration_time`.
+- **bb-portal and Remote Asset** read storage directly, so this doesn't protect
+  what they serve. Give them their own sign-in or keep them inside the cluster.
+  bb-browser reads the Action Cache the same way, so it needs
+  `browser.oauth2Proxy.enabled`, a [sign-in sidecar of your own](#custom-auth-sidecar-hook)
+  on a port other than bb-browser's 7984, or `browser.replicas: 0`.
+- **Turning it on.** `remoteAuthentication.port` is where `frontend-grpc` sends
+  clients, and old Pods must already serve it or they refuse clients until they
+  are replaced. Set it to `8980`, or to the proxy's port (default `50081`) when
+  you move from `grpcCacheProxy`. Never use `8980` in that move, because old Pods
+  serve it without a token. The option can't be combined with `grpcCacheProxy` or
+  `frontend.jwks`.
+- **Turning it on or off** also moves the container port behind
+  `frontend-internal`, so bb-browser can fail to load commands, files and logs
+  until the frontend rollout finishes.
 
 ### CAS read efficiency
 
@@ -4137,9 +4232,13 @@ either in the release through `extraObjects` or alongside it.
   load from storage. Admit any other in-cluster client of `frontend-internal`
   as well.
 - NetworkPolicy ports are pod ports. Through `frontend-internal` callers
-  reach the frontend container on `8980`. Through `frontend-grpc` with
+  reach the frontend container on `8980`, or on `8979` with
+  `frontend.remoteAuthentication.enabled` or
+  `frontend.jwks.allowAnonymous: false`. Through `frontend-grpc` with
   `frontend.grpcCacheProxy.enabled` they reach the proxy sidecar on
-  `frontend.grpcCacheProxy.port` (default `50081`).
+  `frontend.grpcCacheProxy.port` (default `50081`). With
+  `frontend.remoteAuthentication.enabled` they reach the frontend on
+  `frontend.remoteAuthentication.port` (default `50081`).
 
 Once any ingress policy selects a pod, traffic that no policy allows is
 dropped, so list every caller before you enable one.

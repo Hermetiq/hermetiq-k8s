@@ -86,10 +86,17 @@ tests:
       - isKind:
           of: TrafficPolicy
         documentIndex: 0
+      # Without a request timeout, streams get no 5-minute idle timeout either.
       - equal:
-          path: spec.timeouts.request
-          value: "0s"
+          path: spec.timeouts
+          value: {request: "0s", streamIdle: "0s"}
         documentIndex: 0
+      - equal:
+          path: spec.timeouts
+          value: {request: "0s", streamIdle: "0s"}
+        documentSelector:
+          path: metadata.name
+          value: bb-portal-bes-grpc-timeouts
       - equal:
           path: spec.targetRefs[0].name
           value: bb-portal-bes-grpc
@@ -97,8 +104,8 @@ tests:
           path: metadata.name
           value: bb-portal-bes-grpc-timeouts
       - equal:
-          path: spec.timeouts.request
-          value: "300s"
+          path: spec.timeouts
+          value: {request: "300s"}
         documentSelector:
           path: metadata.name
           value: remote-asset-bb-cloud-grpc-timeouts
