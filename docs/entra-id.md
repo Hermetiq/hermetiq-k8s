@@ -198,6 +198,9 @@ CI sets `HERMETIQ_ENTRA_MODE=ci-federated`, `HERMETIQ_ENTRA_CLIENT_ID` and
 `HERMETIQ_ENTRA_CLIENT_SECRET`. The helper never falls back from one mode to the
 other.
 
+CI that can't get an Entra token can use a Hermetiq API key in
+`HERMETIQ_API_KEY` instead, once you turn keys on: see [API keys](api-keys.md).
+
 ## Things to know
 
 - Cache and execution permissions apply to the whole installation. Buildbarn

@@ -21,7 +21,7 @@ annotations:
     - kind: changed
       description: "Size class analysis and background learning are now on by default for queues in scheduler.predeclaredPlatformQueues with several size classes. The scheduler reruns some actions on a smaller class to learn whether they fit, which uses worker slots and raises the queue time builds report. Set scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations to 0 to turn background learning off"
     - kind: removed
-      description: "The optional grpc-cache-proxy sidecar (frontend.grpcCacheProxy, images.grpcCacheProxy) is gone. An upgrade stops while your values still turn it on. Hermetiq 1.2.2 and later read cache hits and misses from Bazel's execution log instead. If the sidecar authenticated clients (enforceAuth), set up frontend.jwks or frontend.remoteAuthentication in the same upgrade. See 'Moving off grpc-cache-proxy' in the README"
+      description: "The optional grpc-cache-proxy sidecar (frontend.grpcCacheProxy, images.grpcCacheProxy) is gone. An upgrade stops while your values still turn it on. Hermetiq 1.3.0 and later read cache hits and misses from Bazel's execution log instead. If the sidecar authenticated clients (enforceAuth), set up frontend.jwks or frontend.remoteAuthentication in the same upgrade. See 'Moving off grpc-cache-proxy' in the README"
     - kind: added
       description: "Buck2 actions that ask for a persistent worker now run in one, on pools with persistent workers turned on. Before v1.2.2 they ran as ordinary actions"
     - kind: fixed
@@ -35,7 +35,7 @@ annotations:
     - kind: fixed
       description: "With gateway.policies=kgateway, a remote execution or cache call that sends no data for 5 minutes, such as a long action, is no longer cut off. Routes with a 0s request timeout now get no stream idle timeout, as on Envoy Gateway"
     - kind: added
-      description: "frontend.remoteAuthentication, off by default, authenticates clients through a gRPC service you run, using Buildbarn's remote authentication policy. Your service sees the request headers you list, and Buildbarn's authorizers use the metadata it returns"
+      description: "frontend.remoteAuthentication, off by default, authenticates clients through a gRPC service you run, using Buildbarn's remote authentication policy. Your service sees the request headers you list, and Buildbarn's authorizers use the metadata it returns. It also works together with frontend.jwks, which is how Hermetiq API keys are accepted next to your identity provider's tokens; see docs/api-keys.md"
     - kind: fixed
       description: "With frontend.jwks.allowAnonymous set to false, frontend-internal no longer needs a token, so Hermetiq can read trace profiles and logs from the cache again. Its callers can read but not write or execute, and frontend-grpc still requires a token. If your read authorizers are custom, accept private.internal in them. If your write or execute authorizers are custom and don't check the token's metadata, refuse private.internal in them. bb-browser reads this way too, so it no longer needs browser.backendAuth.oauth2. To require a token everywhere, set frontend.internalService.enabled to false and give bb-browser those credentials"
     - kind: changed

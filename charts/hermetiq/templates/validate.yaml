@@ -577,7 +577,7 @@
   {{- include "hermetiq-core.validateOlapImage" (dict "tag" .Values.images.bepNats.apiTag "field" "images.bepNats.apiTag" "feature" "olap.clickhouse.enabled" "minimum" "1.2.0" "reason" " (ClickHouse analytics reader)") -}}
 {{- end -}}
 {{- with .Values.bootstrap.retentionPerTable -}}
-  {{- include "hermetiq-core.validateOlapImage" (dict "tag" $.Values.images.bepNats.bootstrapTag "field" "images.bepNats.bootstrapTag" "feature" "bootstrap.retentionPerTable" "minimum" "1.2.2" "reason" " (dbadmin migrate-bootstrap --retention-table)") -}}
+  {{- include "hermetiq-core.validateOlapImage" (dict "tag" $.Values.images.bepNats.bootstrapTag "field" "images.bepNats.bootstrapTag" "feature" "bootstrap.retentionPerTable" "minimum" "1.3.0" "reason" " (dbadmin migrate-bootstrap --retention-table)") -}}
   {{- /* Consumer deduplication, liveness and rollup bookkeeping. Changing one
        recounts events, abandons running builds or prunes unrelated trends. */ -}}
   {{- range $table := list "action_processed_messages" "cache_processed_batches" "invocation_liveness" "target_trend_folded" "test_tags_resolved" "test_trend_folded" -}}

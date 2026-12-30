@@ -30,7 +30,7 @@
 {{/* The sidecar could be what authenticated clients, so dropping it silently
      could leave the cache open. */}}
 {{- if (default (dict) .Values.frontend.grpcCacheProxy).enabled -}}
-{{- fail "frontend.grpcCacheProxy was removed in chart 1.3.0: remove it from your values, or set frontend.grpcCacheProxy.enabled=false. Hermetiq 1.2.2 and later read cache hits and misses from Bazel's execution log instead. If the sidecar authenticated your clients (enforceAuth=true), set up frontend.jwks or frontend.remoteAuthentication in the same upgrade: without one, anyone who can reach the frontend can use the cache. See \"Moving off grpc-cache-proxy\" in the chart README" -}}
+{{- fail "frontend.grpcCacheProxy was removed in chart 1.3.0: remove it from your values, or set frontend.grpcCacheProxy.enabled=false. Hermetiq 1.3.0 and later read cache hits and misses from Bazel's execution log instead. If the sidecar authenticated your clients (enforceAuth=true), set up frontend.jwks or frontend.remoteAuthentication in the same upgrade: without one, anyone who can reach the frontend can use the cache. See \"Moving off grpc-cache-proxy\" in the chart README" -}}
 {{- end -}}
 {{- $minimumGrace := add .Values.frontend.shutdown.drainDelaySeconds 15 -}}
 {{- if lt (int .Values.frontend.terminationGracePeriodSeconds) (int $minimumGrace) -}}
@@ -384,9 +384,6 @@
 {{- if $full -}}
 {{- $remoteAuth := .Values.frontend.remoteAuthentication -}}
 {{- if $remoteAuth.enabled -}}
-{{- if .Values.frontend.jwks.enabled -}}
-{{- fail "frontend.remoteAuthentication.enabled can't be combined with frontend.jwks.enabled: choose one way to authenticate clients" -}}
-{{- end -}}
 {{- if index (default (dict) .Values.configOverrides) "frontend.jsonnet" -}}
 {{- fail "frontend.remoteAuthentication.enabled needs the chart's own frontend.jsonnet, which opens the client port; remove configOverrides[\"frontend.jsonnet\"]" -}}
 {{- end -}}
@@ -396,10 +393,10 @@
 {{- if not $remoteAuth.headers -}}
 {{- fail "frontend.remoteAuthentication.headers must name at least one request header, or the authentication service can't tell callers apart" -}}
 {{- end -}}
-{{- if has (int $remoteAuth.port) (list 8979 9980) -}}
+{{- if and (include "buildbarn.frontendRemoteClients" .) (has (int $remoteAuth.port) (list 8979 9980)) -}}
 {{- fail (printf "frontend.remoteAuthentication.port can't be %d: the frontend already uses that port" (int $remoteAuth.port)) -}}
 {{- end -}}
-{{- if and (not .Values.frontend.internalService.enabled) (include "buildbarn.browserReadsWithoutToken" .) -}}
+{{- if and (include "buildbarn.frontendRemoteClients" .) (not .Values.frontend.internalService.enabled) (include "buildbarn.browserReadsWithoutToken" .) -}}
 {{- fail "frontend.internalService.enabled must be true when frontend.remoteAuthentication.enabled=true and bb-browser is enabled without browser.backendAuth.oauth2: it reads CAS through the frontend without a token" -}}
 {{- end -}}
 {{- end -}}

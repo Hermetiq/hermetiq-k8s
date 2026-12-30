@@ -749,6 +749,27 @@ azure.workload.identity/use: "true"
 {{- end }}
 {{- end -}}
 
+{{/* Whether projects may use API keys. Tolerates values reused from a chart
+     without the setting. */}}
+{{- define "hermetiq-core.apiKeysEnabled" -}}
+{{- if (.Values.apiKeys | default dict).enabled -}}true{{- end -}}
+{{- end -}}
+
+{{/* The build event and cache endpoints that the generated credential helper
+     answers for. The names set in api.env win. */}}
+{{- define "hermetiq-core.credentialHelperEndpointEnv" -}}
+{{- $env := .Values.api.env | default dict -}}
+{{- if not (hasKey $env "MCP_SETUP_BES_ENDPOINT") }}
+- name: MCP_SETUP_BES_ENDPOINT
+  value: {{ printf "grpcs://%s" (include "hermetiq-core.bepGrpcHost" .) | quote }}
+{{- end }}
+{{- $cache := include "hermetiq-core.dashboardRemoteCacheUrl" . }}
+{{- if and $cache (not (hasKey $env "MCP_SETUP_REMOTE_CACHE_ENDPOINT")) }}
+- name: MCP_SETUP_REMOTE_CACHE_ENDPOINT
+  value: {{ $cache | quote }}
+{{- end }}
+{{- end -}}
+
 {{- define "hermetiq-core.extraEnv" -}}
 {{- $root := .root -}}
 {{- range $key, $value := .env -}}

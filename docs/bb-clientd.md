@@ -108,6 +108,9 @@ instead. Add this field to the configuration to forward that header:
   global+: { grpcForwardAndReuseMetadata: ['x-hermetiq-m2m-access-token'] },
 ```
 
+For [API keys](api-keys.md), forward `x-hermetiq-api-key` the same way. List
+every header your helper may return.
+
 bb_clientd keeps the forwarded credentials until the token expires or
 bb_clientd restarts. A lazy read after that can fail until the next Bazel
 command sends a fresh token.

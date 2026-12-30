@@ -9,7 +9,8 @@ authorizers. */}}
 {{- fail "frontend.jwks.allowAnonymous=false needs frontend.jwks.enabled=true; without it the frontend accepts every request" }}
 {{- end }}
 {{- $closedByJWT := and .Values.frontend.jwks.enabled $anonymousOff }}
-{{- $closedReads := or $closedByJWT .Values.frontend.remoteAuthentication.enabled }}
+{{- $remoteClients := include "buildbarn.frontendRemoteClients" . }}
+{{- $closedReads := or $closedByJWT $remoteClients }}
 {{- range (list (default dict .Values.frontend.contentAddressableStorage.getAuthorizer) (default dict .Values.frontend.contentAddressableStorage.findMissingAuthorizer) (default dict (default dict .Values.frontend.actionCache).getAuthorizer)) }}
 {{- if has (default "allow" .mode) (list "deny" "custom") }}{{- $closedReads = true }}{{- end }}
 {{- end }}
@@ -26,7 +27,7 @@ authorizers. */}}
 {{- end }}
 {{- /* Remote authentication guards the frontend's client port only, as the
 README says, so it does not vouch for what these two read. */}}
-{{- if and (not .Values.frontend.remoteAuthentication.enabled) (or (default dict .Values.portal).enabled (default dict .Values.remoteAsset).enabled) }}
+{{- if and (not $remoteClients) (or (default dict .Values.portal).enabled (default dict .Values.remoteAsset).enabled) }}
 {{- fail "closed reads (frontend.jwks.allowAnonymous=false or a read authorizer other than allow) can't be combined with portal.enabled or remoteAsset.enabled: they read storage directly without authentication" }}
 {{- end }}
 {{- end }}
@@ -38,29 +39,17 @@ token, so it exists only while frontend-internal does. Its callers may read,
 so an authorizer left at allow refuses them writes and execution. */}}
 {{- $remote := .Values.frontend.remoteAuthentication }}
 {{- $jwtClients := include "buildbarn.frontendJwtClients" . }}
-{{- $internalReadsOnly := or $jwtClients (and $remote.enabled .Values.frontend.internalService.enabled) }}
+{{- $internalReadsOnly := or $jwtClients (and $remoteClients .Values.frontend.internalService.enabled) }}
 
 {
-  grpcServers: [{{ if or (not $remote.enabled) .Values.frontend.internalService.enabled }}{
+  grpcServers: [{{ if or (not $remoteClients) .Values.frontend.internalService.enabled }}{
     listenAddresses: [':{{ include "buildbarn.frontendInternalTargetPort" . }}'],
     stopGracefully: true,
     {{- if and .Values.frontend.jwks.enabled (not $jwtClients) }}
-    {{- $anonymous := ne (toString .Values.frontend.jwks.allowAnonymous) "false" }}
     authenticationPolicy: {
-      {{- if $anonymous }}
-      any: {
-        policies: [
-          {
-      {{- end }}
-            {{ include "buildbarn.frontendJwtPolicy" . | nindent 12 | trim }}
-      {{- if $anonymous }}
-          },
-          { allow: {} },
-        ],
-      },
-      {{- end }}
+      {{ include "buildbarn.frontendJwksPolicy" . | nindent 6 | trim }}
     },
-    {{- else if or $jwtClients $remote.enabled }}
+    {{- else if or $jwtClients $remoteClients }}
     // In-cluster callers need no token. Authorizers tell them apart by this.
     authenticationPolicy: { allow: { private: { internal: true } } },
     {{- else }}
@@ -76,26 +65,21 @@ so an authorizer left at allow refuses them writes and execution. */}}
       },
     },
     {{- end }}
-  }{{ if or $jwtClients $remote.enabled }}, {{ end }}{{ end }}{{ if or $jwtClients $remote.enabled }}{
+  }{{ if or $jwtClients $remoteClients }}, {{ end }}{{ end }}{{ if or $jwtClients $remoteClients }}{
     // Clients, through the frontend-grpc Service. 8980 is always one of the
     // ports: frontend-grpc targets it when authentication is optional, so a
     // rollout that goes back to that never sends clients to a port that needs
     // no token.
-    listenAddresses: [':8980'{{ if and $remote.enabled (ne (int $remote.port) 8980) }}, ':{{ int $remote.port }}'{{ end }}],
+    listenAddresses: [':8980'{{ if and $remoteClients (ne (int $remote.port) 8980) }}, ':{{ int $remote.port }}'{{ end }}],
     stopGracefully: true,
     // gRPC's default closes connections that send keepalive pings more often
     // than every 5 minutes, which clients and gateways commonly do.
     keepaliveEnforcementPolicy: { minTime: '5s' },
     authenticationPolicy: {
       {{- if $jwtClients }}
-      {{ include "buildbarn.frontendJwtPolicy" . | nindent 6 | trim }}
+      {{ include "buildbarn.frontendJwksPolicy" . | nindent 6 | trim }}
       {{- else }}
-      remote: {
-        headers: {{ $remote.headers | toJson }},
-        endpoint: {{ $remote.endpoint | toJson }},
-        maximumCacheSize: {{ int64 $remote.maximumCacheSize }},
-        cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
-      },
+      {{ include "buildbarn.frontendRemotePolicy" . | nindent 6 | trim }}
       {{- end }}
     },
     {{- if .Values.frontend.tracingAttributes.actionCacheDigests.enabled }}
@@ -227,7 +211,7 @@ so an authorizer left at allow refuses them writes and execution. */}}
       deny: {},
       {{- else if eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "requireCanWriteToCache" }}
       jmespathExpression: {
-        expression: {{ .Values.frontend.contentAddressableStorage.putAuthorizer.requireCanWriteToCacheExpression | quote }},
+        expression: {{ include "buildbarn.frontendWriteExpression" (dict "root" . "expression" .Values.frontend.contentAddressableStorage.putAuthorizer.requireCanWriteToCacheExpression "scopes" (list "write:cache" "write:cas")) }},
       },
       {{- else if eq .Values.frontend.contentAddressableStorage.putAuthorizer.mode "custom" }}
 {{ required "frontend.contentAddressableStorage.putAuthorizer.custom is required when mode=custom" .Values.frontend.contentAddressableStorage.putAuthorizer.custom | nindent 6 }}
@@ -272,7 +256,7 @@ so an authorizer left at allow refuses them writes and execution. */}}
       deny: {},
       {{- else if eq .Values.frontend.actionCache.putAuthorizer.mode "requireCanWriteToCache" }}
       jmespathExpression: {
-        expression: {{ .Values.frontend.actionCache.putAuthorizer.requireCanWriteToCacheExpression | quote }},
+        expression: {{ include "buildbarn.frontendWriteExpression" (dict "root" . "expression" .Values.frontend.actionCache.putAuthorizer.requireCanWriteToCacheExpression "scopes" (list "write:cache")) }},
       },
       {{- else if eq .Values.frontend.actionCache.putAuthorizer.mode "custom" }}
 {{ required "frontend.actionCache.putAuthorizer.custom is required when mode=custom" .Values.frontend.actionCache.putAuthorizer.custom | nindent 6 }}
@@ -290,7 +274,7 @@ so an authorizer left at allow refuses them writes and execution. */}}
     deny: {},
     {{- else if eq .Values.frontend.executeAuthorizer.mode "requireCanWriteToCache" }}
     jmespathExpression: {
-      expression: {{ .Values.frontend.executeAuthorizer.requireCanWriteToCacheExpression | quote }},
+      expression: {{ include "buildbarn.frontendWriteExpression" (dict "root" . "expression" .Values.frontend.executeAuthorizer.requireCanWriteToCacheExpression "scopes" (list "exec:rbe")) }},
     },
     {{- else if eq .Values.frontend.executeAuthorizer.mode "custom" }}
 {{ required "frontend.executeAuthorizer.custom is required when mode=custom" .Values.frontend.executeAuthorizer.custom | nindent 4 }}
