@@ -1,11 +1,8 @@
 # High availability for Buildbarn storage
 
-> **Experimental.** This feature is off by default. Its values, images and behavior
-> may change in a future release.
-
 Hermetiq's fork of bb-storage lets storage clients write each item to two
 shards and use the surviving copy while one shard is unavailable. The chart
-enables this per client. When the ring spans multiple zones and clients know
+turns this on by default from version 1.3.0. When the ring spans multiple zones and clients know
 each shard's zone, they select homes in different zones.
 
 A rolling restart preserves access to a cached item when at least one of its
@@ -52,7 +49,7 @@ in the Buildbarn chart README.
 - **Status:** merged in
   [Hermetiq/bb-storage](https://github.com/Hermetiq/bb-storage)
   ([pull request 20][pr20]) and supported by this chart as
-  `storage.replication`, which is off by default. It has not been proposed to
+  `storage.replication`, which is on by default. It has not been proposed to
   upstream Buildbarn yet; [Where the code is](#where-the-code-is) lists what
   such a proposal would change.
 

@@ -11,6 +11,56 @@ For how size classes fit with the rest of action routing, see
 
 The ISCC key is a reduced action digest: command digest plus platform. It intentionally ignores the input root, timeout, and `do_not_cache`. In practice, that means it learns from repeated actions with the same command/platform shape, not from every source-file change.
 
+## Do you need size classes?
+
+**For a new deployment, try one pool on large instances first.** Keep separate
+pools where platforms, instance name prefixes or isolation requirements differ.
+Within each group, use identical workers with a fixed number of slots per pod.
+KEDA can still change the pod count. For a uniform pool, leave
+`spec.config.generated.sizeClass` at `0`. If the pool can scale to zero,
+[predeclare its platform queue](#2-enable-scheduler-analysis) with
+`sizeClasses: [0]`. Leave `scheduler.sizeClassAnalysis.enabled` at its default
+of `auto`, which turns analysis on only for a queue with several size classes.
+The ISCC store can stay enabled.
+
+Run representative builds, including bursts, and change one setting at a time.
+
+1. **Size the two containers.** Set CPU and memory requests under
+   `spec.worker.resources.requests` for file serving, transfers and caches, and
+   `spec.runner.resources.requests` for the actions. Check that the pod fits
+   on the node and the runner's limits can accommodate the heaviest supported
+   action alongside other running actions.
+2. **Tune slots per pod.** If work waits with all slots busy and both containers
+   have CPU and memory to spare, raise `spec.config.generated.concurrency` in
+   small steps. Watch CPU throttling, memory pressure, action duration and
+   failures. [CPU per action](../custom-values/rbeworkers/README.md#cpu-per-action)
+   shows how to estimate a starting value.
+3. **Tune scaling separately.** With the operator's generated query, KEDA
+   targets the average number of queued plus executing actions per pod.
+   `spec.autoscaling.prometheus.threshold` defaults to the slot count. Try a
+   lower target if bursts regularly outrun scale-up, or a higher one if pods
+   sit idle after short bursts and the extra wait is acceptable. Set the
+   threshold explicitly to hold it steady while testing concurrency.
+
+Check the pod template before testing changes in production. Changing resource
+requests replaces pods. A generated configuration change can also replace them
+when `spec.config.rolloutOnChange` is true. Use a test pool for changes that
+would force a rollout of active workers.
+
+**Try ISCC when recurring actions need very different resources.** For example,
+a few memory-heavy links might force you to limit concurrency for every compile.
+A second class can give links more memory per slot while compiles run at higher
+concurrency. Each class has its own queue. The [analyzer](#what-the-analyzer-learns)
+uses execution history and cannot send a waiting compile to a larger class just
+because a slot there is free.
+
+**Already using ISCC?** Tune each existing class first. To check for stranded
+capacity, look for intervals when one class had queued work and another had
+idle slots capable of running it. Compare layouts on the same workload and
+resource budget. Track pod utilization, throughput, queue waits, end-to-end
+build time, retries and failures. A shorter queue in one workload's replay
+doesn't establish that other workloads will benefit from consolidation.
+
 ## 1. Enable ISCC Storage
 
 ISCC is a bb-storage store served by the storage pod. It is enabled by default
@@ -145,7 +195,7 @@ scheduler:
       sizeClasses: [1, 2]
 ```
 
-`sizeClasses` must be positive and increasing. The largest class is special: it retries actions that failed on smaller classes, so it needs to be capable of running the full workload.
+For a multi-class queue, `sizeClasses` must be positive and increasing. The largest class retries actions that failed on smaller classes, so it needs to be capable of running the full workload.
 
 `predeclaredPlatformQueues` is required for multiple size classes. It keeps one queue alive per class even when a class temporarily has no workers, and it tells the scheduler which class is the largest retry class.
 
@@ -158,8 +208,8 @@ removes a queue that is no longer in the list once its last worker has been
 gone for `scheduler.platformQueueWithNoWorkersTimeout`. Actions for that pool
 then fail with `No workers exist`, and nothing scales the pool up.
 
-Analysis alone does not start [background learning](#background-learning). That
-is a separate setting, off by default.
+This also starts [background learning](#background-learning), which has a
+setting of its own to turn it off.
 
 ## 3. Create Matching Worker Pools
 
@@ -272,9 +322,9 @@ command and platform, as above.
   one run in `historySize` goes to another class anyway, so that the history
   keeps up when an action changes.
 - **An action that mostly fails on a smaller class mostly runs on the
-  largest.** With [background learning](#background-learning) on, the analyzer
-  tries it on the smaller class again after the run on the largest, so the
-  build is not held up. That setting is off by default.
+  largest.** With [background learning](#background-learning), on by default,
+  the analyzer tries it on the smaller class again after the run on the
+  largest, so the build is not held up.
 
 ## A new action's first runs
 
@@ -294,10 +344,10 @@ that takes 30 seconds on class 2.
    whether the action fits in 42 seconds, so the analyzer still has no timing
    for class 1. It runs the action on class 2 for the build. What follows
    depends on [background learning](#background-learning):
-   - **Off, the default.** Nothing follows. Every later run goes the same way,
-     and the action stays on class 2.
-   - **On.** After the run on class 2 succeeds, the analyzer runs the action
-     once more on class 1 with the 64-second limit.
+   - **On, the default.** After the run on class 2 succeeds, the analyzer runs
+     the action once more on class 1 with the 64-second limit.
+   - **Off.** Nothing follows. Every later run goes the same way, and the
+     action stays on class 2.
 4. **With background learning on, later runs use both timings.** If the
    background run took less than 42 seconds, the action mostly starts on class
    1 from now on. If it took longer or was stopped at 64 seconds, the action
@@ -309,7 +359,8 @@ second run is on class 2 to get one, and its later runs go as in step 4.
 
 ## Background learning
 
-Background learning is off by default. Without it, the only timing the analyzer
+Background learning is on by default from chart 1.3.0, wherever size class
+analysis is. Without it, the only timing the analyzer
 gets for a new action on a smaller class is the first trial, so an action that
 takes longer than the trial's time limit stays on the largest class.
 
@@ -331,20 +382,18 @@ background run:
 - has a time limit worked out as in step 2
 - adds what happened to the action's history
 
-To turn it on, set how many background runs may wait:
+It applies to every predeclared queue with more than one size class. To turn it
+off, let no background run wait:
 
 ```yaml
 scheduler:
   sizeClassAnalysis:
-    enabled: true
-    maximumQueuedBackgroundLearningOperations: 1000
+    maximumQueuedBackgroundLearningOperations: 0
 ```
-
-It then applies to every predeclared queue with more than one size class.
 
 | Value under `scheduler.sizeClassAnalysis` | Default | What it does |
 |---|---|---|
-| `maximumQueuedBackgroundLearningOperations` | `0` | How many background runs may wait in line per size class. `0` is off. The scheduler's documentation recommends `1000`. Runs beyond the limit are dropped, and the action gets another chance the next time it runs. |
+| `maximumQueuedBackgroundLearningOperations` | `1000` | How many background runs may wait in line per size class. `0` is off. The scheduler's documentation recommends the default. Runs beyond the limit are dropped, and the action gets another chance the next time it runs. |
 | `backgroundLearningOperationPriority` | `0` | The REv2 priority of background runs. All of them share slots as one build would. Every 100 lower doubles that share, and every 100 higher halves it. |
 
 A queue can set either value for itself, whatever the value for all queues is.
@@ -386,7 +435,7 @@ What background learning costs:
   A lower `maximumQueuedBackgroundLearningOperations` shortens the line of
   waiting runs. It does not limit how many run at once or how many pods the
   pool gets: that ceiling is the pool's `spec.autoscaling.maxReplicas`.
-- **Most of it comes early.** The first builds after you turn it on, or after
+- **Most of it comes early.** The first builds after it is turned on, or after
   the ISCC history is lost, ask for the most background runs.
 
 ## Verify

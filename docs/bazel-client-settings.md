@@ -198,12 +198,12 @@ the process that runs Bazel.
 | CI job links and build grouping | The CI and build URL keys | The project's build ID mode, for grouping | No CI link; builds are grouped by the build ID Bazel sends |
 | Trace profile analysis: action timeline, phases and per-action timing | `--remote_cache`, so that Bazel uploads `command.profile.gz` and reports a `bytestream://` URI for it. `--experimental_profile_include_target_label` and `--experimental_profile_include_primary_output` add per-action detail, and `--noslim_profile` keeps short actions. | A project CAS or ByteStream client that can read that cache, with `bytestreamUriHostAliases` covering the host in the URI | No profile analysis. Hermetiq reads no profile from a `file://` URI. |
 | Every action of a build, not only failed ones | The two profile flags above, or `--build_event_publish_all_actions` | The project's Store Successful Actions from BEP setting | Only failed actions are listed |
-| Cache hits and misses | None | Hermetiq's Buildbarn chart with its grpc-cache-proxy sidecar | No cache-event views |
+| Cache hits and misses, and why actions missed | `--execution_log_compact_file=<path>` with Bazel 7.4 or later, and `--remote_cache` | Hermetiq 1.3.0 or later, and a project CAS or ByteStream client that can read that cache | No cache hits or misses for the build |
 | Remote execution action data | `--remote_executor` | Hermetiq's Buildbarn chart, with `publisher.trustedCalCidrs` covering its workers | No completed-action data |
 
 A remote cache that is not Hermetiq's Buildbarn chart, such as a standalone
-bb-storage, still serves trace profiles when Hermetiq can read it. It does
-not produce cache-event or completed-action data. The chart README explains
+bb-storage, still serves trace profiles and execution logs when Hermetiq can
+read it. It does not produce completed-action data. The chart README explains
 [per-action detail without remote execution](../charts/hermetiq/README.md#per-action-detail-without-remote-execution),
 including its cost, and the server side of
 [cache-event analytics](../charts/hermetiq/README.md#cache-event-analytics)
@@ -227,6 +227,9 @@ does not, so Bazel keeps its token for 30 minutes. If your identity provider
 issues machine tokens that live less than 30 minutes, set
 `--credential_helper_cache_duration` below that lifetime, or Bazel sends an
 expired token and the build event upload fails.
+
+A helper that returns a Hermetiq API key needs no such setting. Run
+`bazel shutdown` after changing the key. See [API keys](api-keys.md).
 
 ## Starting point
 
@@ -288,7 +291,7 @@ seconds. On those releases, `--remote_retries=30` waits about two minutes.
   resets can exhaust a small retry count.
 - If the scheduler restarts, `WaitExecution` returns `NOT_FOUND`, and Bazel
   submits the action again. That also uses an attempt. A planned restart avoids
-  this when [scheduler handover](scheduler-handover.md) is on.
+  this with [scheduler handover](scheduler-handover.md), the default.
 - An action that hits its own timeout is not retried, so a higher retry count
   does not re-run timed-out tests.
 

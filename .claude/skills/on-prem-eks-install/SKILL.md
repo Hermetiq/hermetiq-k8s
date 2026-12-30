@@ -108,6 +108,24 @@ Apply the list in `docs/eks.md`, "Values for EKS", to the copied values:
   the copied values, worker manifests and `project-settings.json` to it; a
   leftover one still renders and sends data to another installation.
 
+The worker operator supports manual replacement whenever
+`scaleDownProtection.schedulerAddress` is configured, even without KEDA
+protection. For chart 1.2.0, check both shared CRDs (`RbeWorker` and
+`RbeWorkerReplacement`) before upgrading the controller. A cluster
+administrator applies both from the release tag. Older schemas can silently
+drop new fields even when the controller supports them.
+Check worker storage for the new 1 GiB local CAS index. For an unreleased
+build, supply the test image repository, tag and matching digest.
+Check operator access to BuildQueueState (TCP 8984), its TLS Secret if
+needed and the scope of its pod eviction permission. With RBE Ops, fleet
+reads and an API token enabled, the Hermetiq chart grants the existing API
+ServiceAccount access to replacement requests in `bootstrap.projectNamespace`
+(release namespace by default). Confirm the project's saved namespace and
+review other workloads using that account. Set `rbe.workerReplacement.enabled: false`
+to omit this grant. For API-only access, configure the EKS Pod Identity association or IRSA trust
+for `<release>-rbe-api` before setting `rbe.workerReplacement.dedicatedServiceAccount: true`.
+See “Drain and replace a worker” in the Hermetiq chart README.
+
 Then look for leftover placeholders across every values file you will pass:
 
 ```bash
@@ -147,7 +165,7 @@ Follow the README's "Provision shared services" and the Hermetiq chart's
 VictoriaMetrics stack (includes Grafana), the OpenTelemetry Collector, KEDA,
 NATS and DragonflyDB. Create the Secrets the starters reference first
 (`oauth2-proxy-client`, `grafana-admin`, `dragonfly-auth`, `postgres-db`, and
-for Entra `buildbarn-browser-entra`).
+for Entra on Buildbarn chart 1.2.0 or 1.2.1 `buildbarn-browser-entra`).
 
 Create Secrets with `kubectl create secret` or a pipe from the user's secret
 store, never with client-side `kubectl apply` of a manifest that holds the
@@ -163,12 +181,17 @@ Run the Hermetiq chart's pre-flight checks, then install, in this order:
 
 1. Hermetiq, with the identity overlay and `gateway-kgateway.yaml` last.
 2. The worker operator: label the namespace for privileged Pods, apply the
-   CRD from the operator's release tag, then the chart.
+   CRDs from the operator's release tag, then the chart.
 3. Buildbarn, with the identity overlay, `buildbarn-values-ha.yaml` and
    `gateway-kgateway.yaml` last.
 4. The worker pools, from `custom-values/rbeworkers/`, patched with a
    Kustomize overlay onto the worker nodes (node selector and the workers'
    taint toleration) so the starter manifests stay unchanged.
+
+Check node ephemeral storage before applying the worker overlay. The Codex,
+Envoy and Drake examples each request 52 GiB per pod. If you override cache
+sizes, budget for the CAS blocks, index and full shared file pool plus room
+for logs and scratch files. Check any separate CAS volume limit too.
 
 Use `--timeout 15m`: Buildbarn's storage can take several minutes on a first
 install, and a Helm timeout alone isn't proof of failure. Check the Pods.
@@ -177,6 +200,19 @@ Keep the storage shards off Spot nodes. If the user adds tolerations to get
 going, scope them so the storage StatefulSet doesn't get them
 (`storage.tolerations` overrides the release-wide `k8sNodeScheduling`), and
 record that they are temporary.
+
+For optional worker scale-down protection, follow “Protect busy pods during
+scale-down” in `charts/bb-worker-operator/README.md`. Verify the CRD and
+operator image support it, the operator can reach BuildQueueState on 8984,
+and KEDA's backend scrapes the operator before enabling individual pools.
+Check `bb_worker_operator_busy_pods` after opt-in. Keep the worker grace period.
+
+If short build bursts churn frontend read caches, check that the selected
+Buildbarn chart exposes `keda.frontend.prometheusTriggers` before using
+`custom-values/buildbarn-values-frontend-autoscaling.yaml` after site values.
+Verify the namespace, pod and method labels, a scrape interval of at most
+30 seconds and all enabled metrics on `frontend-keda`. Tune the example
+targets to the workload. See "Frontend autoscaling" in the Buildbarn README.
 
 ## 7. Verify
 

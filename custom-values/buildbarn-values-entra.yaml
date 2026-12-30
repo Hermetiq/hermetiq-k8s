@@ -3,14 +3,15 @@
 #
 #   helm upgrade buildbarn ... -f buildbarn-values.yaml -f buildbarn-values-entra.yaml
 #
-# Replace <tenant-id>, <buildbarn-api-client-id>, <browser-client-id> and the
-# Secret name. docs/entra-id.md explains each value and the Entra setup.
+# Replace <tenant-id> and <buildbarn-api-client-id>. docs/entra-id.md explains
+# each value and the Entra setup.
 # frontend.jwks.issuer and audience in buildbarn-values.yaml are not used once
 # claimsValidationExpression below is set: it checks issuer and audience itself.
 frontend:
   jwks:
     enabled: true
-    # Every request needs a valid Entra token. Anonymous clients stop working.
+    # Every request to the public address needs a valid Entra token. In-cluster
+    # callers of frontend-internal need none and can only read.
     allowAnonymous: false
     # bb-storage reads keys from a file, and Entra rotates them, so keep the
     # sync job on.
@@ -40,43 +41,55 @@ frontend:
         "read": contains(type(payload.roles) == 'array' && payload.roles || `[]`, 'Cache.Read'),
         "write": contains(type(payload.roles) == 'array' && payload.roles || `[]`, 'Cache.Write'),
         "execute": contains(type(payload.roles) == 'array' && payload.roles || `[]`, 'Remote.Execute')}}
+  # To accept Hermetiq API keys as well, turn this on (docs/api-keys.md).
+  # remoteAuthentication:
+  #   enabled: true
+  #   port: 8980
+  #   headers: [x-hermetiq-api-key]
+  #   endpoint:
+  #     address: grpc-api.<hermetiq-namespace>.svc.cluster.local:50093
+  # `internal` marks callers of frontend-internal, such as Hermetiq. They need no
+  # token, and may read but not write or execute.
+  # `scopes` comes only with an API key.
   contentAddressableStorage:
     getAuthorizer:
       mode: custom
-      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.read == `true`' },"
+      custom: 'jmespathExpression: { expression: "authenticationMetadata.private.internal == `true` || authenticationMetadata.private.read == `true` || contains(authenticationMetadata.private.scopes || `[]`, ''read:cache'')" },'
     findMissingAuthorizer:
       mode: custom
-      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.read == `true`' },"
+      custom: 'jmespathExpression: { expression: "authenticationMetadata.private.internal == `true` || authenticationMetadata.private.read == `true` || contains(authenticationMetadata.private.scopes || `[]`, ''read:cache'')" },'
     putAuthorizer:
       mode: custom
-      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.write == `true`' },"
+      custom: 'jmespathExpression: { expression: "authenticationMetadata.private.write == `true` || contains(authenticationMetadata.private.scopes || `[]`, ''write:cache'') || contains(authenticationMetadata.private.scopes || `[]`, ''write:cas'')" },'
   actionCache:
     getAuthorizer:
       mode: custom
-      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.read == `true`' },"
+      custom: 'jmespathExpression: { expression: "authenticationMetadata.private.internal == `true` || authenticationMetadata.private.read == `true` || contains(authenticationMetadata.private.scopes || `[]`, ''read:cache'')" },'
     putAuthorizer:
       mode: custom
-      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.write == `true`' },"
+      custom: 'jmespathExpression: { expression: "authenticationMetadata.private.write == `true` || contains(authenticationMetadata.private.scopes || `[]`, ''write:cache'')" },'
   # Bazel uploads an action and its inputs before executing it, so callers
   # also need Cache.Write for remote execution to work.
   executeAuthorizer:
     mode: custom
-    custom: "jmespathExpression: { expression: 'authenticationMetadata.private.execute == `true`' },"
+    custom: 'jmespathExpression: { expression: "authenticationMetadata.private.execute == `true` || contains(authenticationMetadata.private.scopes || `[]`, ''exec:rbe'')" },'
 
-# The browser reads CAS through the frontend, so it needs its own token: an
-# Entra application assigned the Cache.Read role, with a client secret.
 browser:
   # The browser reads the Action Cache from storage directly, so its web UI
   # needs sign-in once anonymous access is off.
   oauth2Proxy:
     enabled: true
-  backendAuth:
-    oauth2:
-      enabled: true
-      # The frontend's public TLS address: tokens are only sent over TLS.
-      address: bb.<domain>:443
-      tokenEndpointUrl: https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token
-      clientId: <browser-client-id>
-      scopes: ["api://<buildbarn-api-client-id>/.default"]
-      existingSecret: buildbarn-browser-entra
-      existingSecretKey: client-secret
+  # The browser reads CAS through frontend-internal, which needs no token. Only
+  # with frontend.internalService.enabled: false, or on Buildbarn chart 1.2.0 or
+  # 1.2.1, does it need its own: an Entra application assigned the Cache.Read
+  # role, with a client secret.
+  # backendAuth:
+  #   oauth2:
+  #     enabled: true
+  #     # The frontend's public TLS address: tokens are only sent over TLS.
+  #     address: bb.<domain>:443
+  #     tokenEndpointUrl: https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token
+  #     clientId: <browser-client-id>
+  #     scopes: ["api://<buildbarn-api-client-id>/.default"]
+  #     existingSecret: buildbarn-browser-entra
+  #     existingSecretKey: client-secret

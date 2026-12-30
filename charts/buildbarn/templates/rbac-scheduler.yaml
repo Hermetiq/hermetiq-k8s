@@ -1,5 +1,5 @@
 {{- if include "buildbarn.fullDeployment" . }}
-{{- if .Values.scheduler.handover.enabled }}
+{{- if include "buildbarn.handoverEnabled" . }}
 {{- $ns := include "buildbarn.namespace" . -}}
 {{- $saName := "scheduler" -}}
 apiVersion: v1

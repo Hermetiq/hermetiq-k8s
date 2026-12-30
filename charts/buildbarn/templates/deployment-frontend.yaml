@@ -43,101 +43,6 @@ spec:
       {{- include "buildbarn.preferredPodAntiAffinity" (dict "app" "frontend") | nindent 6 }}
       {{- end }}
       containers:
-        {{- $proxy := .Values.frontend.grpcCacheProxy }}
-        {{- if $proxy.enabled }}
-        - name: grpc-cache-proxy
-          image: {{ include "buildbarn.image" (dict "root" . "name" "images.grpcCacheProxy" "repository" .Values.images.grpcCacheProxy.repository "tag" .Values.images.grpcCacheProxy.tag "digest" .Values.images.grpcCacheProxy.digest) }}
-          imagePullPolicy: {{ .Values.images.grpcCacheProxy.pullPolicy }}
-          ports:
-            - name: grpc-proxy
-              containerPort: {{ $proxy.port }}
-              protocol: TCP
-          {{- /* Only mounted when the proxy actually authenticates: it reads the
-                 STYTCH_* vars only under enforceAuth, and referencing a Secret
-                 the operator has not created fails the pod with
-                 CreateContainerConfigError. */}}
-          {{- if and $proxy.enforceAuth $proxy.stytch.existingSecret }}
-          envFrom:
-            - secretRef:
-                name: {{ $proxy.stytch.existingSecret }}
-          {{- end }}
-          env:
-            - name: K8S_POD_UID
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.uid
-            - name: ENFORCE_AUTH
-              value: {{ $proxy.enforceAuth | quote }}
-            {{- with $proxy.stytch.apiHost }}
-            - name: STYTCH_API_HOST
-              value: {{ . | quote }}
-            {{- end }}
-            - name: DEBUG
-              value: {{ $proxy.debug | quote }}
-            - name: GRPC_PORT
-              value: {{ $proxy.port | quote }}
-            - name: PROXY_PORT
-              value: "8980"
-            - name: SHUTDOWN_DRAIN_DELAY
-              value: {{ printf "%ds" (int $shutdown.drainDelaySeconds) | quote }}
-            - name: SHUTDOWN_TIMEOUT
-              value: {{ printf "%ds" (int $shutdown.rpcGracePeriodSeconds) | quote }}
-            - name: CACHE_EVENT_DRAIN_TIMEOUT
-              value: {{ printf "%ds" (int $shutdown.eventDrainTimeoutSeconds) | quote }}
-            - name: MAX_MESSAGE_SIZE_BYTES
-              value: {{ include "buildbarn.grpcCacheProxyMaxMessageSize" . | quote }}
-            - name: NATS_URL
-              value: {{ $proxy.natsUrl | quote }}
-            {{- if $proxy.natsUrl }}
-            - name: CACHE_EVENT_NUM_SHARDS
-              value: {{ $proxy.cacheEvents.numShards | quote }}
-            - name: CACHE_EVENT_SUBJECT_PREFIX
-              value: {{ $proxy.cacheEvents.subjectPrefix | quote }}
-            - name: CACHE_HIT_TRACKING_MODE
-              value: {{ $proxy.cacheEvents.trackingMode | quote }}
-            {{- end }}
-            {{- if and (not $proxy.otel.endpoint) .Values.tracing.enabled .Values.tracing.nodeLocal.enabled }}
-            - name: K8S_LOCAL_NODE_IP
-              valueFrom:
-                fieldRef:
-                  apiVersion: v1
-                  fieldPath: status.hostIP
-            {{- end }}
-            - name: OTEL_EXPORTER_OTLP_ENDPOINT
-              value: {{ include "buildbarn.grpcCacheProxyOtelEndpoint" . | quote }}
-            - name: OTEL_EXPORTER_OTLP_PROTOCOL
-              value: {{ $proxy.otel.protocol | quote }}
-            - name: OTEL_SERVICE_NAME
-              value: {{ $proxy.otel.serviceName | quote }}
-            - name: OTEL_INTERVAL
-              value: {{ $proxy.otel.interval | quote }}
-            {{- include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" $proxy.resources "env" $proxy.env) | nindent 12 }}
-            {{- range $name, $value := $proxy.env }}
-            - name: {{ $name }}
-              value: {{ tpl (toString $value) $ | quote }}
-            {{- end }}
-          {{- if $proxy.probes.enabled }}
-          readinessProbe:
-            grpc:
-              port: {{ $proxy.port }}
-            initialDelaySeconds: {{ $proxy.probes.initialDelaySeconds }}
-            periodSeconds: {{ $proxy.probes.periodSeconds }}
-            timeoutSeconds: {{ $proxy.probes.timeoutSeconds }}
-            failureThreshold: {{ $proxy.probes.failureThreshold }}
-          livenessProbe:
-            terminationGracePeriodSeconds: {{ $.Values.frontend.livenessTerminationGracePeriodSeconds }}
-            grpc:
-              port: {{ $proxy.port }}
-            initialDelaySeconds: {{ $proxy.probes.initialDelaySeconds }}
-            periodSeconds: {{ $proxy.probes.periodSeconds }}
-            timeoutSeconds: {{ $proxy.probes.timeoutSeconds }}
-            failureThreshold: {{ $proxy.probes.failureThreshold }}
-          {{- end }}
-          resources:
-            {{- toYaml $proxy.resources | nindent 12 }}
-          securityContext:
-            {{- include "buildbarn.containerSecurityContext" $ | nindent 12 }}
-        {{- end }}
         - name: frontend
           image: {{ include "buildbarn.image" (dict "root" . "name" "images.storage" "repository" .Values.images.storage.repository "tag" .Values.images.storage.tag "digest" .Values.images.storage.digest) }}
           imagePullPolicy: {{ .Values.images.storage.pullPolicy }}
@@ -146,13 +51,7 @@ spec:
           lifecycle:
             preStop:
               sleep:
-                {{- if $proxy.enabled }}
-                # The proxy opens backend RPCs until it stops accepting calls.
-                # Active RPCs finish during the backend's own graceful stop.
-                seconds: {{ add $shutdown.drainDelaySeconds 5 }}
-                {{- else }}
                 seconds: {{ $shutdown.drainDelaySeconds }}
-                {{- end }}
           {{- if or .Values.tracing.enabled .Values.frontend.env (include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.frontend.resources "env" .Values.frontend.env)) }}
           env:
             {{- include "buildbarn.tracingEnv" (dict "root" . "serviceName" "frontend") | nindent 12 }}
@@ -168,6 +67,21 @@ spec:
               name: metrics
             - containerPort: 8980
               protocol: TCP
+            {{- $internalPort := include "buildbarn.frontendInternalTargetPort" . }}
+            {{- if and .Values.frontend.internalService.enabled (ne $internalPort "8980") }}
+            - containerPort: {{ $internalPort }}
+              protocol: TCP
+              name: grpc-internal
+            {{- end }}
+            {{- with .Values.frontend.remoteAuthentication }}
+            {{- if include "buildbarn.frontendRemoteClients" $ }}
+            {{- if ne (int .port) 8980 }}
+            - containerPort: {{ int .port }}
+              protocol: TCP
+              name: grpc-auth
+            {{- end }}
+            {{- end }}
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /-/healthy

@@ -7,21 +7,21 @@ icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s/tree/main/operators/bb-worker-operator
   - https://github.com/Hermetiq/hermetiq-k8s/tree/main/charts/bb-worker-operator
-version: 1.1.0
-appVersion: "v1.1.1"
+version: 1.2.0
+appVersion: "v1.2.0"
 annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
     - kind: added
-      description: "Link directly to the Apache-2.0 operator source and the Helm chart source"
+      description: "Set scaleDownProtection.schedulerAddress to enable manual drains through RbeWorkerReplacement. This grants pod eviction access in the namespaces the operator manages. Apply both CRDs before upgrading."
     - kind: added
-      description: "Experimental: spec.config.generated.persistentWorkers lets a pool keep compilers and other build tools running between actions. Such pools can be shared or private, like any other. They need bb-worker and bb-runner-installer images built from Hermetiq's fork of bb-remote-execution; the operator reports SpecInvalid for upstream's. Apply the updated CRD before upgrading"
+      description: "Opt-in scale-down protection prefers idle pods for deletion and sets a KEDA replica floor for busy pods."
     - kind: added
-      description: "spec.runner.actionNetwork.mode loopback-only stops a pool's actions from opening connections outside their pod. It needs the bb-runner-network-installer image of this operator release; set spec.images.runnerInstaller to it"
+      description: "Use spec.config.generated.casCache to size the worker-local CAS index and blocks and tune lookup and insertion attempts."
     - kind: changed
-      description: "When the scheduler's metrics for a pool's queue are missing, the generated autoscaling trigger reports an error to KEDA instead of an empty queue. The pool keeps its size or uses autoscaling.fallback, and no longer scales down"
-    - kind: changed
-      description: "The default operator image is v1.1.1, built with Go 1.27.5, which fixes six known vulnerabilities in Go 1.27.4"
+      description: "Generated worker configurations now default to a 1 GiB CAS index, up from 200 MiB. The Codex, Envoy and Drake examples request and limit ephemeral storage to 52 GiB per worker."
+    - kind: added
+      description: "The chart links directly to the Apache-2.0 operator source and Helm chart source."
 keywords:
   - buildbarn
   - bazel

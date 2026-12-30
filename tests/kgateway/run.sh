@@ -52,7 +52,12 @@ GATEWAY
 
 for chart in buildbarn hermetiq; do
   cp -R "charts/$chart" "$work/$chart"
-  DOCKER_CONFIG="$work/registry" python3 .buildkite/scripts/chart-image-digests.py --pin "$work/$chart"
+  # The checks only need Buildbarn's pods. The Hermetiq deployments have no
+  # replicas, and their images may not be published yet; publish-chart.sh still
+  # resolves and pins them, so a release can't ship without them.
+  if [[ "$chart" == buildbarn ]]; then
+    DOCKER_CONFIG="$work/registry" python3 .buildkite/scripts/chart-image-digests.py --pin "$work/$chart"
+  fi
   helm package "$work/$chart" --destination "$work"
 done
 values=(-f custom-values/gateway-kgateway.yaml --set "gateway.name=$TEST_GATEWAY")

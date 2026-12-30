@@ -11,6 +11,15 @@
     "watchNamespace": {
       "type": "string"
     },
+    "scaleDownProtection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "schedulerAddress": { "type": "string" },
+        "tlsSecretName": { "type": "string" }
+      }
+    },
     "specPolicy": {
       "type": "object",
       "additionalProperties": false,

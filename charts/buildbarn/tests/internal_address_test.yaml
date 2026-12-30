@@ -1,0 +1,129 @@
+# Hermetiq bootstraps its cache client with
+# frontend-internal.<namespace>.svc.cluster.local:8980, plaintext and without a
+# token. Whatever signs public clients in, that address must keep answering.
+suite: frontend-internal needs no token
+templates:
+  - templates/configmaps.yaml
+  - templates/deployment-frontend.yaml
+  - templates/services.yaml
+  - templates/service-frontend-internal.yaml
+  - templates/validate.yaml
+tests:
+  - it: is open by default
+    asserts: &open
+      - &address
+        template: templates/service-frontend-internal.yaml
+        equal: {path: "spec.ports[0].port", value: 8980}
+      - template: templates/service-frontend-internal.yaml
+        equal: {path: "spec.ports[0].targetPort", value: 8980}
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        matchRegex:
+          path: data["frontend.jsonnet"]
+          # Either `allow` alone, or `any` with an anonymous fallback.
+          pattern: "listenAddresses: \\[':8980'\\],\\s*stopGracefully: true,\\s*(//[^\\n]*\\s*)*authenticationPolicy: \\{\\s*(allow: |any: \\{[^\\]]*\\{ allow: \\{\\} \\},\\s*\\])"
+
+  - it: is open when tokens are optional
+    set:
+      frontend.jwks.enabled: true
+    asserts: *open
+
+  - it: is open when public clients must have a token
+    set: &closed
+      frontend.jwks.enabled: true
+      frontend.jwks.allowAnonymous: false
+      frontend.jwks.issuer: https://login.example.com/tenant/v2.0
+      frontend.jwks.audience: bb-app
+      browser.oauth2Proxy.enabled: true
+      browser.backendAuth.oauth2.enabled: true
+      browser.backendAuth.oauth2.address: bb.example.com:443
+      browser.backendAuth.oauth2.tokenEndpointUrl: https://login.example.com/token
+      browser.backendAuth.oauth2.clientId: browser-client
+      browser.backendAuth.oauth2.existingSecret: browser-oauth2
+    asserts: &split
+      - *address
+      - template: templates/service-frontend-internal.yaml
+        equal: {path: "spec.ports[0].targetPort", value: 8979}
+      - template: templates/deployment-frontend.yaml
+        contains:
+          path: spec.template.spec.containers[?(@.name == "frontend")].ports
+          content: {containerPort: 8979, protocol: TCP, name: grpc-internal}
+      - &open8979
+        template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "listenAddresses: \\[':8979'\\],\\s*stopGracefully: true,\\s*(//[^\\n]*\\s*)*authenticationPolicy: \\{ allow: \\{ private: \\{ internal: true \\} \\} \\}"
+
+  - it: is open when your own service signs clients in
+    set:
+      frontend.remoteAuthentication.enabled: true
+      frontend.remoteAuthentication.endpoint.address: my-auth.auth.svc:50051
+      browser.oauth2Proxy.enabled: true
+    asserts: *split
+
+  - it: is open with the Entra ID example, and may read
+    values:
+      - ../../../custom-values/buildbarn-values-entra.yaml
+    asserts:
+      - *address
+      - template: templates/service-frontend-internal.yaml
+        equal: {path: "spec.ports[0].targetPort", value: 8979}
+      - *open8979
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        # CAS get, CAS find-missing and Action Cache get.
+        matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "(?s)getAuthorizer: \\{\\s*[^\\n]*private\\.internal == `true` \\|\\|.*findMissingAuthorizer: \\{\\s*[^\\n]*private\\.internal == `true` \\|\\|.*actionCache: \\{.*getAuthorizer: \\{\\s*[^\\n]*private\\.internal == `true` \\|\\|"
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        notMatchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "(putAuthorizer|executeAuthorizer): \\{\\s*[^\\n]*private\\.internal == `true` \\|\\|"
+
+  - it: keeps the public address on a port that needs a token
+    set: *closed
+    asserts:
+      - template: templates/services.yaml
+        documentSelector: {path: metadata.name, value: frontend-grpc}
+        equal: {path: "spec.ports[0].targetPort", value: 8980}
+      - &token8980
+        template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "listenAddresses: \\[':8980'\\],[^}]*\\},\\s*authenticationPolicy: \\{\\s*jwt: \\{"
+
+  - it: serves no one without a token once the internal Service is off
+    set:
+      <<: *closed
+      frontend.internalService.enabled: false
+    asserts:
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "listenAddresses: \\[':8980'\\],\\s*stopGracefully: true,\\s*authenticationPolicy: \\{\\s*jwt: \\{"
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        notMatchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "8979|internal: true|authenticationPolicy: \\{ allow"
+      - template: templates/deployment-frontend.yaml
+        notContains:
+          path: spec.template.spec.containers[?(@.name == "frontend")].ports
+          content: {name: grpc-internal}
+          any: true
+
+  - it: lets callers without a token read but not write or execute
+    template: templates/configmaps.yaml
+    documentSelector: {path: metadata.name, value: buildbarn-config}
+    set: *closed
+    asserts:
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "\\[':8979'\\][^\\[]*authenticationPolicy: \\{ allow: \\{ private: \\{ internal: true \\} \\} \\}"
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "(?s)putAuthorizer: \\{\\s*jmespathExpression: \\{ expression: 'authenticationMetadata\\.private\\.internal != `true`' \\}.*putAuthorizer: \\{\\s*jmespathExpression: \\{ expression: 'authenticationMetadata\\.private\\.internal != `true`' \\}.*executeAuthorizer: \\{\\s*jmespathExpression: \\{ expression: 'authenticationMetadata\\.private\\.internal != `true`' \\}"

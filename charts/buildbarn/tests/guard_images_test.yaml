@@ -5,6 +5,10 @@ capabilities:
   minorVersion: 32
 templates:
   - templates/validate.yaml
+# These pools pin stock images, which storage replication refuses for a reason
+# of its own (high_availability_defaults_test.yaml).
+set:
+  storage.replication.enabled: false
 tests:
   # Upstream Buildbarn tags are <YYYYMMDD>T<hhmmss>Z-<commit>. A stamp before
   # 20261102 is a pre-CDC build. The same rule covers the release's own images

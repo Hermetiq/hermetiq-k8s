@@ -16,6 +16,7 @@ import sys
 import tempfile
 
 import _jsonnet
+import jmespath
 import yaml
 from google.protobuf import descriptor_pb2, descriptor_pool, json_format, message_factory
 
@@ -188,7 +189,11 @@ def without_replication(value, top=True):
     return value
 
 
-def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_registry=None, expected_files=None, config_map="buildbarn-config", strip_replication=False):
+# Storage replication and handover are on by default with the chart's images.
+# A config that uses them is checked against the fork's scheduler schema and,
+# without the replication fields, upstream's. stock_schema=True takes no such
+# allowance: with the features off, the config has to parse as it is.
+def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_registry=None, expected_files=None, config_map="buildbarn-config", stock_schema=False):
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir = pathlib.Path(tmpdir)
         cmd = ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn"]
@@ -240,9 +245,11 @@ def render_and_validate(label, value_files=(), inline_overrides=None, scheduler_
             rendered_json = json.loads(
                 _jsonnet.evaluate_file(str(tmpdir / filename), ext_vars=file_vars)
             )
-            checked = without_replication(rendered_json) if strip_replication else rendered_json
+            checked = rendered_json if stock_schema else without_replication(rendered_json)
             if filename == "scheduler.jsonnet" and scheduler_registry is not None:
                 reg = scheduler_registry
+            elif filename == "scheduler.jsonnet" and "coordinator" in checked and not stock_schema:
+                reg = fork_registry
             elif filename == "scheduler.jsonnet" and "configurationReloadInterval" in checked:
                 # Reload is on by default with the chart's (fork) scheduler
                 # image, and it is the only fork field these cases may render.
@@ -279,14 +286,19 @@ green = render_and_validate(
     expected_files=("storage.jsonnet",), config_map="storage-cdc-config",
 )
 assert set(green) == {"storage.jsonnet"}
-assert green["storage.jsonnet"] == defaults["storage.jsonnet"]
+# A release on its own keeps one copy: it can't tell whether the release that
+# uses it keeps two.
+one_copy_full = render_and_validate(
+    "one-copy", value_files=[ci_values], inline_overrides={"storage": {"replication": {"enabled": False}}},
+)
+assert green["storage.jsonnet"] == one_copy_full["storage.jsonnet"]
 cutover = render_and_validate(
     "external-storage", value_files=[ci_values],
     inline_overrides={"storage": {"enabled": False, "name": "storage-cdc", "replicas": 3}},
     expected_files=("frontend.jsonnet", "scheduler.jsonnet", "browser.jsonnet"),
 )
 assert "storage.jsonnet" not in cutover
-assert "initialSizeClassCache" not in defaults["scheduler.jsonnet"], "scheduler analysis remains opt-in"
+assert "initialSizeClassCache" not in defaults["scheduler.jsonnet"], "no queue has size classes to analyze"
 disabled = render_and_validate(
     "explicitly-disabled-history-stores", value_files=[ci_values],
     inline_overrides={"storage": {"persistence": {
@@ -514,18 +526,7 @@ render_and_validate(
 custom_files = sorted((repo_root / "custom-values").glob("buildbarn-values*.yaml"))
 assert custom_files, "expected at least one custom-values/buildbarn-values*.yaml file"
 for cf in custom_files:
-    # An overlay such as buildbarn-values-ha.yaml turns on fork-only features:
-    # handover needs the fork scheduler schema, and replication fields are
-    # stripped before checking against the upstream descriptors.
-    cv = yaml.safe_load(cf.read_text()) or {}
-    replication = bool(((cv.get("storage") or {}).get("replication") or {}).get("enabled"))
-    handover = bool(((cv.get("scheduler") or {}).get("handover") or {}).get("enabled"))
-    render_and_validate(
-        cf.name,
-        value_files=[cf],
-        scheduler_registry=fork_registry if handover else None,
-        strip_replication=replication,
-    )
+    render_and_validate(cf.name, value_files=[cf])
 base_values = repo_root / "custom-values" / "buildbarn-values.yaml"
 ssd_overlay = repo_root / "custom-values" / "buildbarn-values-local-ssd-block.yaml"
 ha_overlay = repo_root / "custom-values" / "buildbarn-values-ha.yaml"
@@ -538,7 +539,7 @@ if base_values.exists() and ha_overlay.exists():
         layered = [base_values, ten_shards, ha_overlay]
         ten = render_and_validate(
             "overlay-buildbarn-values+ten-shards+ha", value_files=layered,
-            scheduler_registry=fork_registry, strip_replication=True,
+            scheduler_registry=fork_registry,
         )
         cmd = ["helm", "template", "buildbarn", str(chart), "--namespace", "buildbarn"]
         for vf in layered:
@@ -556,6 +557,19 @@ if base_values.exists() and ha_overlay.exists():
 if base_values.exists() and ssd_overlay.exists():
     render_and_validate("overlay-buildbarn-values+local-ssd-block", value_files=[base_values, ssd_overlay])
 
+# With the fork-only features off, every config parses as stock Buildbarn's:
+# explicitly off, and because the scheduler image is stock.
+for label, overrides in [
+    ("features-off", {
+        "storage": {"replication": {"enabled": False}},
+        "scheduler": {"configurationReloadInterval": "", "handover": {"enabled": False}},
+    }),
+    ("stock-scheduler-image", {"images": {"scheduler": {
+        "repository": "ghcr.io/buildbarn/bb-scheduler", "tag": "20261113T075319Z-f22e022", "digest": "",
+    }}}),
+]:
+    render_and_validate(label, value_files=[ci_values], inline_overrides=overrides, stock_schema=True)
+
 # 10. Validate all supported combinations against the pinned CDC fork schema.
 # Parsing against the upstream descriptor would reject the fork-only fields;
 # checking only Jsonnet syntax previously missed CDC data under the legacy CAS.
@@ -565,6 +579,8 @@ for reload_enabled, handover_enabled in [(True, False), (False, True), (True, Tr
         label,
         value_files=[ci_values],
         inline_overrides={
+            # One copy, so that only the scheduler's own fork fields remain.
+            "storage": {"replication": {"enabled": False}},
             "images": {"scheduler": {"repository": "example.com/bb-scheduler"}},
             "scheduler": {
                 "configurationReloadInterval": "30s" if reload_enabled else "",
@@ -596,7 +612,7 @@ for reload_enabled, handover_enabled in [(True, False), (False, True), (True, Tr
 # Background learning is part of upstream's scheduler schema, so it has to
 # parse for the stock image as well as the fork. Evaluating the config also
 # shows that the fields land on the queue with size classes to learn about,
-# and only once a limit is set.
+# by default and not when the limit is 0.
 size_class_platform = [{"name": "pool", "value": "sizeclass"}]
 for label, scheduler_values, registry in [
     ("background-learning-stock-scheduler", {"configurationReloadInterval": ""}, None),
@@ -610,7 +626,11 @@ for label, scheduler_values, registry in [
             "maximumQueuedBackgroundLearningOperations": 1000,
             "backgroundLearningOperationPriority": 0,
         }),
-        ("-off-by-default", {"enabled": True}, {}),
+        ("-default", {}, {
+            "maximumQueuedBackgroundLearningOperations": 1000,
+            "backgroundLearningOperationPriority": 0,
+        }),
+        ("-off", {"maximumQueuedBackgroundLearningOperations": 0}, {}),
     ]:
         scheduler = render_and_validate(
             label + variant,
@@ -801,13 +821,15 @@ def storage_checksum(overrides):
     return statefulsets[0]["spec"]["template"]["metadata"]["annotations"]["checksum/config"]
 
 
-server_only = {"storage": {"grpcServers": {"keepaliveEnforcementPolicy": policy}}}
+one_copy = {"replication": {"enabled": False}}
+server_only = {"storage": {**one_copy, "grpcServers": {"keepaliveEnforcementPolicy": policy}}}
 with_clients = {"storage": {
+    **one_copy,
     "grpcServers": {"keepaliveEnforcementPolicy": policy},
     "grpcClient": {"keepalive": keepalive},
     "sharding": {"extraConfig": {"frontend": {"replicationFactor": 2}, "worker": {"replicationFactor": 2}}},
 }}
-assert storage_checksum({}) != storage_checksum(server_only), "the server keepalive policy must restart storage"
+assert storage_checksum({"storage": one_copy}) != storage_checksum(server_only), "the server keepalive policy must restart storage"
 assert storage_checksum(server_only) == storage_checksum(with_clients), "client-only settings must not restart storage"
 print("PASS storage-checksum: server policy restarts storage, client settings do not")
 
@@ -820,9 +842,9 @@ fork_images = {"images": {
     name: {"repository": f"registry.example/fork/{image}", "tag": "20261215T142201Z-68a2ce6"}
     for name, image in (("storage", "bb-storage"), ("scheduler", "bb-scheduler"), ("worker", "bb-worker"), ("runnerInstaller", "bb-runner-installer"))
 }}
-# Reload, on by default with a fork scheduler, is another fork-only field;
-# turn it off so only the replication fields differ from the stock schema.
-replicated = {**fork_images, "scheduler": {"configurationReloadInterval": ""}, "storage": {
+# Reload and handover, on by default with a fork scheduler, are fork-only too;
+# turn both off so only the replication fields differ from the stock schema.
+replicated = {**fork_images, "scheduler": {"configurationReloadInterval": "", "handover": {"enabled": False}}, "storage": {
     "replicas": 4,
     "replication": {"enabled": True},
     "grpcServers": {"keepaliveEnforcementPolicy": policy},
@@ -887,6 +909,8 @@ assert render_replicated(replicated, "storage-12")["storage.jsonnet"]["peers"]["
 for name, store in storage_stores(configs).items():
     assert store["persistent"]["minimumEpochInterval"] == "60s", (name, store)
 for name, store in storage_stores(defaults).items():
+    assert store["persistent"]["minimumEpochInterval"] == "60s", (name, store)
+for name, store in storage_stores(one_copy_full).items():
     assert store["persistent"]["minimumEpochInterval"] == "300s", (name, store)
 for name in ("storage.jsonnet", "frontend.jsonnet", "scheduler.jsonnet", "browser.jsonnet"):
     fqn, registry = CONFIG_SPECS[name]
@@ -907,8 +931,8 @@ for block in sharding_blocks(undomained["frontend.jsonnet"]):
 # Turning replication on restarts storage once. Which components use it, and
 # their limits, then don't.
 checksum = storage_checksum(replicated)
-assert checksum != storage_checksum({**fork_images, "storage": {k: v for k, v in replicated["storage"].items() if k != "replication"}})
-without_peer_keepalive = {k: v for k, v in replicated["storage"].items() if k != "grpcClient"}
+assert checksum != storage_checksum({**fork_images, "storage": {**replicated["storage"], "replication": {"enabled": False}}})
+without_peer_keepalive = {**replicated["storage"], "grpcClient": {"keepalive": False}}
 for mode in ("full", "storage-only"):
     ring = {**replicated, "deploymentMode": mode}
     assert storage_checksum(ring) != storage_checksum({**ring, "storage": without_peer_keepalive}), (
@@ -941,6 +965,69 @@ assert set(before) == set(after)
 assert {key for key in before if before[key] != after[key]} == {main_config, ("Deployment", "frontend")}
 assert {name for name, value in before[main_config]["data"].items() if after[main_config]["data"][name] != value} == {"frontend.jsonnet"}
 print("PASS storage-replication: changing frontend repair rolls only the frontend")
+
+# 15. Remote authentication, with the authorizers from the README. Only the
+# in-cluster port skips authentication, and frontend-grpc never targets it.
+readme = (chart / "README.md").read_text().split("### Authentication with your own service", 1)[1]
+remote_auth = yaml.safe_load(readme.split("```yaml\n", 1)[1].split("```", 1)[0])
+remote_auth["browser"] = {"oauth2Proxy": {"enabled": True}}
+configs = render_and_validate("remote-authentication", value_files=[ci_values], inline_overrides=remote_auth)
+internal, clients = configs["frontend.jsonnet"]["grpcServers"]
+assert internal["listenAddresses"] == [":8979"], internal
+assert internal["authenticationPolicy"] == {"allow": {"private": {"internal": True}}}, internal
+assert clients["listenAddresses"] == [":8980", ":50081"], clients
+assert list(clients["authenticationPolicy"]) == ["remote"], clients
+for authorizer in ("getAuthorizer", "putAuthorizer"):
+    assert "jmespathExpression" in configs["frontend.jsonnet"]["actionCache"][authorizer], authorizer
+print("PASS remote-authentication: only the in-cluster port skips authentication")
+
+remote_auth["browser"] = {"replicas": 0}
+remote_auth["frontend"]["internalService"] = {"enabled": False}
+configs = render_and_validate("remote-authentication-only", value_files=[ci_values], inline_overrides=remote_auth)
+policies = [list(server["authenticationPolicy"]) for server in configs["frontend.jsonnet"]["grpcServers"]]
+assert policies == [["remote"]], policies
+print("PASS remote-authentication-only: no port skips authentication without the internal Service")
+
+# 16. Hermetiq API keys next to the identity provider's tokens (docs/api-keys.md),
+# with the Entra and Okta starter values.
+guide = (repo_root / "docs" / "api-keys.md").read_text().split("## Accept keys in Buildbarn", 1)[1]
+api_keys = yaml.safe_load(guide.split("```yaml\n", 1)[1].split("```", 1)[0])
+key_scopes = {
+    "full": ["write:bep", "read:cache", "write:cache", "exec:rbe"],
+    "read-only": ["write:bep", "read:cache", "write:cas"],
+}
+for name, anonymous in (("entra", False), ("okta", True)):
+    label = f"api-keys-{name}"
+    configs = render_and_validate(
+        label, value_files=[base_values, repo_root / "custom-values" / f"buildbarn-values-{name}.yaml"], inline_overrides=api_keys,
+    )
+    frontend = configs["frontend.jsonnet"]
+    clients = frontend["grpcServers"][-1]
+    assert clients["listenAddresses"] == [":8980"], clients
+    policies = clients["authenticationPolicy"]["any"]["policies"]
+    assert [list(policy)[0] for policy in policies] == ["jwt", "remote"] + ["allow"] * anonymous, policies
+    assert policies[1]["remote"]["headers"] == ["x-hermetiq-api-key"], policies
+
+    def permits(authorizer, metadata):
+        if "allow" in authorizer:
+            return True
+        return bool(jmespath.search(authorizer["jmespathExpression"]["expression"], {"authenticationMetadata": {"private": metadata}}))
+
+    cas, ac = frontend["contentAddressableStorageServer"], frontend["actionCache"]
+    for key, scopes in key_scopes.items():
+        full = key == "full"
+        for what, authorizer, expected in (
+            ("CAS get", cas["getAuthorizer"], True),
+            ("CAS find missing", cas["findMissingAuthorizer"], True),
+            ("CAS put", cas["putAuthorizer"], True),
+            ("AC get", ac["getAuthorizer"], True),
+            ("AC put", ac["putAuthorizer"], full),
+            ("execute", frontend["executeAuthorizer"], full),
+        ):
+            assert permits(authorizer, {"project": "p", "scopes": scopes}) == expected, (label, key, what)
+            if what in ("CAS put", "AC put", "execute"):
+                assert not permits(authorizer, {}), (label, "no permission", what)
+    print(f"PASS {label}: keys get their own permissions beside provider tokens")
 
 print("All Buildbarn Jsonnet configurations validated against protobuf descriptors.")
 PY

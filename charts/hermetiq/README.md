@@ -73,8 +73,10 @@ How this README is organized:
   - [Rendering checks](#rendering-checks)
   - [Turning it off](#turning-it-off)
   - [Freshness alerts](#freshness-alerts)
-- [ClickHouse analytics (preview)](#clickhouse-analytics-preview): the schema and the hourly load of finished builds into a ClickHouse server you run
+- [ClickHouse analytics (preview)](#clickhouse-analytics-preview): the schema and the hourly load of finished builds into a ClickHouse server you run or the chart deploys through the ClickHouse Operator
+  - [Deploy ClickHouse with the operator](#deploy-clickhouse-with-the-operator)
   - [Loading finished builds](#loading-finished-builds)
+  - [Partition retention with ClickHouse](#partition-retention-with-clickhouse)
   - [Parity, shadow reads, and serving queries](#parity-shadow-reads-and-serving-queries)
 - [Routing](#routing): providers, TLS, gateway policies for Envoy Gateway,
   kgateway and other implementations, timeouts
@@ -115,6 +117,7 @@ How this README is organized:
   - [Optional SCIM provisioning](#optional-scim-provisioning)
   - [Completed Action Logger trust](#completed-action-logger-trust)
   - [MCP authentication](#mcp-authentication)
+  - [API keys for builds](#api-keys-for-builds)
   - [Admin access](#admin-access)
   - [Optional Helm-managed administrator roster](#optional-helm-managed-administrator-roster)
   - [Dashboard sign-in](#dashboard-sign-in)
@@ -140,8 +143,10 @@ How this README is organized:
   - [S3-compatible storage](#s3-compatible-storage)
   - [Retention and sizing](#retention-and-sizing)
 - [Cache-event analytics](#cache-event-analytics)
+  - [Remove the old cache event streams](#remove-the-old-cache-event-streams)
 - [Per-action detail without remote execution](#per-action-detail-without-remote-execution)
 - [RBE Infrastructure](#rbe-infrastructure)
+  - [Drain and replace a worker](#drain-and-replace-a-worker)
 - [Barn Owl AI assistant](#barn-owl-ai-assistant)
   - [Enable Barn Owl](#enable-barn-owl)
   - [Anthropic-compatible gateways](#anthropic-compatible-gateways)
@@ -445,7 +450,7 @@ links to the section that explains the block.
 |---|---|---|---|
 | `license` | `contactEmail` to a real work address; keep `agreement.accepted: true` | Rendering fails without both. The application refuses to start with the starter's `build-team@example.com` placeholder. | [Licensing and trials](#licensing-and-trials) |
 | `hosts` | `domainBase` | Rendering fails. Your DNS, TLS, and OIDC callbacks must cover the hosts derived from it. | [Hosts](#hosts) |
-| `bootstrap` | `retentionDays`, `partitionInterval` | The starter's 30 days and 6-hour partitions are seeded at first install and cannot be changed through values later. The chart creates a default project either way. | [Partition policy](#partition-policy), [Default project](#default-project) |
+| `bootstrap` | `retentionDays`, `partitionInterval` | The starter's 30 days and 6-hour partitions are seeded at first install, and changing these two values later has no effect. `retentionPerTable` can change single tables on any upgrade. The chart creates a default project either way. | [Partition policy](#partition-policy), [Default project](#default-project) |
 | `postgres` | `host`, `database`, `user`, `password.existingSecret` | Rendering fails, or the bootstrap hook fails when the Secret is missing. | [PostgreSQL and schema management](#postgresql-and-schema-management) |
 | `olap` | Leave commented out unless you run the BigQuery analytics store; set each part at the step its setup guide names | Analytics read PostgreSQL, with history limited to its retention. | [BigQuery analytics (optional)](#bigquery-analytics-optional) |
 | `routing`, `gateway` | `routing.provider`; `gateway.name` and, if needed, `gateway.namespace` | Rendering fails without `gateway.name`. On a controller other than Envoy Gateway, the starter's Envoy policy kinds fail to install; set `gateway.policies` to `kgateway` or `none` there. | [Routing](#routing), [Gateway policies](#gateway-policies) |
@@ -506,8 +511,6 @@ Change whichever of these does not match your cluster:
 When the Buildbarn chart runs in the same cluster:
 
 - Set `publisher.trustedCalCidrs` to the pod CIDR its workers run in.
-- Keep `app.streamPartitionCount` equal to Buildbarn's
-  `frontend.grpcCacheProxy.cacheEvents.numShards`.
 - Keep the starter's `victoriaMetrics` settings, with `baseUrl` at your
   vmselect endpoint; see
   [Metrics-backed infrastructure tools](#metrics-backed-infrastructure-tools).
@@ -530,8 +533,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.2.1
-helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.2.1
+helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.3.0
+helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.3.0
 ```
 
 ## Install
@@ -595,7 +598,7 @@ values where they differ from the starter.
 
    ```bash
    helm template hmq oci://ghcr.io/hermetiq/hermetiq \
-     --version 1.2.1 \
+     --version 1.3.0 \
      --namespace hermetiq \
      --values hermetiq-values.yaml > /dev/null
    ```
@@ -607,7 +610,7 @@ Install the pinned OCI release:
 ```bash
 helm upgrade --install --namespace hermetiq hmq \
   oci://ghcr.io/hermetiq/hermetiq \
-  --version 1.2.1 \
+  --version 1.3.0 \
   --values hermetiq-values.yaml
 ```
 
@@ -837,6 +840,7 @@ column only when your deployment uses a different address:
 |---|---|
 | Buildbarn Browser link, `https://browser.<domainBase>` | `bootstrap.namespaceBrowserUrl` |
 | Grafana overview dashboard, `https://grafana.<domainBase>/d/hermetiq-demo` | `bootstrap.namespaceDashboardUrl` and `victoriaMetrics.dashboardUrl`; `hosts.grafana` changes the host for both |
+| Host Hermetiq accepts in Bazel's `bytestream://` links, `bb.<domainBase>` | `bootstrap.namespaceBytestreamHostAliases`; `dashboard.remoteCacheUrl` also changes it |
 | BEP token audience, `https://bep.<domainBase>` | `publisher.jwks.audience` |
 | MCP resource, `https://mcp.<domainBase>` | `api.mcpResourceUrl` |
 | Quickstart remote-cache URL, `grpcs://bb.<domainBase>` | `dashboard.remoteCacheUrl` |
@@ -949,6 +953,7 @@ project creation, clear both `bootstrap.projectName` and
 | `bootstrap.projectId` | `"0"` | ID of that project. Buildbarn configuration and the RBE access policy refer to it, so change it there too. Leave it empty to have a UUID generated. Rendering fails if it is set without `projectName`. |
 | `bootstrap.projectNamespace` | release namespace | Namespace Buildbarn runs in. Set it when Buildbarn is installed elsewhere. The bundled Grafana dashboards use it for their initial Buildbarn metrics filter. |
 | `bootstrap.namespaceBrowserUrl`, `bootstrap.namespaceDashboardUrl` | derived from `hosts.domainBase` | Buildbarn Browser and Grafana links stored with the namespace; see [Hosts](#hosts) |
+| `bootstrap.namespaceBytestreamHostAliases` | host in `dashboard.remoteCacheUrl`, else `bb.<domainBase>` | Public Buildbarn hosts Bazel uses as `--remote_cache`. Hermetiq reads trace profiles and other outputs only from hosts listed here. Used on first bootstrap, when Buildbarn runs in the `hermetiq` namespace. On an existing install, set **Admin > Managed Namespaces > Bytestream URI Host Aliases** instead. |
 
 These values only create the project. Configure its settings in the UI after
 installation. If you prefer to automate that configuration, such as the cache
@@ -1072,9 +1077,10 @@ certificate, bucket and Secret key with your installation's values:
 | `dashboardUrl` | Grafana dashboard URL |
 | `storeSuccessfulActionsFromBepEnabled` | Store every action of a build, from build events and from the trace profile, not only failed ones; default `false`. See [Per-action detail without remote execution](#per-action-detail-without-remote-execution). |
 | `completedActionLogEnabled` | Enable completed-action logs; default `true` |
-| `cacheEventsEnabled` | Enable cache events; default `true` |
+| `cacheEventsEnabled` | Has no effect from Hermetiq 1.3.0. Still accepted, so existing files keep working |
 | `outputFilesEnabled` | Enable output files; default `false` |
 | `mcpEnabled` | Enable MCP access; default `true` |
+| `apiKeysEnabled` | Accept API keys for this project, where `apiKeys.enabled` is on; default `true`. Needs Hermetiq 1.3.0 |
 | `artifactStorage` | Artifact storage configuration; see the fields below |
 | `casClient` | CAS client configuration; see Client fields below |
 | `bytestreamClient` | ByteStream client configuration; see Client fields below |
@@ -1198,12 +1204,13 @@ To check a file before you commit it, run
 ### Partition policy
 
 The first successful bootstrap creates time-based partitions for the analytics
-tables from three values:
+tables from these values:
 
 | Value | Default | Meaning |
 |---|---|---|
 | `bootstrap.partitionInterval` | `6 hour` | Time covered by each partition. `12 hour` and `1 day` are common with longer retention. |
-| `bootstrap.retentionDays` | `30` | Days of analytics data to keep |
+| `bootstrap.retentionDays` | `30` | Days of analytics data to keep, for every table not in `retentionPerTable` |
+| `bootstrap.retentionPerTable` | `{}` | Days to keep single tables, by table name. Also applied on every upgrade. |
 | `bootstrap.premake` | `30` | Number of future partitions maintenance keeps created |
 
 `public.progresses`, which holds build log output, has hourly partitions but
@@ -1212,13 +1219,74 @@ the largest table by far, so on a busy install store them in object storage
 instead. See
 [Progress log storage](#progress-log-storage).
 
-These values only seed `pg_partman`. After the first bootstrap,
-`public.part_config` is authoritative: later bootstrap runs do not overwrite
-an operator's changes, and the maintenance jobs read retention from that
-table, not from `bootstrap.retentionDays`. To change retention or premake
-later, update `public.part_config`. Do not change `partition_interval` in
-place, because a different interval requires rebuilding the affected
-partition set.
+Except for `retentionPerTable`, these values only seed `pg_partman`. After the
+first bootstrap, `public.part_config` is authoritative: later bootstrap runs do
+not overwrite an operator's changes, and the maintenance jobs read retention
+from that table, not from `bootstrap.retentionDays`. To change premake later,
+update `public.part_config`. Do not change `partition_interval` in place,
+because a different interval requires rebuilding the affected partition set.
+
+#### Retention per table
+
+A few tables take most of the disk, so shortening those frees far more space
+than a shorter `retentionDays` for everything. List them under
+`retentionPerTable` and run `helm upgrade`:
+
+```yaml
+bootstrap:
+  retentionDays: 30
+  retentionPerTable:
+    targets: 7
+    target_ledger: 7
+    remote_actions: 15
+    cache_events: 15
+```
+
+The bootstrap Job writes the listed tables' retention to
+`public.part_config`, replacing any earlier value, and leaves every other table
+alone. The next `partition-maintenance` run (`progresses-partition-maintenance`
+for `progresses`) then permanently drops partitions older than the new
+retention. [Inspect database partitions](#inspect-database-partitions) has the
+queries for table names, sizes and current retention.
+
+Hermetiq reads some tables as one. If you list a table from this list, list the
+others beside it with the same number of days, or the chart refuses the upgrade:
+
+- `targets`, `target_ledger`
+- `tests`, `test_summaries`, `test_ledger`, `test_tags`
+- `cache_event_rollups`, `cache_invocation_rollups`, `cache_mnemonic_rollups`
+- `invocations`, `target_graph_impacts`, `target_graph_test_findings`,
+  `olap_shipped`
+
+For example, failed tests are stored in `tests` and cached passes in
+`test_ledger`. If only `tests` were shortened, an older failed build would show
+its passing tests and no failures.
+
+- **What you lose:** a build stays listed for as long as `invocations` keeps
+  it. Past a shorter table's retention, that build's page and the charts that
+  read the table have no data from it. Keeping a table longer than
+  `invocations` only stores rows whose build is gone.
+- **First cleanup:** it drops everything past the new limit in one transaction,
+  and writes to that table wait until it finishes. Builds keep running and their
+  events wait in NATS. Going from 30 to 7 days on `progresses`, which has hourly
+  partitions, paused live build logs for about 30 seconds in our test. On a busy
+  install, shorten it in steps, such as 21, 14, then 7, one maintenance run
+  apart.
+- **Undo:** removing a table from the list does not change its retention. Set
+  it to the number of days you want instead. `helm rollback` runs no
+  pre-upgrade hook, so it does not restore the old retention either.
+- **Errors:** a name that is not a partitioned table fails the Job before it
+  changes the database, and Helm stops the upgrade. The chart also refuses the
+  tables Hermetiq tracks its own work in: `action_processed_messages`,
+  `cache_processed_batches`, `invocation_liveness`, `target_trend_folded`,
+  `test_tags_resolved` and `test_trend_folded`.
+- **BigQuery or ClickHouse:** the API still reads the newest six days from
+  PostgreSQL, so the chart refuses less than 7 days for the tables it reads
+  there. The chart sees only the tables you list. If you shortened a table
+  below 7 days and then removed it from the list, list it again with at least
+  7 days, and wait until PostgreSQL holds that many, before you turn on
+  BigQuery or ClickHouse reads.
+- **Images:** needs `images.bepNats.bootstrapTag` 1.3.0 or later.
 
 `bootstrap.retentionDays` is what sets the database's disk: see Database
 disk in the
@@ -1518,7 +1586,9 @@ enabled, the chart applies the ClickHouse schema on upgrade, runs the hourly
 publication freshness. Setting `olap.clickhouse.serveReads: true` routes
 supported analytics queries to ClickHouse once the mover has caught up.
 
-You run the server; the chart creates no ClickHouse resources. It needs:
+Run the server yourself, or let the chart deploy one through the ClickHouse
+Operator ([Deploy ClickHouse with the operator](#deploy-clickhouse-with-the-operator)).
+A server of your own needs:
 
 - ClickHouse 26.6 or later, reachable from the chart's namespace over HTTP or
   HTTPS (port 8123 or 8443 by default).
@@ -1588,6 +1658,136 @@ change is safe.
 `topology` accepts `single` (one self-hosted server, the default) or `cloud`
 (ClickHouse Cloud, where `MergeTree` tables are stored as `SharedMergeTree`).
 
+### Deploy ClickHouse with the operator
+
+**Values:** `clickhouseCluster`. Off by default. Preview.
+
+The chart can deploy the ClickHouse server too. It depends on ClickHouse's
+[`clickhouse-cluster-helm`](https://github.com/ClickHouse/clickhouse-operator)
+chart (version 0.0.9), which renders a `ClickHouseCluster` and a
+`KeeperCluster`. The [ClickHouse Operator](https://clickhouse.com/docs/products/kubernetes-operator/overview)
+then creates the server's pods, Services and disks. The operator's API is
+`clickhouse.com/v1alpha1`, so expect changes between its releases.
+
+The defaults deploy one ClickHouse 26.8 server (one shard, one replica, 2 CPU
+and 8Gi, a 100Gi disk) and one Keeper replica with a 5Gi disk, both pinned by
+digest. `olap-ship` supports one server only, so the chart refuses more shards
+or replicas.
+
+Install these once per Kubernetes cluster, before the chart:
+
+1. cert-manager, for the operator's webhooks. Skip it if the cluster has it.
+
+   ```bash
+   helm install cert-manager oci://quay.io/jetstack/charts/cert-manager \
+     -n cert-manager --create-namespace --set crds.enabled=true
+   ```
+
+2. The ClickHouse Operator, at the same version as the cluster chart. It
+   watches every namespace by default.
+
+   ```bash
+   helm install clickhouse-operator oci://ghcr.io/clickhouse/clickhouse-operator-helm \
+     --version 0.0.9 -n clickhouse-operator-system --create-namespace
+   kubectl get crd clickhouseclusters.clickhouse.com keeperclusters.clickhouse.com
+   ```
+
+   The operator can't be a dependency of this chart: its chart installs the
+   CRDs as ordinary templates, so a single release couldn't create a
+   `ClickHouseCluster` on its first install.
+
+Then create the users' passwords in the release namespace. The server reads
+them from these Secrets, and the Hermetiq workloads from the same ones. The
+cluster chart always deploys into the release namespace, so the install fails
+if `namespaceOverride` names a different one:
+
+```bash
+kubectl -n hermetiq create secret generic clickhouse-writer \
+  --from-literal=password="$(openssl rand -hex 32)"
+kubectl -n hermetiq create secret generic clickhouse-reader \
+  --from-literal=password="$(openssl rand -hex 32)"
+```
+
+Create one more, empty, for the keys the operator generates (`clickhouse.spec.externalSecret`).
+The operator fills it in and never deletes it, so the server can rejoin its
+Keeper after an uninstall and reinstall on the same disks:
+
+```bash
+kubectl -n hermetiq create secret generic clickhouse-cluster-secrets
+```
+
+And turn both on, leaving `olap.clickhouse.url` empty:
+
+```yaml
+olap:
+  clickhouse:
+    enabled: true
+    password:
+      existingSecret: clickhouse-writer
+    reader:
+      user: hermetiq_reader
+      password:
+        existingSecret: clickhouse-reader
+clickhouseCluster:
+  enabled: true
+  # Optional: the disk's storage class and size, and the server's resources.
+  # clickhouse:
+  #   spec:
+  #     dataVolumeClaimSpec:
+  #       storageClassName: premium-rwo
+  #       resources:
+  #         requests:
+  #           storage: 500Gi
+```
+
+What the chart sets up:
+
+- **Address.** `olap.clickhouse.url` becomes
+  `http://<clickhouse.meta.name>-clickhouse-headless.<namespace>.svc:8123`
+  (`hermetiq` by default), the Service the operator creates.
+- **Users** (`clickhouse.spec.settings.extraUsersConfig`). The writer
+  `hermetiq` has every privilege on the `hermetiq` database and sees only its
+  own rows in `system.processes`. The reader `hermetiq_reader` has `SELECT` on
+  it. The `default` user accepts connections only from inside the pod, for
+  `kubectl exec`. The passwords come from the Secrets above through the
+  container's environment. If you rename a user, the database or a Secret,
+  change both `olap.clickhouse` and `clickhouseCluster`; the chart fails the
+  install when they disagree.
+- **Network.** The operator's NetworkPolicy admits its own traffic, and the
+  chart's `<clickhouse.meta.name>-clickhouse-clients` policy admits this
+  release's pods to port 8123. Anything else, such as metrics scraping on
+  port 9363, needs a NetworkPolicy of your own.
+- **Schema.** On the first install the server doesn't exist yet when the
+  schema Job runs, so the post-install `clickhouse-schema` Job applies the
+  schema. It retries for up to 20 minutes while the operator starts the
+  server, so pass Helm a longer timeout: `--timeout 25m`. On later upgrades,
+  if the operator reports the server `Ready`, the schema Job applies the
+  schema before the API is upgraded, as it does for a server of your own.
+- **Repairing the server.** If the server isn't `Ready`, for example because
+  of a wrong storage class or too little memory, correct the values and
+  upgrade again with `--timeout 25m`. Helm applies the new values first, then
+  the `clickhouse-schema` Job waits for the server. If the server stays down,
+  the upgrade is reported as failed, but the new values have been applied.
+
+Everything under `clickhouseCluster.clickhouse` and `clickhouseCluster.keeper`
+passes through to the cluster chart; its `values.yaml` lists every field of
+both resources.
+
+Growing the disk: raise `clickhouse.spec.dataVolumeClaimSpec.resources.requests.storage`
+and upgrade. The storage class must allow volume expansion.
+
+Turning it off, or uninstalling the release, deletes the `ClickHouseCluster`
+and `KeeperCluster` but not their disks: the operator leaves the
+PersistentVolumeClaims in place, and a later install picks up the same data.
+That needs the `clickhouse-cluster-secrets` Secret from the first install:
+without it, the server can't authenticate to the Keeper on the old disk and
+restarts with `Not authenticated`.
+
+Once `olap-ship` has loaded a batch, keep the claims and that Secret.
+PostgreSQL records what has been loaded, so `olap-ship` refuses to run against
+an empty server, and [partition retention](#partition-retention-with-clickhouse)
+then stops too. Starting again from empty isn't supported yet.
+
 ### Loading finished builds
 
 The `olap-ship` CronJob runs `dbadmin olap-ship` at 15 minutes past each hour
@@ -1621,6 +1821,30 @@ it for every hash, so one dense batch can briefly take several gigabytes of
 database memory: size the database for that alongside the API, or lower these
 values on a small one. Lower values make batches of builds with many targets
 or tests smaller and slower, but never stop loading.
+
+### Partition retention with ClickHouse
+
+Once `olap-ship` has started loading builds, the `partition-maintenance`
+CronJob drops an expired partition only when every build in it has been
+loaded. Otherwise the CronJob fails with `partition prune interlock blocked`
+and PostgreSQL keeps growing. It still creates future partitions, so ingestion
+continues until the disk fills.
+
+This also applies after you turn `olap.clickhouse` off: nothing loads new
+builds any more, so their partitions are never dropped. Turning it on again
+with the same ClickHouse data lets `olap-ship` catch up and retention resume.
+To leave it off, there is no chart setting yet; each time partitions expire,
+run the maintenance Job by hand without the check:
+
+```bash
+kubectl -n hermetiq create job --from=cronjob/partition-maintenance \
+  partition-maintenance-manual-1 --dry-run=client -o json \
+  | jq '.spec.template.spec.containers[0].args += ["--require-olap-shipped=false"]' \
+  | kubectl apply -f -
+```
+
+This permanently deletes expired builds from PostgreSQL, including those
+ClickHouse never received.
 
 ### Parity, shadow reads, and serving queries
 
@@ -1801,13 +2025,20 @@ each request 15 seconds after the client finishes sending. On the BES route
 that cuts the end of each upload, where Bazel waits for the publisher to
 acknowledge the last events, and on the API routes it cuts long queries.
 
+A route whose request timeout is `0s` also gets `timeouts.streamIdle: 0s`, as
+on Envoy Gateway. Envoy otherwise resets a stream that carries no data for 5
+minutes. Bazel sends few or no build events while it waits for long actions,
+so on the BES route that ended the upload with
+`The Build Event Protocol upload failed: ... stream timeout`.
+
 Some Envoy Gateway settings have no kgateway counterpart in the chart, and
 none is needed:
 
 - **Health checks** (`gateway.healthChecks`). Envoy sends traffic only to
   Pods whose readiness probes pass.
 - **`maxStreamDuration` and `connectionIdleTimeout`.** Envoy's defaults
-  apply: no stream limit and a one-hour idle timeout.
+  apply: no stream limit and a one-hour idle timeout for connections without
+  open streams.
 - **Dashboard gRPC-web exception** (`gateway.dashboardGrpcWeb`). kgateway
   adds no gRPC-web filter, so the dashboard's gRPC-web calls reach it
   unchanged; see
@@ -2051,8 +2282,8 @@ redis:
 (default `password`). `redis.password.value` is the inline alternative. A
 host and a password are all the chart passes to the application.
 
-This is a rebuildable cache, not a system of record. With
-[cache-event analytics](#cache-event-analytics) enabled it also holds digest
+This is a rebuildable cache, not a system of record. For
+[cache-event analytics](#cache-event-analytics) it also holds digest
 metadata, so size its memory for your Buildbarn shard count; see
 [Large-scale deployments](#large-scale-deployments-and-high-throughput-ingest).
 [DragonflyDB or Redis](#dragonflydb-or-redis) under the prerequisites covers
@@ -2074,8 +2305,8 @@ covers the server.
 partition `i` from 0 to N-1 there is:
 
 - one subscriber Deployment, `bep-nats-sub-<i>`, and
-- one set of JetStream streams: `BEP_BUILD_TOOL_<i>`, `CACHE_EVENTS_<i>`,
-  `CACHE_ENRICH_<i>`, and `ACTION_STREAM_<i>`.
+- one set of JetStream streams: `BEP_BUILD_TOOL_<i>`, `CACHE_ENRICH_<i>`, and
+  `ACTION_STREAM_<i>`.
 
 An invocation is assigned to a partition by `fnv32a(invocation_id) % N`, and
 that partition's subscriber processes its events in order. Keep
@@ -2086,12 +2317,6 @@ per-build ordering. Subscriber Deployments roll with `maxSurge: 0` and
 When choosing N:
 
 - The chart default is `9`. The starter values set `4`.
-- When Buildbarn's grpc-cache-proxy sidecar is enabled, its
-  `frontend.grpcCacheProxy.cacheEvents.numShards` must equal
-  `app.streamPartitionCount`. Shards above the partition count have no stream
-  or subscriber, and their events are dropped. The Buildbarn chart's own
-  default is `1`, so set it explicitly; the starter `buildbarn-values.yaml`
-  suggests `4` to match.
 - Choose N before production traffic starts. Changing it alters the stream and
   Deployment topology, and reducing it leaves unconsumed messages on the
   higher-numbered streams.
@@ -2107,13 +2332,16 @@ The chart renders its packaged `files/config/nats_streams.json` into the
 |---|---|---|---|
 | `BEP_BUILD_TOOL_<i>` | file | 3 | 30 minutes |
 | `ACTION_STREAM_<i>` | file | 1 | 30 minutes |
-| `CACHE_EVENTS_<i>` | memory, 128 MiB per partition | 1 | 5 minutes |
 | `CACHE_ENRICH_<i>` | file | 1 | 1 hour |
 | `FWD_STREAM` | file | 1 | 10 minutes |
 
-Each of the first four has a dead-letter stream (`BEP_DLQ_STREAM`,
-`ACTION_DLQ_STREAM`, `CACHE_DLQ_STREAM`, `CACHE_ENRICH_DLQ_STREAM`), kept for
-24 hours, or 6 hours for actions.
+Each of the first three has a dead-letter stream (`BEP_DLQ_STREAM`,
+`ACTION_DLQ_STREAM`, `CACHE_ENRICH_DLQ_STREAM`), kept for 24 hours, or 6 hours
+for actions.
+
+Hermetiq 1.2.1 and earlier also create a `CACHE_EVENTS_<i>` stream per partition
+and `CACHE_DLQ_STREAM`. Nothing uses them from 1.3.0; see
+[Remove the old cache event streams](#remove-the-old-cache-event-streams).
 
 Only the build-tool stream is replicated, because the whole ingest path
 depends on it; that is why [NATS needs three servers](#nats-jetstream). At
@@ -2492,14 +2720,13 @@ not add an ID token to cache RPCs.
 
 ## Application settings
 
-**Values:** `app`. The starter sets the partition count, cache-event queries,
-and repository URL normalization. Configure administrator groups under
+**Values:** `app`. The starter sets the partition count and repository URL
+normalization. Configure administrator groups under
 `authorization`; see [Admin access](#admin-access).
 
 | Value | Chart default | Starter | Purpose |
 |---|---|---|---|
 | `app.streamPartitionCount` | `9` | `4` | Number of ingest partitions; see [Stream partitions](#stream-partitions) |
-| `app.cacheEventsEnabled` | `false` | `true` | Cache-event queries and MCP tools; see [Cache-event analytics](#cache-event-analytics) |
 | `app.normalizeRepoUrls` | `false` | `true` | Stores the SSH, HTTPS, and scp-style forms of one git remote under a single host/owner/repo key, so per-repository analytics group together |
 | `app.grpcAuthUserProvider` | `jwks` | | Identity provider type for the API and publisher; see [gRPC authentication](#grpc-authentication) |
 | `app.invocationStartEvent` | `build_tool` | | How invocation rows are created. Keep the default; `lifecycle` is a legacy mode. Set it here, never in a workload `env` map. |
@@ -2782,7 +3009,7 @@ identity and cannot receive individual user revocation semantics.
 
 The API, publisher, schema bootstrap job, dashboard, and `grpc-auth-proxy`
 enforce the policy together, so their images must come from the same
-application release. The chart's default images are the `v1.2.1` release.
+application release. The chart's default images are the `v1.3.0` release.
 
 | Workload | Tag setting | Digest setting |
 |---|---|---|
@@ -2994,6 +3221,15 @@ covers those values, the audience rules, Dynamic Client Registration, and the
 identity settings. The
 [Auth0 runbook](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/mcp-auth0-runbook.md)
 is a worked IdP example.
+
+### API keys for builds
+
+`apiKeys.enabled: true` lets projects use Hermetiq API keys for build events,
+the remote cache and remote execution, next to your identity provider's tokens.
+It is off by default. It also adds service accounts to each project's Users
+page, and opens port 50093 on `grpc-api` inside the cluster, where Buildbarn asks
+about a key. The Buildbarn chart needs matching settings: see
+[API keys](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/api-keys.md).
 
 ### Admin access
 
@@ -3542,8 +3778,9 @@ unknown fields and never renders raw HTML from this file.
 **Values:** `serviceAccount`, `rbac`. The starter keeps
 `rbac.mode: namespace`.
 
-All workloads share one ServiceAccount, `bep-nats`, except the optional
-administrator roster Job, which has its own.
+Workloads normally share the `bep-nats` ServiceAccount. The optional
+administrator roster Job has its own account. [Worker replacement](#drain-and-replace-a-worker)
+uses the existing API account unless you explicitly request a dedicated one.
 
 ### Token mounting
 
@@ -3586,8 +3823,10 @@ Namespace UID. Switching an existing release from `cluster` to `namespace`
 removes its former ClusterRole, so that upgrade needs an installer allowed to
 delete it.
 
-Review each rule under `rbac.rules`. Every grant is bound in the release
-namespace only.
+Review each rule under `rbac.rules`. The runtime Role is bound only in the
+release namespace. The optional
+[worker replacement Role](#drain-and-replace-a-worker) is bound in the
+Buildbarn namespace.
 
 | Rule | Default | Grants | Needed for |
 |---|---|---|---|
@@ -3602,13 +3841,13 @@ namespace only.
 | `secrets` | `false` | `get` on Secrets in the namespace | Application-managed client certificates |
 | `certManager` | `false` | Read and write cert-manager Certificates | Application-managed client certificates |
 
-The read-only discovery rules cannot read another namespace, read Secrets, or
-modify resources. Disabling `deployments` and `configMaps` leaves metrics
+The discovery rules grant no Secret access or write permissions. Disabling `deployments` and `configMaps` leaves metrics
 queries available but removes the installed-component inventory and Buildbarn
 configuration context from MCP diagnostics. Tools that depend on a disabled
 rule report it as unavailable or not permitted instead of failing. If
 Buildbarn runs in another namespace, these grants do not reach it: grant the
-`bep-nats` ServiceAccount equivalent reads there.
+`bep-nats` ServiceAccount equivalent reads there. With worker replacement
+enabled, its Role gives the API the fleet reads there.
 
 `certManager` and `secrets` control the application's optional
 client-certificate management, not route TLS. If you enable them, set
@@ -3810,12 +4049,12 @@ WHERE parent_table = 'public.progresses';
 
 On a busy install, move logs to object storage and set the lifecycle age you
 want. To keep logs in PostgreSQL for less time than the rest of the build
-data, lower the `public.progresses` retention in `pg_partman`:
+data, set `progresses` in `bootstrap.retentionPerTable` and run `helm upgrade`:
 
-```sql
-UPDATE public.part_config
-SET retention = '2 days'
-WHERE parent_table = 'public.progresses';
+```yaml
+bootstrap:
+  retentionPerTable:
+    progresses: 2
 ```
 
 The next `progresses-partition-maintenance` run drops the older partitions.
@@ -3831,50 +4070,53 @@ before a running build's newest output appears in live log tailing),
 
 ## Cache-event analytics
 
-Cache events come from the Buildbarn chart's grpc-cache-proxy sidecar, which
-publishes Action Cache hits and misses to the NATS that this chart uses. For
-them to be stored and shown, four things must line up:
+Hermetiq shows which actions hit or missed the remote cache, and why they
+missed. It reads this from the compact execution log that Bazel can upload with
+each build, so it needs Hermetiq 1.3.0 or later and Bazel 7.4 or later. Add this
+to `.bazelrc`:
 
-- The sidecar's `cacheEvents.numShards` equals `app.streamPartitionCount`; see
-  [Stream partitions](#stream-partitions).
-- The sidecar's `cacheEvents.subjectPrefix` equals `cache.subjectPrefix` in
-  the stream configuration, which is `cache` in the packaged file. Events
-  published to subjects that nothing consumes are discarded.
-- Action Cache Hit Tracker is on in the project's settings. It decides whether
-  the project's events are stored at all. New projects start with it on.
-- `app.cacheEventsEnabled` is `true`. It turns on the cache-event queries and
-  MCP tools by setting `CACHE_EVENTS_ENABLED` on the API. The chart default is
-  `false` and the starter sets `true`. It does not affect ingestion, which
-  follows `cache.enabled` in the stream configuration (`true` in the packaged
-  file).
-
-The publisher keeps each project's Action Cache Hit Tracker setting in a
-JetStream KV bucket named `<cache.subjectPrefix>_tracking_policy`, so that the
-sidecar can stop sending a disabled project's events before they reach NATS.
-The publisher creates the bucket on first start with file storage and the
-cache stream's replica count, `1` in the packaged file. To change either, add
-a `policyBucket` block to `cache` in your
-[stream configuration](#stream-configuration):
-
-```json
-"cache": {
-  "policyBucket": { "storage": "file", "replicas": 3 }
-}
+```text
+build --execution_log_compact_file=/tmp/execution_log.binpb.zst
 ```
 
-As with the streams, an existing bucket keeps its settings, and more than one
-replica needs a clustered NATS.
+- **Hermetiq must be able to read your remote cache,** because Bazel uploads the
+  log there. It uses the same project CAS or ByteStream client as trace profiles.
+- **Results appear after the build finishes,** on its Cache tab and in Cache
+  Trends. A build without a log shows no cache hits or misses.
+- **Choose which logs are read** with *Execution Log Analysis* on the Ingestion
+  tab of Project Settings. By default Hermetiq reads every uploaded log. With
+  *Opt-in per build* it reads only builds that also set
+  `--build_metadata=HERMETIQ_EXEC_LOG=analyze`. *Off* reads none.
 
-Without the sidecar, nothing publishes cache events, but each partition's
-`CACHE_EVENTS_<i>` stream still reserves 128 MiB of JetStream memory, because
-the streams follow `cache.enabled` in the stream configuration, not
-`app.cacheEventsEnabled`. If you don't run the sidecar, set
-`"enabled": false` on `cache` in your
-[stream configuration](#stream-configuration) and leave
-`app.cacheEventsEnabled` off. This does not delete streams that already
-exist. The sidecar's own configuration, including
-per-invocation opt-in, is in the
-[Buildbarn chart reference](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/README.md#hermetiq-grpc-cache-proxy-sidecar).
+Cache views and the MCP cache tools are always on. `app.cacheEventsEnabled` was
+removed, so delete it from your values.
+
+Until Hermetiq 1.3.0, cache events came from the Buildbarn chart's
+grpc-cache-proxy sidecar. Buildbarn chart 1.3.0 removed it; see
+[Moving off grpc-cache-proxy](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/README.md#moving-off-grpc-cache-proxy).
+
+### Remove the old cache event streams
+
+Hermetiq 1.2.1 and earlier create NATS streams for the sidecar's events. Each
+`CACHE_EVENTS_<i>` reserves 128 MiB of JetStream memory until you delete it, even
+if you never ran the sidecar. Once every publisher and subscriber Pod runs 1.3.0
+or later, list them and delete each one:
+
+```bash
+NATS_BOX=$(kubectl -n hermetiq get pods \
+  -l app.kubernetes.io/component=nats-box \
+  -o jsonpath='{.items[0].metadata.name}')
+
+kubectl -n hermetiq exec -it "$NATS_BOX" -- nats stream ls
+kubectl -n hermetiq exec -it "$NATS_BOX" -- nats stream rm CACHE_EVENTS_0
+kubectl -n hermetiq exec -it "$NATS_BOX" -- nats stream rm CACHE_DLQ_STREAM
+kubectl -n hermetiq exec -it "$NATS_BOX" -- nats kv del cache_tracking_policy
+```
+
+Repeat the `CACHE_EVENTS_0` command for every `CACHE_EVENTS_<i>` in the list.
+Keep the `CACHE_ENRICH_<i>` streams, which Hermetiq still uses. If you use your
+own [stream configuration](#stream-configuration), you can remove its `cache`
+block; Hermetiq ignores it.
 
 ## Per-action detail without remote execution
 
@@ -3942,17 +4184,15 @@ victoriaMetrics:
   projectLabel: namespace
 ```
 
-The example uses the default `bootstrap.projectId: "0"`. These settings are
-independent of one another:
+The example uses the default `bootstrap.projectId: "0"`.
 
-- `rbe.enabled` shows the page and requires a project access policy. It grants
-  no Kubernetes permissions.
-- `rbac.rules.rbeFleet` grants the API the read access it needs for fleet
-  ownership and scaler state; see
-  [RBAC rules](#rbac-rules). On its own it leaves the page hidden, and it
-  cannot bypass the access policy. The default workload, Pod, ConfigMap, and
-  RbeWorker reads remain necessary. No node, `pods/exec`, or write grants are
-  added.
+- `rbe.enabled` shows the page and requires a project access policy.
+- `rbac.rules.rbeFleet` grants read access for fleet ownership and scaler
+  state. It cannot bypass the access policy. Keep the default workload,
+  Pod, ConfigMap and RbeWorker reads.
+- With the page and fleet reads enabled, the chart also grants permission to
+  [request a worker replacement](#drain-and-replace-a-worker) by default.
+  Set `rbe.workerReplacement.enabled: false` for read-only fleet access.
 - The `victoriaMetrics` settings supply namespace-scoped metrics; see
   [Metrics-backed infrastructure tools](#metrics-backed-infrastructure-tools).
   Unscoped metrics are reported as unavailable.
@@ -3981,6 +4221,51 @@ To verify, confirm that an allowed project shows RBE Infrastructure and its
 fleet data, then that a disabled project or an insufficient role is denied.
 With `assistant.enabled` as well, Barn Owl is available from the page and
 from its worker-pool views.
+
+### Drain and replace a worker
+
+With the RBE page, fleet reads and a mounted API token, the chart grants
+worker replacement access by default. The API keeps its existing Kubernetes
+ServiceAccount and cloud identity. Configure the operator's
+[scheduler connection and CRDs](../bb-worker-operator/README.md#drain-and-replace-a-worker)
+and use compatible operator, API and Dashboard images. **Drain and replace
+pod** appears for installation administrators with project write access
+and full fleet access when the operator advertises support for the pool.
+
+**Review the grant before upgrading.** A separate Role grants `get`, `list`
+and `create` on `rbeworkerreplacements.bb.hermetiq.com` in
+`bootstrap.projectNamespace` (the release namespace by default). Check that
+this matches the project's saved Buildbarn namespace. For a different
+namespace, the Role also grants fleet reads there. The chart renders the
+Role independently of the operator's scheduler connection. Only the operator
+needs scheduler credentials and pod eviction permission.
+
+Any workload using the same ServiceAccount token, including publishers and
+subscribers by default, can submit requests directly to Kubernetes without
+going through RBE Ops. Choose the appropriate scope before upgrading.
+
+- Leave `rbe.workerReplacement.enabled` unset or `null` for automatic grants.
+  The chart skips them if required reads or the API token are disabled, or
+  if the API uses the namespace's `default` account.
+- Set `rbe.workerReplacement.enabled: false` to omit the Role and binding.
+  Setting it to `true` validates the prerequisites explicitly.
+- Set `rbe.workerReplacement.dedicatedServiceAccount: true` to isolate the
+  grant on `<release>-rbe-api`. This switches the API account. First configure
+  its EKS Pod Identity association or IRSA trust, GKE Workload Identity
+  binding or Azure federated credential. The chart copies identity annotations
+  and binds the runtime and license Roles. With `serviceAccount.create: false`,
+  provision the account yourself. If a prerelease already runs the API as
+  `<release>-rbe-api`, set this option to keep that identity on upgrade.
+
+With `rbac.enabled: false`, manage the grants externally. Removing chart
+permissions does not revoke external grants. The API checks its actual
+Kubernetes permissions before offering replacement.
+
+In RBE Ops, open a pool with a generated configuration, choose **Drain and
+replace pod**, select a Ready pod and confirm. The operator stops new work,
+waits for active actions to finish, evicts the pod and verifies the new
+worker. Check progress in the Dashboard or with
+`kubectl -n <worker-namespace> get rbeworkerreplacements`.
 
 ## Barn Owl AI assistant
 
@@ -4251,9 +4536,7 @@ To work out the numbers from your own workload, start with the
    [Progress log storage](#progress-log-storage).
 
 2. **Partition count.** Choose `app.streamPartitionCount` before production
-   traffic starts and give Buildbarn's
-   `frontend.grpcCacheProxy.cacheEvents.numShards` the same value; see
-   [Stream partitions](#stream-partitions).
+   traffic starts; see [Stream partitions](#stream-partitions).
 
    | Deployment tier | Typical build volume | Buildbarn shards | `app.streamPartitionCount` |
    |---|---|---|---|
@@ -4264,19 +4547,17 @@ To work out the numbers from your own workload, start with the
    Raise `subscriber.resources` to 1–2 CPU and 2Gi–4Gi of memory when enabling
    large batch coalescing.
 
-3. **NATS memory and disk.** Each `CACHE_EVENTS_<i>` partition reserves
-   128 MiB of JetStream memory storage; the other streams use file storage. At
-   12–16 partitions the cache-event streams alone can reserve 1.5–2.0 GiB,
-   more than the `1Gi` `memoryStore.maxSize` and the `2Gi` container limit in
-   the starter `nats-values.yaml`. For 8–16 partitions, raise:
+3. **NATS memory and disk.** For 8–16 partitions, raise:
 
-   - `config.jetstream.memoryStore.maxSize` to `4Gi`, or `8Gi` at 16
-     partitions
    - `container.resources` requests and limits to 2000m–4000m CPU and
      8Gi–16Gi of memory
    - `config.jetstream.fileStore.pvc.size` to 100Gi–250Gi on low-latency SSD
      (`premium-rwo` or `gp3`), so that NATS can buffer 30 minutes of BEP and
      CAL streams during PostgreSQL maintenance windows
+   - `config.jetstream.memoryStore.maxSize` to `4Gi`, or `8Gi` at 16
+     partitions, while the
+     [old cache event streams](#remove-the-old-cache-event-streams) exist. Each
+     reserves 128 MiB.
 
 4. **PostgreSQL.**
 
@@ -4307,8 +4588,7 @@ To work out the numbers from your own workload, start with the
    `api.downloadDirSizeLimit` above the largest concurrent target-output
    download; see [Replicas and resources](#replicas-and-resources).
 
-6. **Cache.** With `app.cacheEventsEnabled: true`, cache-event enrichment
-   (`CACHE_ENRICH`) caches digest metadata in the Redis-compatible cache. For
+6. **Cache.** Cache-event enrichment (`CACHE_ENRICH`) caches digest metadata in the Redis-compatible cache. For
    5–10 Buildbarn shards, raise DragonflyDB's memory in
    `dragonflydb-values.yaml` or the `Dragonfly` resource from `2000Mi` to
    4Gi–8Gi.
@@ -4769,7 +5049,7 @@ README describes, by symptom.
 | The schema bootstrap hook fails after `olap.cdc` was set | The Datastream role doesn't exist, can read tables that aren't replicated, or its password Secret is missing | [BigQuery setup guide: Troubleshooting](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#troubleshooting) |
 | `partition-maintenance` fails with `not caught up` or `has no replication slot` | A Datastream stream is paused, stalled, not started or removed while `olap.cdc.publicationPrefix` is set | [Partition retention with replication](#partition-retention-with-replication) |
 | Targets or Test Analytics report analytics as unavailable with BigQuery on | The refresh marker is missing or older than 45 minutes | [Freshness alerts](#freshness-alerts) |
-| Cache views are empty | Shard counts differ, Action Cache Hit Tracker is off, or `app.cacheEventsEnabled` is `false` | [Cache-event analytics](#cache-event-analytics) |
+| Cache views are empty | The builds upload no execution log, Execution Log Analysis is off for the project, or Hermetiq is older than 1.3.0 | [Cache-event analytics](#cache-event-analytics) |
 | A completed build's logs are empty | The build is older than its project's log retention | [Progress log storage](#progress-log-storage) |
 | The RBE Infrastructure page is missing or has no fleet data | No access policy for the project, `rbac.rules.rbeFleet` is off, or metrics are not namespace-scoped | [RBE Infrastructure](#rbe-infrastructure) |
 | Barn Owl turns stop near five minutes | A route or load-balancer timeout below the streaming timeout | [Streaming timeout](#streaming-timeout) |

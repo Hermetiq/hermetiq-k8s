@@ -5,8 +5,7 @@ hosts:
   # gRPC, and optional RBE web/asset hosts from it.
   domainBase: helm.hermetiq.dev
   # In-cluster OTLP collector hostname, without scheme or port. Used as the
-  # tracing TLS server name and the grpc-cache-proxy's http://<host>:4317
-  # fallback when it has no separate OTEL endpoint.
+  # tracing TLS server name.
   otel: otel-collector.hermetiq.svc.cluster.local
 
 config:
@@ -74,13 +73,6 @@ storage:
     #     sizeMi: 2688
 
 frontend:
-  # Optional Hermetiq grpc-cache-proxy sidecar for Action Cache Hit Tracker:
-  # grpcCacheProxy:
-  #   enabled: true
-  #   natsUrl: nats://nats.hermetiq.svc:4222
-  #   cacheEvents:
-  #     subjectPrefix: cache
-  #     numShards: 4 # Must equal app.streamPartitionCount in hermetiq-values.yaml
   jwks:
     # Validate Bazel JWTs against your IdP. These must match the token's exact
     # issuer and audience; use the publisher audience if both share a token.
@@ -135,8 +127,8 @@ browser:
 
 scheduler:
   # Requires storage.persistence.iscc.enabled=true above. Background learning,
-  # which reruns some actions on a smaller size class, is a separate setting
-  # and off by default; see docs/iscc-size-classes.md#background-learning.
+  # which reruns some actions on a smaller size class, comes with it; see
+  # docs/iscc-size-classes.md#background-learning to turn it off.
   sizeClassAnalysis:
     enabled: true
   # Declare every platform queue whose RbeWorker pool can scale to zero

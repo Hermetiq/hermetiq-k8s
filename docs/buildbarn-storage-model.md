@@ -234,9 +234,9 @@ Rendezvous hashing keeps resharding proportional:
 - removing a shard loses only that shard's share
 - renumbering shards reshuffles everything
 
-Scale by changing `storage.replicas`; do not reorder shard keys in an override. There is no mirroring in the chart's default topology.
+Scale by changing `storage.replicas`; do not reorder shard keys in an override. By default the clients keep [two copies of every item](buildbarn-storage-high-availability.md) on this map, on two different shards.
 
-**A shard removed and a shard down are not the same event.** Removing a shard — scaling `storage.replicas` down — loses about `1/N` of the cache, which is acceptable for a cache-only deployment because the data is rebuildable. A shard that is merely *unavailable* is worse than proportional, and the asymmetry is in the code:
+**A shard removed and a shard down are not the same event.** Removing a shard — scaling `storage.replicas` down — loses about `1/N` of the cache, which is acceptable for a cache-only deployment because the data is rebuildable. A shard that is merely *unavailable* is worse than proportional when each item has one copy (`storage.replication.enabled: false`), and the asymmetry is in the code:
 
 - `Get` and `Put` route one digest to one shard, so they degrade proportionally: roughly `1/N` of requests fail while the rest are served.
 - `FindMissing` fans out to every shard that owns one of the digests, in an `errgroup` with a shared cancellable context, and returns the **first** error. One unreachable shard fails the whole call.

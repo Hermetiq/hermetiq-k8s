@@ -3,9 +3,12 @@ kgateway (gateway.kgateway.dev) policies for the chart's routes, rendered with
 routing.provider=gateway and gateway.policies=kgateway. One TrafficPolicy per
 route carries the request timeout that gateway.timeouts (and, with the
 assistant on, assistant.streamTimeoutSeconds) gives the route on Envoy
-Gateway, and the route's CORS rules from gateway.cors. kgateway has no
-counterpart for the Envoy Gateway health checks, stream durations or
-connection idle timeouts; Envoy's defaults apply there.
+Gateway, and the route's CORS rules from gateway.cors. A route without a
+request timeout also gets no stream idle timeout, as on Envoy Gateway: Envoy
+otherwise resets a stream that is quiet for 5 minutes, such as Bazel's build
+events during a long action. kgateway has no counterpart for the Envoy Gateway
+health checks, stream durations or connection idle timeouts; Envoy's defaults
+apply there.
 */ -}}
 {{- if and (eq (include "hermetiq-core.routingProvider" .) "gateway") (eq (include "hermetiq-core.gatewayPolicies" .) "kgateway") }}
 {{- $cors := .Values.gateway.cors -}}
@@ -49,6 +52,9 @@ spec:
   {{- with $request }}
   timeouts:
     request: {{ . | quote }}
+    {{- if eq (include "hermetiq-core.durationMillis" .) "-1" }}
+    streamIdle: "0s"
+    {{- end }}
   {{- end }}
   {{- if $withCors }}
   cors:

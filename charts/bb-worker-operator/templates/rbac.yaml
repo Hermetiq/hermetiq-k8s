@@ -9,6 +9,23 @@ metadata:
   labels:
     {{- include "bb-worker-operator.labels" . | nindent 4 }}
 rules:
+  {{- if .Values.scaleDownProtection.schedulerAddress }}
+  - apiGroups: ["bb.hermetiq.com"]
+    resources: ["rbeworkerreplacements"]
+    verbs: ["get", "list", "watch", "delete"]
+  - apiGroups: ["bb.hermetiq.com"]
+    resources: ["rbeworkerreplacements/status"]
+    verbs: ["get", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["pods/eviction"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: {{ if .Values.scaleDownProtection.enabled }}["get", "list", "patch"]{{ else }}["get", "list"]{{ end }}
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["list"]
+  {{- end }}
   - apiGroups:
       - ""
     resources:

@@ -131,3 +131,95 @@ tests:
       - equal:
           path: spec.replicas
           value: 7
+
+  - it: keeps the five-minute window and all-call trigger for existing installs
+    template: templates/scaledobject-frontend.yaml
+    set:
+      keda.frontend.enabled: true
+    asserts:
+      - equal:
+          path: spec.advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.stabilizationWindowSeconds
+          value: 300
+      - notMatchRegex:
+          path: spec.triggers[0].metadata.query
+          pattern: grpc_method
+
+  - it: replaces only the all-call trigger and the scale-down window
+    template: templates/scaledobject-frontend.yaml
+    set:
+      namespaceOverride: test-rbe
+      keda.prometheusServerAddress: http://metrics.test
+      keda.frontend.enabled: true
+      keda.frontend.scaleDownStabilizationWindowSeconds: 1200
+      keda.frontend.prometheusTriggers:
+        - {name: open-requests, threshold: "85"}
+        - {name: request-rate, threshold: 400}
+        - {name: execution-streams, threshold: "150"}
+    asserts:
+      - equal:
+          path: spec.advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.stabilizationWindowSeconds
+          value: 1200
+      - equal:
+          path: spec.advanced.horizontalPodAutoscalerConfig.behavior.scaleUp.stabilizationWindowSeconds
+          value: 0
+      - lengthEqual:
+          path: spec.triggers
+          count: 4
+      - equal:
+          path: spec.triggers[0].metadata.threshold
+          value: "85"
+      - equal:
+          path: spec.triggers[1].metadata.threshold
+          value: "400"
+      - equal:
+          path: spec.triggers[2].metadata.serverAddress
+          value: http://metrics.test
+      - matchRegex:
+          path: spec.triggers[2].metadata.query
+          pattern: 'namespace="test-rbe"'
+      - equal:
+          path: spec.triggers[3].type
+          value: cpu
+
+  - it: accepts zero stabilization and keeps an explicit query literal
+    template: templates/scaledobject-frontend.yaml
+    set:
+      keda.frontend.enabled: true
+      keda.frontend.cpu.enabled: false
+      keda.frontend.scaleDownStabilizationWindowSeconds: 0
+      keda.frontend.prometheusTriggers:
+        - name: custom
+          threshold: "0.5"
+          query: 'sum(frontend_load{source="{{ .Release.Name }}"})'
+    asserts:
+      - equal:
+          path: spec.advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.stabilizationWindowSeconds
+          value: 0
+      - lengthEqual:
+          path: spec.triggers
+          count: 1
+      - equal:
+          path: spec.triggers[0].metadata.query
+          value: |
+            sum(frontend_load{source="{{ .Release.Name }}"})
+
+  - it: rejects an unknown name without a query
+    template: templates/scaledobject-frontend.yaml
+    set:
+      keda.frontend.enabled: true
+      keda.frontend.prometheusTriggers:
+        - {name: unknown, threshold: 100}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'unknown signal "unknown" requires a query'
+
+  - it: rejects duplicate trigger names
+    template: templates/scaledobject-frontend.yaml
+    set:
+      keda.frontend.enabled: true
+      keda.frontend.prometheusTriggers:
+        - {name: request-rate, threshold: 100}
+        - {name: request-rate, threshold: 200}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'duplicate keda.frontend.prometheusTriggers name'

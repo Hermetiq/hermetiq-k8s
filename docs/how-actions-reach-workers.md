@@ -364,8 +364,8 @@ scheduler decides which line each action joins.
   decide how much longer an action may take on the smaller one.
 - **Without analysis, every action starts small.** It runs on the smallest
   class and is retried on the largest if it fails. This is what you get while
-  `scheduler.sizeClassAnalysis.enabled` is `false`, the chart's default. The
-  starter values turn it on.
+  `scheduler.sizeClassAnalysis.enabled` is `false`. The chart's default, `auto`,
+  turns analysis on for a predeclared queue with several size classes.
 - **With analysis, the scheduler learns from earlier runs.** It remembers how
   the last runs of an action went on each class, 32 of them by default: how
   long they took, or that they failed. From that it works out which class to
@@ -374,13 +374,13 @@ scheduler decides which line each action joins.
   action, it tries the smallest class with a short timeout, 10 seconds by
   default (`pageRank.minimumExecutionTimeout`). If the action doesn't finish,
   it runs on the largest class.
-- **A longer action stays on the largest class unless background learning is
-  on.** With it on, the next time such an action runs, it runs on the largest
+- **Background learning finds longer actions that fit a smaller class.** The
+  next time such an action runs, it runs on the largest
   class for the build. Then the scheduler runs it once more on the smaller
   class, with a longer time limit worked out from the run on the largest. The
-  build doesn't wait for that run. Background learning is off by default,
-  because each of these runs is also reported as a second action of the build
-  and uses a slot. See
+  build doesn't wait for that run. Each of these runs is also reported as a
+  second action of the build and uses a slot. Background learning is on by
+  default; without it, such an action stays on the largest class. See
   [Background learning](iscc-size-classes.md#background-learning).
 - **"The same action" means the same command and platform properties.** Input
   files are ignored, so what the scheduler learned still applies after you edit
@@ -398,14 +398,14 @@ If it is lost, builds still work. The scheduler has to learn again, which costs
 extra runs on classes that turn out to be too small.
 
 A queue with more than one size class must be listed in
-`scheduler.predeclaredPlatformQueues` with its `sizeClasses`. The limit under
-`sizeClassAnalysis` turns background learning on; leave it out to keep that
+`scheduler.predeclaredPlatformQueues` with its `sizeClasses`. These are the
+defaults under `sizeClassAnalysis`; a limit of `0` turns background learning
 off:
 
 ```yaml
 scheduler:
   sizeClassAnalysis:
-    enabled: true
+    enabled: auto
     maximumQueuedBackgroundLearningOperations: 1000
   predeclaredPlatformQueues:
     # ...your other queues, unchanged
@@ -594,7 +594,7 @@ in section 3. If an entry is the same, the list becomes `pool=` and that entry's
 | C++ compile in the listed image | `container-image=…/ubuntu:24.04` | the same |
 
 The last row shows that the image still needs an ordinary pool for its other
-actions. This needs `bb-scheduler` v1.2.1-beta.2 or later, the chart's default; see
+actions. This needs `bb-scheduler` v1.2.1-beta.2 or later, which the chart's default is; see
 [Give a container image its own pool](../charts/buildbarn/docs/persistent-workers.md#give-a-container-image-its-own-pool).
 
 See [Persistent workers](../charts/buildbarn/docs/persistent-workers.md) for

@@ -56,7 +56,7 @@ spec:
       ports:
         - port: 8983
           protocol: TCP
-    {{- if .Values.scheduler.handover.enabled }}
+    {{- if include "buildbarn.handoverEnabled" . }}
     # Peer scheduler pods (for zero-downtime handover state transfer and
     # LeaderGate forwarding/relaying across client, worker, state, and handover ports).
     - from:

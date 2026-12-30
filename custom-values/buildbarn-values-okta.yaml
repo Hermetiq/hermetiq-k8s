@@ -25,6 +25,13 @@ frontend:
       {"private": {"canWriteToCache":
         contains(type(payload.groups) == 'array' && payload.groups || `[]`, '<hermetiq-builders-group>')
         || contains(type(payload.groups) == 'array' && payload.groups || `[]`, '<hermetiq-admins-group>')}}
+  # To accept Hermetiq API keys as well, turn this on (docs/api-keys.md).
+  # remoteAuthentication:
+  #   enabled: true
+  #   port: 8980
+  #   headers: [x-hermetiq-api-key]
+  #   endpoint:
+  #     address: grpc-api.<hermetiq-namespace>.svc.cluster.local:50093
 
 browser:
   # Buildbarn Browser signs in through the dashboard's Okta web application.

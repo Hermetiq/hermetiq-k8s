@@ -98,17 +98,22 @@ token exactly and can't use wildcards, so choose a subject claim that tells
 your main branch apart from pull requests. A client secret works where
 federation isn't available.
 
-**Buildbarn Browser.** An application assigned `Cache.Read`, with a client
-secret in a Secret named in `browser.backendAuth.oauth2`. The browser reads CAS
-through the frontend, so it needs a token once anonymous access is off, and it
-dials the frontend's public TLS address (`browser.backendAuth.oauth2.address`)
-because gRPC sends tokens only over TLS. It reads the Action Cache from storage
-directly, so its web UI must sit behind sign-in: the chart requires
-`browser.oauth2Proxy.enabled` when anonymous access is off.
+**Buildbarn Browser.** The browser reads CAS through `frontend-internal`, which
+needs no token, so there is no application to register for those reads. It reads
+the Action Cache from storage directly, so its web UI must sit behind sign-in:
+set `browser.oauth2Proxy.enabled` when anonymous access is off.
+
+It needs an application only if you set `frontend.internalService.enabled: false`
+or run Buildbarn chart 1.2.0 or 1.2.1. Assign the application `Cache.Read` and
+name the Secret that holds its client secret in `browser.backendAuth.oauth2`. The
+browser then dials the frontend's public TLS address
+(`browser.backendAuth.oauth2.address`), because gRPC sends tokens only over TLS.
 
 **Hermetiq's cache reader.** Hermetiq reads build logs and profiles from the
-cache. In each project's settings, configure the RPC client's OAuth2 client
-credentials with an application assigned `Cache.Read`: token URL
+cache. In the same cluster it uses `frontend-internal:8980`, which needs no
+token, so there is nothing to set up. Only if Hermetiq reads through the public
+address, configure the RPC client's OAuth2 client credentials in each project's
+settings with an application assigned `Cache.Read`: token URL
 `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token`, scope
 `api://<buildbarn-api-client-id>/.default`.
 
@@ -166,7 +171,9 @@ the tenant. If the installation already used Entra through generic OIDC keyed
 on `sub`, user IDs change when you switch.
 
 In the Buildbarn values, `frontend.jwks.allowAnonymous: false` makes a valid
-token mandatory. The claims expression checks the issuer, tenant, audience,
+token mandatory on the public address. In-cluster callers of `frontend-internal`
+need none and can only read; the read authorizers admit them through
+`private.internal`. The claims expression checks the issuer, tenant, audience,
 token version and type, and the metadata expression turns app roles into the
 read, write and execute permissions the authorizers check. Buildbarn reads keys
 from a file, and Entra rotates them, so keep `frontend.jwks.sync` on.
@@ -190,6 +197,9 @@ CI sets `HERMETIQ_ENTRA_MODE=ci-federated`, `HERMETIQ_ENTRA_CLIENT_ID` and
 `AZURE_FEDERATED_TOKEN_FILE`, or `HERMETIQ_ENTRA_MODE=ci-secret` with
 `HERMETIQ_ENTRA_CLIENT_SECRET`. The helper never falls back from one mode to the
 other.
+
+CI that can't get an Entra token can use a Hermetiq API key in
+`HERMETIQ_API_KEY` instead, once you turn keys on: see [API keys](api-keys.md).
 
 ## Things to know
 

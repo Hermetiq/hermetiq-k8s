@@ -15,6 +15,18 @@ createNamespace: false
 # with "flag provided but not defined", so change this together with image.tag.
 watchNamespace: ""
 
+scaleDownProtection:
+  # Adds the KEDA floor and pod deletion costs for opted-in pools only.
+  # Scrape /metrics into the same backend as the pools' KEDA triggers.
+  enabled: false
+  # A trusted BuildQueueState host:port (e.g. scheduler.buildbarn.svc:8984)
+  # enables manual worker replacement even when scale-down protection is off.
+  # This grants the operator pod eviction access in the managed namespaces.
+  # Use an address covered by the certificate when using mutual TLS.
+  schedulerAddress: ""
+  # Empty uses plaintext. For mutual TLS supply ca.crt, tls.crt and tls.key.
+  tlsSecretName: ""
+
 # Limits on what an RbeWorker spec may request (operator v0.3.13 and newer).
 # The operator writes worker Deployments and ScaledObjects with its own
 # credentials, so a spec outside these limits gets Ready=False with reason
@@ -69,10 +81,10 @@ image:
   # silently ignores — no error, the feature just never appears in the generated
   # worker Jsonnet.
   tag: ""
-  # The signed v1.1.1 image index, taken from that release's
-  # release-images.json. The digest takes precedence over the tag: when you
-  # override image.tag, set the matching digest or clear this one.
-  digest: "sha256:100199cd6e9961d89a253b991d75808058589893d2b70418ca39ee3982fdff75"
+  # The OCI publisher resolves the appVersion tag and verifies the signed
+  # digest before packaging. Source installs use the tag unless you pin it.
+  # To override the packaged tag, also set the matching digest or clear it.
+  digest: ""
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -115,6 +127,7 @@ rbac:
     create: true
 
 leaderElection:
+  # Required when a scheduler address is configured to serialize replacements.
   enabled: true
 
 metrics:

@@ -196,6 +196,28 @@ imagePullSecrets:
 {{- end -}}
 {{- end -}}
 
+{{- /* JSON list of the hosts the bootstrapped CAS client accepts in ByteStream
+     URIs. dbadmin seeds a CAS client only for the "hermetiq" namespace, and
+     rejects aliases for any other. */ -}}
+{{- define "hermetiq-core.namespaceBytestreamHostAliases" -}}
+{{- $aliases := list -}}
+{{- $seedsCasClient := eq (include "hermetiq-core.buildbarnNamespace" .) "hermetiq" -}}
+{{- with .Values.bootstrap.namespaceBytestreamHostAliases -}}
+  {{- if not $seedsCasClient -}}
+    {{- fail "bootstrap.namespaceBytestreamHostAliases needs Buildbarn in the \"hermetiq\" namespace, the only one bootstrap creates a CAS client for. For another namespace, set the CAS client and its aliases in Admin > Managed Namespaces or bootstrap.projectSettings" -}}
+  {{- end -}}
+  {{- range . -}}
+    {{- $aliases = append $aliases (tpl . $) -}}
+  {{- end -}}
+{{- else -}}
+  {{- $remoteCacheUrl := include "hermetiq-core.dashboardRemoteCacheUrl" . -}}
+  {{- if and $seedsCasClient $remoteCacheUrl -}}
+    {{- $aliases = append $aliases (regexReplaceAll "^[A-Za-z]+://|/+$" $remoteCacheUrl "") -}}
+  {{- end -}}
+{{- end -}}
+{{- $aliases | toJson -}}
+{{- end -}}
+
 {{- define "hermetiq-core.victoriaMetricsDashboardUrl" -}}
 {{- if .Values.victoriaMetrics.dashboardUrl -}}
 {{- tpl .Values.victoriaMetrics.dashboardUrl . -}}
@@ -281,6 +303,39 @@ true
 
 {{- define "hermetiq-core.serviceAccountName" -}}
 {{- default "bep-nats" .Values.serviceAccount.name -}}
+{{- end -}}
+
+{{/* Auto-enable the request Role only where the API can already read the
+     fleet. A missing key on --reuse-values upgrades has the same meaning
+     as null. Explicit true keeps the prerequisite checks in validate.yaml. */}}
+{{- define "hermetiq-core.workerReplacementEnabled" -}}
+{{- $config := .Values.rbe.workerReplacement | default dict -}}
+{{- $rules := .Values.rbac.rules -}}
+{{- $token := .Values.api.automountServiceAccountToken -}}
+{{- if eq $token nil -}}
+  {{- $token = or (not .Values.serviceAccount.create) .Values.serviceAccount.automountServiceAccountToken -}}
+{{- end -}}
+{{- if or $config.enabled (and (eq $config.enabled nil) .Values.rbe.enabled .Values.rbac.enabled $token
+      $rules.configMaps $rules.deployments $rules.pods $rules.rbeFleet $rules.rbeWorkers
+      (or $config.dedicatedServiceAccount (ne (include "hermetiq-core.serviceAccountName" .) "default"))) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/* Changing the API's ServiceAccount changes its cloud identity. Keep that
+     decision separate from granting namespaced request permissions. */}}
+{{- define "hermetiq-core.dedicatedRbeApi" -}}
+{{- if and (.Values.rbe.workerReplacement).dedicatedServiceAccount (include "hermetiq-core.workerReplacementEnabled" .) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{- define "hermetiq-core.apiServiceAccountName" -}}
+{{- if include "hermetiq-core.dedicatedRbeApi" . -}}
+{{- printf "%s-rbe-api" .Release.Name -}}
+{{- else -}}
+{{- include "hermetiq-core.serviceAccountName" . -}}
+{{- end -}}
 {{- end -}}
 
 {{/* Top-level OIDC issuer URL preserved as-is (trailing slash matters for
@@ -446,6 +501,8 @@ OAUTH2_PROXY_EMAIL_DOMAINS: {{ join "," .Values.dashboard.oauth2Proxy.emailDomai
 {{- if .Values.dashboard.oauth2Proxy.allowedGroups }}
 OAUTH2_PROXY_ALLOWED_GROUPS: {{ join "," .Values.dashboard.oauth2Proxy.allowedGroups | quote }}
 {{- end }}
+{{- /* "-" removes the footer, which names the oauth2-proxy version on every error page. */}}
+OAUTH2_PROXY_FOOTER: "-"
 OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:8888
 OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: {{ .Values.dashboard.oauth2Proxy.insecureOidcAllowUnverifiedEmail | quote }}
 OAUTH2_PROXY_INSECURE_OIDC_SKIP_ISSUER_VERIFICATION: {{ .Values.dashboard.oauth2Proxy.insecureOidcSkipIssuerVerification | quote }}
@@ -692,6 +749,27 @@ azure.workload.identity/use: "true"
 {{- end }}
 {{- end -}}
 
+{{/* Whether projects may use API keys. Tolerates values reused from a chart
+     without the setting. */}}
+{{- define "hermetiq-core.apiKeysEnabled" -}}
+{{- if (.Values.apiKeys | default dict).enabled -}}true{{- end -}}
+{{- end -}}
+
+{{/* The build event and cache endpoints that the generated credential helper
+     answers for. The names set in api.env win. */}}
+{{- define "hermetiq-core.credentialHelperEndpointEnv" -}}
+{{- $env := .Values.api.env | default dict -}}
+{{- if not (hasKey $env "MCP_SETUP_BES_ENDPOINT") }}
+- name: MCP_SETUP_BES_ENDPOINT
+  value: {{ printf "grpcs://%s" (include "hermetiq-core.bepGrpcHost" .) | quote }}
+{{- end }}
+{{- $cache := include "hermetiq-core.dashboardRemoteCacheUrl" . }}
+{{- if and $cache (not (hasKey $env "MCP_SETUP_REMOTE_CACHE_ENDPOINT")) }}
+- name: MCP_SETUP_REMOTE_CACHE_ENDPOINT
+  value: {{ $cache | quote }}
+{{- end }}
+{{- end -}}
+
 {{- define "hermetiq-core.extraEnv" -}}
 {{- $root := .root -}}
 {{- range $key, $value := .env -}}
@@ -746,6 +824,29 @@ tag. Custom tags that aren't release versions pass.
 {{- end -}}
 
 {{/*
+The ClickHouse server's address: olap.clickhouse.url, or with clickhouseCluster
+enabled, the headless Service the ClickHouse Operator creates for that cluster.
+*/}}
+{{- define "hermetiq-core.olapClickHouseURL" -}}
+{{- $ch := (.Values.olap | default dict).clickhouse | default dict -}}
+{{- $cluster := .Values.clickhouseCluster | default dict -}}
+{{- if and $cluster.enabled (not $ch.url) -}}
+http://{{ include "hermetiq-core.clickhouseClusterName" . }}-clickhouse-headless.{{ .Release.Namespace }}.svc:8123
+{{- else -}}
+{{ $ch.url | default "" }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The ClickHouseCluster's name: clickhouseCluster.clickhouse.meta.name, which
+validate.yaml requires. (The dependency's fallback name comes from its alias,
+clickhouseCluster, which is not a valid Kubernetes name.)
+*/}}
+{{- define "hermetiq-core.clickhouseClusterName" -}}
+{{- dig "clickhouse" "meta" "name" "" (.Values.clickhouseCluster | default dict) -}}
+{{- end -}}
+
+{{/*
 ClickHouse analytics settings, from olap.clickhouse, as the QUERY_OLAP_CH_*
 variables dbadmin (schema and olap-ship) reads. Renders nothing while
 olap.clickhouse.enabled is false, and tolerates olap being absent from values
@@ -755,7 +856,7 @@ reused by an upgrade.
 {{- $ch := (.Values.olap | default dict).clickhouse | default dict -}}
 {{- if $ch.enabled }}
 - name: QUERY_OLAP_CH_URL
-  value: {{ $ch.url | quote }}
+  value: {{ include "hermetiq-core.olapClickHouseURL" . | quote }}
 - name: QUERY_OLAP_CH_DATABASE
   value: {{ $ch.database | default "hermetiq" | quote }}
 - name: QUERY_OLAP_CH_USER
@@ -788,7 +889,7 @@ the writer user/password otherwise.
 {{- $secretName := ternary $readerSecret (dig "password" "existingSecret" "" $ch) (ne $readerSecret "") -}}
 {{- $secretKey := ternary (dig "password" "existingSecretKey" "password" $reader) (dig "password" "existingSecretKey" "password" $ch) (ne $readerSecret "") -}}
 - name: QUERY_OLAP_CH_URL
-  value: {{ $ch.url | quote }}
+  value: {{ include "hermetiq-core.olapClickHouseURL" . | quote }}
 - name: QUERY_OLAP_CH_DATABASE
   value: {{ $ch.database | default "hermetiq" | quote }}
 - name: QUERY_OLAP_CH_USER
@@ -826,7 +927,7 @@ ClickHouse alongside BigQuery.
 {{- $secretKey := ternary (dig "password" "existingSecretKey" "password" $reader) (dig "password" "existingSecretKey" "password" $ch) (ne $readerSecret "") -}}
 {{- $projects := join "," ($ch.projects | default list) -}}
 {{- $settings := list
-  (list "QUERY_OLAP_CH_URL" ($ch.url | default ""))
+  (list "QUERY_OLAP_CH_URL" (include "hermetiq-core.olapClickHouseURL" .root))
   (list "QUERY_OLAP_CH_DATABASE" ($ch.database | default "hermetiq"))
   (list "QUERY_OLAP_CH_USER" ($reader.user | default ($ch.user | default "hermetiq"))) -}}
 {{- range $settings }}

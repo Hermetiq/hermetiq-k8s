@@ -34,7 +34,7 @@ spec:
           selectPolicy: Max
         # Keep recently-added capacity through brief gaps between build waves.
         scaleDown:
-          stabilizationWindowSeconds: 300
+          stabilizationWindowSeconds: {{ dig "scaleDownStabilizationWindowSeconds" 300 .Values.keda.frontend }}
           policies:
             - type: Percent
               value: 25
@@ -44,6 +44,39 @@ spec:
               periodSeconds: 60
           selectPolicy: Min
   triggers:
+    {{- $names := dict }}
+    {{- range .Values.keda.frontend.prometheusTriggers }}
+    {{- if hasKey $names .name }}
+    {{- fail (printf "duplicate keda.frontend.prometheusTriggers name %q" .name) }}
+    {{- end }}
+    {{- $_ := set $names .name true }}
+    - type: prometheus
+      name: {{ .name | quote }}
+      metricType: AverageValue
+      metadata:
+        serverAddress: {{ $.Values.keda.prometheusServerAddress | quote }}
+        threshold: {{ .threshold | quote }}
+        ignoreNullValues: "false"
+        query: |
+          {{- if .query }}
+          {{- .query | trim | nindent 10 }}
+          {{- else }}
+          {{- $op := ternary "=~" "!~" (eq .name "execution-streams") }}
+          {{- $labels := printf `namespace=%q,kubernetes_service="frontend",grpc_method%s"Execute|WaitExecution"` (include "buildbarn.namespace" $) $op }}
+          {{- if eq .name "request-rate" }}
+          sum(rate(grpc_server_started_total{ {{- $labels -}} }[1m]))
+          {{- else if or (eq .name "open-requests") (eq .name "execution-streams") }}
+          sum(clamp_min(
+            sum by (pod) (grpc_server_started_total{ {{- $labels -}} })
+            -
+            sum by (pod) (grpc_server_handled_total{ {{- $labels -}} }),
+            0
+          ))
+          {{- else }}
+          {{- fail (printf "keda.frontend.prometheusTriggers: unknown signal %q requires a query" .name) }}
+          {{- end }}
+          {{- end }}
+    {{- else }}
     - type: prometheus
       metricType: AverageValue
       metadata:
@@ -73,6 +106,7 @@ spec:
             ),
             0
           )
+    {{- end }}
     {{- if .Values.keda.frontend.cpu.enabled }}
     - type: cpu
       metricType: Utilization

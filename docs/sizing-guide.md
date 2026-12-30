@@ -22,7 +22,6 @@ Answer these first. Each one drives specific values later in this guide.
 | How often is the same output needed again: every few hours, daily, weekly? | The cache refresh window (`oldBlocks`) |
 | How long should build data and build logs be kept? | PostgreSQL partitions, log storage |
 | Which node shapes and disks can you use, and how often are nodes replaced? | Network disks or local NVMe for storage |
-| Do you want Action Cache Hit Tracker (one record per cache hit)? | PostgreSQL write volume, NATS memory |
 
 Invocation counts often include `bazel query`, `bazel info` and IDE syncs. Note
 how many are real builds and tests, because those produce most of the data.
@@ -131,13 +130,13 @@ Three things set the number of shards:
   shards, not through the frontend, so executor reads divide evenly across
   shards. Assume peaks of about three times the average. Each shard's node needs
   the network and disk throughput for its share.
-- **Blast radius.** Losing a shard's data costs `1/N` of the cache. An
-  unavailable shard is worse: `FindMissingBlobs` fails if any shard is down, so
+- **Blast radius with one copy.** Losing a shard's data costs `1/N` of the
+  cache. An unavailable shard is worse: `FindMissingBlobs` fails if any shard is down, so
   uploads stop cluster-wide. See
   [Sharding and the Frontend Path](buildbarn-storage-model.md#sharding-and-the-frontend-path).
 
 With two copies of every item
-([high availability](buildbarn-storage-high-availability.md), experimental),
+([high availability](buildbarn-storage-high-availability.md), the default),
 builds continue while one shard is down, but the same disks hold half as much.
 The [chart README](../charts/buildbarn/README.md#1-choosing-10-shards--1-tib-vs-5-shards--2-tib)
 compares both for a 10 TiB cache.
@@ -214,11 +213,11 @@ render instead of losing blobs.
   [Large-scale deployments](../charts/hermetiq/README.md#large-scale-deployments-and-high-throughput-ingest).
   With replicated (R3) streams, pick a count whose replicas divide evenly across
   your NATS servers: on 5 servers, 10 partitions give 30 replicas, 6 per server.
-  Set Buildbarn's `frontend.grpcCacheProxy.cacheEvents.numShards` to the same
-  number.
-- **NATS.** Run 3 or 5 servers. Each partition's cache-event stream reserves
-  128 MiB of JetStream memory, and the file store should buffer about 30 minutes
-  of events while PostgreSQL is busy.
+- **NATS.** Run 3 or 5 servers. The file store should buffer about 30 minutes of
+  events while PostgreSQL is busy. After an upgrade from Hermetiq 1.2.1 or
+  earlier,
+  [remove the old cache event streams](../charts/hermetiq/README.md#remove-the-old-cache-event-streams),
+  which reserve 128 MiB of JetStream memory per partition.
 - **PostgreSQL size.** A 16 vCPU, 64 GiB instance with 10,000 or more write IOPS
   handles more than 500,000 builds a day when build logs are in object storage.
   Set `max_connections` to cover every subscriber, publisher and API pool, about
@@ -232,6 +231,9 @@ render instead of losing blobs.
   When that reaches a few thousand, raise `max_locks_per_transaction` to 256–512.
   The interval cannot change after the first install; see
   [Partition policy](../charts/hermetiq/README.md#partition-policy).
+- **Retention.** Disk use grows with the days each table keeps. To shrink only
+  the largest tables, on any upgrade, set
+  [`bootstrap.retentionPerTable`](../charts/hermetiq/README.md#retention-per-table).
 - **Build logs.** Store them in object storage (Google Cloud Storage, Azure Blob,
   or S3-compatible). In PostgreSQL they are most of the write load at high
   volume, and they are kept for `bootstrap.retentionDays` like the rest of the
@@ -253,9 +255,6 @@ render instead of losing blobs.
   of builds. It also shows how much of the disk is build logs
   (`public.progresses`), which is what moving them to object storage would
   save.
-- **Action Cache Hit Tracker.** It writes one record per cache hit. At thousands
-  of hits a second it becomes the largest table, so size PostgreSQL for it before
-  turning it on.
 
 ## Metrics store
 

@@ -107,8 +107,14 @@ surface this.
 
 Check how the Buildbarn Worker Operator is installed:
 - If `bb-worker-operator` is already running **cluster-wide** (`rbac.mode=cluster`, the chart default; the starter `custom-values/bb-worker-operator-values.yaml` sets no overrides), do not install a second one for a new namespace: it reconciles `RbeWorker` CRs across all namespaces, and two operators watching one namespace both reconcile it.
-- For a **namespace-scoped** operator, set `rbac.mode: namespace` and `metrics.secure: false`, have a cluster administrator apply the `RbeWorker` CRD from the operator's release tag, and install `bb-worker-operator` into `<namespace>` with `--skip-crds`. See the operator README's "RBAC scope".
+- For a **namespace-scoped** operator, set `rbac.mode: namespace` and `metrics.secure: false`, have a cluster administrator apply the CRDs from the operator's release tag, and install `bb-worker-operator` into `<namespace>` with `--skip-crds`. See the operator README's "RBAC scope".
 - Never delete the `RbeWorker` CRD: that deletes every `RbeWorker` and its worker Deployments in every namespace.
+
+For optional worker scale-down protection, follow “Protect busy pods during
+scale-down” in `charts/bb-worker-operator/README.md`. Verify the CRD and
+operator image support it, the operator can reach BuildQueueState on 8984,
+and KEDA's backend scrapes the operator before enabling individual pools.
+Check `bb_worker_operator_busy_pods` after opt-in. Keep the worker grace period.
 
 ## 3. Gateway API routing — check what's actually installed
 
@@ -160,6 +166,24 @@ cd <pr-worktree>
 cp -R custom-values <environment>-custom-values
 ```
 
+The worker operator supports manual replacement whenever
+`scaleDownProtection.schedulerAddress` is configured, even without KEDA
+protection. For chart 1.2.0, check both shared CRDs (`RbeWorker` and
+`RbeWorkerReplacement`) before upgrading the controller. A cluster
+administrator applies both from the release tag. Older schemas can silently
+drop new fields even when the controller supports them.
+Check worker storage for the new 1 GiB local CAS index. For an unreleased
+build, supply the test image repository, tag and matching digest.
+Check operator access to BuildQueueState (TCP 8984), its TLS Secret if
+needed and the scope of its pod eviction permission. With RBE Ops, fleet
+reads and an API token enabled, the Hermetiq chart grants the existing API
+ServiceAccount access to replacement requests in `bootstrap.projectNamespace`
+(release namespace by default). Confirm the project's saved namespace and
+review other workloads using that account. Set `rbe.workerReplacement.enabled: false`
+to omit this grant. For API-only access, configure the GKE Workload Identity binding
+for `<release>-rbe-api` before setting `rbe.workerReplacement.dedicatedServiceAccount: true`.
+See “Drain and replace a worker” in the Hermetiq chart README.
+
 Minimum values to set explicitly in `hermetiq-values.yaml`:
 
 ```yaml
@@ -187,8 +211,7 @@ victoriaMetrics:
   projectLabel: namespace
   baseUrl: http://vmselect-vmks.<namespace>.svc.cluster.local:8481/select/0/prometheus
 app:
-  streamPartitionCount: 4      # Must match buildbarn frontend.grpcCacheProxy.cacheEvents.numShards (8-16 for large scale)
-  cacheEventsEnabled: true
+  streamPartitionCount: 4      # 8-16 for large scale
   normalizeRepoUrls: true
 # The chart requires authorization. Administrators come from an issuer-qualified
 # group, not an email list (app.adminEmails grants no admin authority):
@@ -260,12 +283,6 @@ storage:
     #   so the mmap'd KLM stays resident in OS page cache.
 
 frontend:
-  grpcCacheProxy:
-    enabled: true
-    natsUrl: nats://nats.<namespace>.svc:4222
-    cacheEvents:
-      subjectPrefix: cache
-      numShards: 4             # Must match app.streamPartitionCount in hermetiq-values.yaml
   jwks:
     enabled: true
     issuer: https://<your-tenant>.<region>.auth0.com/
@@ -294,6 +311,11 @@ gateway:
 ```
 
 Deploy `RbeWorker` pools using a Kustomize overlay (`kubectl apply -n <namespace> --kustomize <environment>-custom-values/rbeworkers`) so `prometheus.serverAddress`, `completedActionLoggerAddress` (`bep-nats-pub:50091`), `nodeSelector`, and `tolerations` are patched consistently across all worker pools.
+
+Check node ephemeral storage before applying the worker overlay. The Codex,
+Envoy and Drake examples each request 52 GiB per pod. If you override cache
+sizes, budget for the CAS blocks, index and full shared file pool plus room
+for logs and scratch files. Check any separate CAS volume limit too.
 
 If the target chart version predates an official release, check whether the
 brief specifies a temporary image override (unreleased `bep-nats` tags are
@@ -328,9 +350,10 @@ on the base values. Differences from Auth0 worth stating up front:
 - Roles bind to group object IDs; people are identified by `oid`.
 - The dashboard's getting-started page hands out a generated credential helper
   (`tools/hermetiq-credential-helper login`); no helper has to be written.
-- Buildbarn needs `buildbarn-browser-entra` (the Cache.Read app's secret), and
-  the Entra overlay's `claimsValidationExpression` replaces the base file's
-  `frontend.jwks.issuer`/`audience`.
+- The Entra overlay's `claimsValidationExpression` replaces the base file's
+  `frontend.jwks.issuer`/`audience`. On Buildbarn chart 1.2.0 or 1.2.1, or with
+  `frontend.internalService.enabled: false`, bb-browser also needs its own
+  Cache.Read application and the `buildbarn-browser-entra` Secret.
 
 **Auth0.** Follow `docs/mcp-auth0-runbook.md`. A typical installation needs
 two pre-provisioned applications plus tenant-level MCP Dynamic Client
@@ -401,6 +424,13 @@ If `helm upgrade --install ... --wait --timeout 5m` reports
 `storage` StatefulSet can legitimately take 10+ minutes to initialize on
 first install. Increase `--timeout` or re-check pod status directly instead
 of trusting the Helm client's timeout as ground truth.
+
+If short build bursts churn frontend read caches, check that the selected
+Buildbarn chart exposes `keda.frontend.prometheusTriggers` before using
+`custom-values/buildbarn-values-frontend-autoscaling.yaml` after site values.
+Verify the namespace, pod and method labels, a scrape interval of at most
+30 seconds and all enabled metrics on `frontend-keda`. Tune the example
+targets to the workload. See "Frontend autoscaling" in the Buildbarn README.
 
 ## 7. Run the RBE examples
 

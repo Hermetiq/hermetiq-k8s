@@ -36,7 +36,7 @@ def evaluate(values, ext_vars=None):
         for name, content in config.items():
             (directory / name).write_text(content)
         return json.loads(_jsonnet.evaluate_file(
-            str(directory / "scheduler.jsonnet"), ext_vars=ext_vars or {},
+            str(directory / "scheduler.jsonnet"), ext_vars=ext_vars or {"POD_NAME": "scheduler-test", "POD_IP": "10.0.0.7"},
         ))
 
 

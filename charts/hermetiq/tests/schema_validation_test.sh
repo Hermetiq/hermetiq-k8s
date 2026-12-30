@@ -225,6 +225,15 @@ expect_schema_failure 'targetTrendsRefresh.closedDuration=10' \
   "closedDuration.*(string|type)"
 # The mover's settings: a Go duration for the closed delay, a schedule, and
 # no unknown keys.
+expect_schema_success --set images.bepNats.bootstrapTag=main \
+  --set bootstrap.retentionPerTable.targets=7 --set bootstrap.retentionPerTable.target_ledger=7 \
+  --set bootstrap.retentionPerTable.remote_actions=15
+expect_schema_failure 'bootstrap.retentionPerTable.targets=0' \
+  "targets.*(greater than or equal|minimum)"
+expect_schema_failure 'bootstrap.retentionPerTable.targets="7 days"' \
+  "targets.*(integer|type)"
+expect_schema_failure 'bootstrap.retentionPerTable={"targets; true":7}' \
+  "Property name of \"targets; true\" does not match|invalid propertyName 'targets; true'"
 expect_schema_success --set-json 'olap.clickhouse.ship={"closedDuration":"1h30m","schedule":"45 * * * *"}'
 expect_schema_failure 'olap.clickhouse.ship.closedDuration="2 hours"' \
   "closedDuration.*(pattern|match)"
@@ -245,6 +254,11 @@ expect_schema_failure 'olap.clickhouse.shadow.sampleRate=1.5' \
   "sampleRate.*(less than or equal|maximum)"
 expect_schema_failure 'olap.clickhouse.alerts.groupBy=["backend"]' \
   "groupBy\.0: Must not validate the schema|groupBy/0': 'not' failed"
+expect_schema_success --set-json 'rbe.workerReplacement.enabled=null'
+expect_schema_failure 'rbe.workerReplacement.dedicatedServiceAccount="true"' \
+  "workerReplacement.*dedicatedServiceAccount.*(boolean|type)"
+expect_schema_failure 'rbe.workerReplacement.enabled="true"' \
+  "workerReplacement.*enabled.*(boolean|type)"
 expect_schema_failure 'olap.clickhouse.parity.family="unknown"' \
   "family.*(one of|enum|must be)"
 echo 'Assistant, RBE, publisher, authorization, OAuth admission, artifact storage, declared project settings, administrator roster, BigQuery alert and ClickHouse values schema checks passed'

@@ -10,7 +10,8 @@ suite: buildbarn storage config checksum and shard count
 # value charts that did not record a count render. An edit to common.libsonnet,
 # storage.jsonnet or ci-values changes it: re-render with
 #   helm template buildbarn charts/buildbarn --namespace buildbarn \
-#     -f charts/buildbarn/ci-values/ci.yaml --set storage.replicas=12
+#     -f charts/buildbarn/ci-values/ci.yaml --set storage.replicas=12 \
+#     --set storage.replication.enabled=false
 # and update every copy below. Such an edit restarts every storage shard on
 # upgrade, so say so in its change notes.
 #
@@ -18,6 +19,8 @@ suite: buildbarn storage config checksum and shard count
 # client cannot copy a YAML integer, and the template reads either as a count.
 values:
   - ../ci-values/ci.yaml
+set:
+  storage.replication.enabled: false
 templates:
   - templates/statefulset-storage.yaml
 release:

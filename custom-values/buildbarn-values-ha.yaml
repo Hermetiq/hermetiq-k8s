@@ -1,21 +1,23 @@
 # High availability for Buildbarn: storage that survives losing a pod or node,
-# and scheduler upgrades that don't interrupt builds. Both features are
-# experimental and run Hermetiq's builds of Buildbarn (the chart's default
-# images). Layer this on top of your usual Buildbarn values:
+# and scheduler upgrades that don't interrupt builds.
+#
+# From chart 1.3.0 both are on by default wherever the release can run them, so
+# most installs don't need this file. Layer it on top of your usual values
+#   - to make an install or upgrade fail, instead of leaving a feature off,
+#     when the release can't run it, or
+#   - to turn both on with chart 1.2.0 or 1.2.1:
 #
 #   helm upgrade buildbarn ... -f buildbarn-values.yaml -f buildbarn-values-ha.yaml
 #
-# On a new install, apply it as is. On a running install, turning these on
-# takes more than one upgrade:
-#   - The upgrade that turns handover on replaces a scheduler that can't pass
-#     on its queue. Do it while no builds are running
-#     (docs/scheduler-handover.md, "Turn it on").
-#   - Roll out storage.grpcServers.keepaliveEnforcementPolicy alone first,
-#     then the rest once every storage pod runs it; clients that ping a pod
-#     still on the default policy lose their connections
-#     (charts/buildbarn/README.md, "Detecting a failed storage node").
-#   - Turning replication on keeps existing items on one copy until builds use
-#     them (charts/buildbarn/README.md, "High availability for storage").
+# On a running install, the upgrade that turns these on needs some care:
+#   - It replaces a scheduler that can't pass on its queue. Do it while no
+#     builds are running (docs/scheduler-handover.md, "Turn it on").
+#   - Clients that ping a storage pod still on the default policy lose their
+#     connections. If builds must run, set storage.grpcClient.keepalive to false
+#     (chart 1.3.0) or leave it out, and add it once every storage pod has
+#     restarted (charts/buildbarn/README.md, "Detecting a failed storage node").
+#   - Existing items stay on one copy until builds use them
+#     (charts/buildbarn/README.md, "High availability for storage").
 #
 # Background: docs/buildbarn-storage-high-availability.md and
 # docs/scheduler-handover.md.
