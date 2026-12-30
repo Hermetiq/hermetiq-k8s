@@ -841,9 +841,9 @@ fork_images = {"images": {
     name: {"repository": f"registry.example/fork/{image}", "tag": "20261215T142201Z-68a2ce6"}
     for name, image in (("storage", "bb-storage"), ("scheduler", "bb-scheduler"), ("worker", "bb-worker"), ("runnerInstaller", "bb-runner-installer"))
 }}
-# Reload, on by default with a fork scheduler, is another fork-only field;
-# turn it off so only the replication fields differ from the stock schema.
-replicated = {**fork_images, "scheduler": {"configurationReloadInterval": ""}, "storage": {
+# Reload and handover, on by default with a fork scheduler, are fork-only too;
+# turn both off so only the replication fields differ from the stock schema.
+replicated = {**fork_images, "scheduler": {"configurationReloadInterval": "", "handover": {"enabled": False}}, "storage": {
     "replicas": 4,
     "replication": {"enabled": True},
     "grpcServers": {"keepaliveEnforcementPolicy": policy},
