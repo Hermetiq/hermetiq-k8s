@@ -180,12 +180,75 @@ tests:
           content: {name: grpc-internal}
           any: true
 
-  - it: refuses a second way to authenticate clients
-    template: templates/validate.yaml
-    set:
+  - it: asks the service after the token check when frontend.jwks is on too
+    set: &both
       frontend.jwks.enabled: true
+      frontend.contentAddressableStorage.putAuthorizer.mode: requireCanWriteToCache
+      frontend.actionCache.putAuthorizer.mode: requireCanWriteToCache
+      frontend.executeAuthorizer.mode: requireCanWriteToCache
     asserts:
-      - failedTemplate: {errorPattern: can't be combined with frontend.jwks.enabled}
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "(?s)listenAddresses: \\[':8980'\\],.*any: \\{\\s*policies: \\[\\s*\\{\\s*jwt: .*\\{\\s*remote: \\{.*\\{ allow: \\{\\} \\},\\s*\\],"
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        notMatchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "8979|50081|internal: true"
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "(?s)canWriteToCache == `true` [^\\n]*'write:cache'[^\\n]*'write:cas'.*canWriteToCache == `true` [^\\n]*'write:cache'\\)\".*canWriteToCache == `true` [^\\n]*'exec:rbe'\\)\""
+      - template: templates/services.yaml
+        documentSelector: {path: metadata.name, value: frontend-grpc}
+        equal: {path: "spec.ports[0].targetPort", value: 8980}
+      - template: templates/service-frontend-internal.yaml
+        equal: {path: "spec.ports[0].targetPort", value: 8980}
+      - template: templates/deployment-frontend.yaml
+        notContains:
+          path: spec.template.spec.containers[?(@.name == "frontend")].ports
+          content: {name: grpc-auth}
+          any: true
+
+  - it: admits no one anonymously when frontend.jwks does not
+    set:
+      <<: *both
+      frontend.jwks.allowAnonymous: false
+      frontend.jwks.issuer: https://login.example.com
+      frontend.jwks.audience: bazel
+    asserts:
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "(?s)listenAddresses: \\[':8979'\\],.*listenAddresses: \\[':8980'\\],.*jwt: .*remote: \\{"
+      - template: templates/configmaps.yaml
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        notMatchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "\\{ allow: \\{\\} \\},\\s*\\]"
+      - template: templates/services.yaml
+        documentSelector: {path: metadata.name, value: frontend-grpc}
+        equal: {path: "spec.ports[0].targetPort", value: 8980}
+      - template: templates/service-frontend-internal.yaml
+        equal: {path: "spec.ports[0].targetPort", value: 8979}
+
+  - it: leaves a write expression of your own alone
+    template: templates/configmaps.yaml
+    documentSelector: {path: metadata.name, value: buildbarn-config}
+    set:
+      <<: *both
+      frontend.executeAuthorizer.requireCanWriteToCacheExpression: authenticationMetadata.private.mine == `true`
+    asserts:
+      - matchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "expression: \"authenticationMetadata\\.private\\.mine == `true`\""
+      - notMatchRegex:
+          path: data["frontend.jsonnet"]
+          pattern: "exec:rbe"
 
   - it: refuses a replaced frontend.jsonnet
     template: templates/validate.yaml

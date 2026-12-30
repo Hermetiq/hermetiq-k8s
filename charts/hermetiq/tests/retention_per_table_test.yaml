@@ -5,7 +5,7 @@ templates:
 values:
   - ../ci-values/ci.yaml
 set:
-  images.bepNats.bootstrapTag: v1.2.2
+  images.bepNats.bootstrapTag: v1.3.0
 tests:
   - it: passes no override by default, so older images keep working
     set:
@@ -45,7 +45,7 @@ tests:
     asserts:
       - template: templates/validate.yaml
         failedTemplate:
-          errorMessage: "bootstrap.retentionPerTable needs application images 1.2.2 or later (dbadmin migrate-bootstrap --retention-table); images.bepNats.bootstrapTag=v1.2.1 is older"
+          errorMessage: "bootstrap.retentionPerTable needs application images 1.3.0 or later (dbadmin migrate-bootstrap --retention-table); images.bepNats.bootstrapTag=v1.2.1 is older"
 
   - it: refuses less than the API's PostgreSQL window while it reads BigQuery
     set:
@@ -205,7 +205,7 @@ tests:
 
   - it: refuses less than the PostgreSQL window before ClickHouse serves reads
     set:
-      images.bepNats.apiTag: v1.2.2
+      images.bepNats.apiTag: v1.3.0
       olap.clickhouse:
         enabled: true
         serveReads: false

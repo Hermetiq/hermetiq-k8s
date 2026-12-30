@@ -28,6 +28,16 @@ spec:
             matchLabels:
               app: {{ include "hermetiq-core.dashboardName" $ }}
       {{- end }}
+    {{- if include "hermetiq-core.apiKeysEnabled" . }}
+    # Buildbarn's frontend asks who an API key belongs to.
+    - ports:
+        - protocol: TCP
+          port: 50093
+      {{- with .Values.networkPolicy.ingressFrom }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
     {{- /* 8008 serves both the REST API (Service port 80) and /metrics, so it
          admits ingress callers and scrapers alike. */}}
     - ports:

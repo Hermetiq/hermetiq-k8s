@@ -1,0 +1,95 @@
+suite: API keys for builds
+templates:
+  - templates/deployment-api.yaml
+  - templates/deployment-publisher.yaml
+  - templates/services.yaml
+values:
+  - ../ci-values/ci.yaml
+tests:
+  - it: is off by default
+    asserts:
+      - template: templates/deployment-api.yaml
+        notExists: &unset
+          path: spec.template.spec.containers[*].env[?(@.name == "API_KEYS_ENABLED")]
+      - template: templates/deployment-publisher.yaml
+        notExists: *unset
+      - template: templates/deployment-api.yaml
+        notExists:
+          path: spec.template.spec.containers[*].env[?(@.name == "BUILDBARN_AUTH_GRPC_PORT")]
+      - template: templates/services.yaml
+        documentSelector: {path: metadata.name, value: grpc-api}
+        notContains:
+          path: spec.ports
+          content: {port: 50093}
+          any: true
+
+  - it: stays off with values reused from a chart without the setting
+    set:
+      apiKeys: null
+    asserts:
+      - template: templates/deployment-api.yaml
+        notExists: *unset
+
+  - it: turns keys on in the API and the publisher and opens the port to Buildbarn
+    set: &on
+      apiKeys.enabled: true
+      hosts.domainBase: example.com
+    asserts:
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "API_KEYS_ENABLED")].value
+          value: "true"
+      - template: templates/deployment-publisher.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "API_KEYS_ENABLED")].value
+          value: "true"
+      - template: templates/deployment-api.yaml
+        equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "BUILDBARN_AUTH_GRPC_PORT")].value
+          value: "50093"
+      - template: templates/deployment-api.yaml
+        contains:
+          path: spec.template.spec.containers[?(@.name == "api")].ports
+          content: {containerPort: 50093, name: buildbarn-auth, protocol: TCP}
+      - template: templates/services.yaml
+        documentSelector: {path: metadata.name, value: grpc-api}
+        contains:
+          path: spec.ports
+          content: {name: buildbarn-auth, port: 50093, targetPort: 50093, protocol: TCP}
+
+  - it: gives the credential helper this install's addresses
+    template: templates/deployment-api.yaml
+    set: *on
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "API_PUBLIC_URL")].value
+          pattern: ^https://[^/]+$
+      - matchRegex:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "MCP_SETUP_BES_ENDPOINT")].value
+          pattern: ^grpcs://
+      - matchRegex:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "MCP_SETUP_REMOTE_CACHE_ENDPOINT")].value
+          pattern: ^grpcs://
+
+  - it: sets each address once with the Entra helper, and lets api.env win
+    template: templates/deployment-api.yaml
+    set:
+      <<: *on
+      api.credentialHelper.entra.tenantId: 11111111-1111-4111-8111-111111111111
+      api.credentialHelper.entra.clientId: e0000000-0000-4000-8000-00000000000e
+      api.credentialHelper.entra.bepScope: api://bep/bep.publish
+      api.env.API_PUBLIC_URL: https://api.internal.example.com
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[?(@.name == "api")].env
+          content: {name: MCP_SETUP_BES_ENDPOINT}
+          any: true
+          count: 1
+      - contains:
+          path: spec.template.spec.containers[?(@.name == "api")].env
+          content: {name: API_PUBLIC_URL}
+          any: true
+          count: 1
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "API_PUBLIC_URL")].value
+          value: https://api.internal.example.com

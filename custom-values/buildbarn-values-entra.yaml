@@ -41,30 +41,38 @@ frontend:
         "read": contains(type(payload.roles) == 'array' && payload.roles || `[]`, 'Cache.Read'),
         "write": contains(type(payload.roles) == 'array' && payload.roles || `[]`, 'Cache.Write'),
         "execute": contains(type(payload.roles) == 'array' && payload.roles || `[]`, 'Remote.Execute')}}
+  # To accept Hermetiq API keys as well, turn this on (docs/api-keys.md).
+  # remoteAuthentication:
+  #   enabled: true
+  #   port: 8980
+  #   headers: [x-hermetiq-api-key]
+  #   endpoint:
+  #     address: grpc-api.<hermetiq-namespace>.svc.cluster.local:50093
   # `internal` marks callers of frontend-internal, such as Hermetiq. They need no
   # token, and may read but not write or execute.
+  # `scopes` comes only with an API key.
   contentAddressableStorage:
     getAuthorizer:
       mode: custom
-      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.internal == `true` || authenticationMetadata.private.read == `true`' },"
+      custom: 'jmespathExpression: { expression: "authenticationMetadata.private.internal == `true` || authenticationMetadata.private.read == `true` || contains(authenticationMetadata.private.scopes || `[]`, ''read:cache'')" },'
     findMissingAuthorizer:
       mode: custom
-      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.internal == `true` || authenticationMetadata.private.read == `true`' },"
+      custom: 'jmespathExpression: { expression: "authenticationMetadata.private.internal == `true` || authenticationMetadata.private.read == `true` || contains(authenticationMetadata.private.scopes || `[]`, ''read:cache'')" },'
     putAuthorizer:
       mode: custom
-      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.write == `true`' },"
+      custom: 'jmespathExpression: { expression: "authenticationMetadata.private.write == `true` || contains(authenticationMetadata.private.scopes || `[]`, ''write:cache'') || contains(authenticationMetadata.private.scopes || `[]`, ''write:cas'')" },'
   actionCache:
     getAuthorizer:
       mode: custom
-      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.internal == `true` || authenticationMetadata.private.read == `true`' },"
+      custom: 'jmespathExpression: { expression: "authenticationMetadata.private.internal == `true` || authenticationMetadata.private.read == `true` || contains(authenticationMetadata.private.scopes || `[]`, ''read:cache'')" },'
     putAuthorizer:
       mode: custom
-      custom: "jmespathExpression: { expression: 'authenticationMetadata.private.write == `true`' },"
+      custom: 'jmespathExpression: { expression: "authenticationMetadata.private.write == `true` || contains(authenticationMetadata.private.scopes || `[]`, ''write:cache'')" },'
   # Bazel uploads an action and its inputs before executing it, so callers
   # also need Cache.Write for remote execution to work.
   executeAuthorizer:
     mode: custom
-    custom: "jmespathExpression: { expression: 'authenticationMetadata.private.execute == `true`' },"
+    custom: 'jmespathExpression: { expression: "authenticationMetadata.private.execute == `true` || contains(authenticationMetadata.private.scopes || `[]`, ''exec:rbe'')" },'
 
 browser:
   # The browser reads the Action Cache from storage directly, so its web UI

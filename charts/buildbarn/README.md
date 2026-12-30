@@ -2018,10 +2018,20 @@ own instance name.
   are replaced. Set it to `8980`, unless the old Pods still run the removed
   [grpc-cache-proxy sidecar](#moving-off-grpc-cache-proxy). Then use the sidecar's
   port (default `50081`), never `8980`, which those Pods serve without a token.
-  The option can't be combined with `frontend.jwks`.
 - **Turning it on or off** also moves the container port behind
   `frontend-internal`, so bb-browser can fail to load commands, files and logs
   until the frontend rollout finishes.
+
+**With `frontend.jwks` on as well**, a caller with a valid token gets in without
+your service being asked. The service sees only the other requests, and a caller
+it refuses is anonymous if `frontend.jwks.allowAnonymous` is on. Ports, internal
+callers and closed reads then work as `frontend.jwks` sets them, and
+`remoteAuthentication.port` isn't used. An authorizer in
+`requireCanWriteToCache` mode with the default expression also accepts
+`private.scopes` from your service: `write:cache` for both caches, `write:cas`
+for CAS only, and `exec:rbe` for execution. This is how
+[Hermetiq API keys](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/api-keys.md)
+work next to your identity provider's tokens.
 
 ### CAS read efficiency
 
@@ -4067,7 +4077,7 @@ those settings or set `frontend.grpcCacheProxy.enabled: false`.
 Before you upgrade:
 
 1. **Get cache data from Bazel instead.** The sidecar sent cache hits and misses
-   to Hermetiq. Hermetiq 1.2.2 and later read them from the execution log that
+   to Hermetiq. Hermetiq 1.3.0 and later read them from the execution log that
    Bazel can upload with each build. Upgrade Hermetiq first, then add the Bazel
    flag; see
    [Cache-event analytics](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/README.md#cache-event-analytics).
@@ -4110,7 +4120,7 @@ failures this README describes, by symptom.
 | Browser pages that show commands, directories, files, and logs time out | A NetworkPolicy on the frontend pods does not admit the Browser pods | [Locking down the rest](#locking-down-the-rest) |
 | Uploads stall while one storage shard is unavailable | Single-copy clients can fail a whole lookup batch when it touches that shard. For replicated clients, check peer reachability and keepalive. | [High availability for storage](#high-availability-for-storage) |
 | Hermetiq shows builds but no remote-execution action data | `publisher.trustedCalCidrs` in the Hermetiq chart does not cover the worker pods | [Co-installing with the Hermetiq chart](#co-installing-with-the-hermetiq-chart) |
-| Hermetiq's cache views are empty | The builds upload no execution log, or Hermetiq is older than 1.2.2 | [Moving off grpc-cache-proxy](#moving-off-grpc-cache-proxy) |
+| Hermetiq's cache views are empty | The builds upload no execution log, or Hermetiq is older than 1.3.0 | [Moving off grpc-cache-proxy](#moving-off-grpc-cache-proxy) |
 | An upgrade stops with `frontend.grpcCacheProxy was removed` | Your values still turn on the removed sidecar | [Moving off grpc-cache-proxy](#moving-off-grpc-cache-proxy) |
 
 To report a problem, see
@@ -4131,7 +4141,7 @@ helm template buildbarn ../charts/buildbarn \
 ```
 
 CI runs `helm unittest` and every `tests/*_test.sh` in the chart validation
-step, in a container that installs `PyYAML`, `jsonnet`, `protobuf` and
+step, in a container that installs `PyYAML`, `jsonnet`, `protobuf`, `jmespath` and
 `promtool`.
 
 Before installing locally, read the repository's

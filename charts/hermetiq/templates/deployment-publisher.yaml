@@ -133,6 +133,10 @@ spec:
             MCP disabled, its default. */}}
             - name: ENFORCE_PUB_AUTHZ
               value: {{ $enforcePubAuthz | quote }}
+            {{- if include "hermetiq-core.apiKeysEnabled" . }}
+            - name: API_KEYS_ENABLED
+              value: "true"
+            {{- end }}
             - name: APP_MODE
               value: pub
             - name: HTTP_PORT

@@ -29,7 +29,7 @@ for [GKE](.claude/skills/on-prem-gke-install/SKILL.md) and
 them automatically when you run it in your clone; with another assistant, point
 it at the skill file. Check out the Hermetiq chart's release tag from the
 [Supported chart bundle](#supported-chart-bundle) (`hermetiq-v<version>`, from
-`hermetiq-v1.2.1`) so the skills, guides and starter values match the charts.
+`hermetiq-v1.3.0`) so the skills, guides and starter values match the charts.
 
 ## Contents
 
@@ -279,7 +279,7 @@ This guide uses the following chart bundle:
 
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
-| Hermetiq |       `1.2.1` |             `1.2.1` |
+| Hermetiq |       `1.3.0` |             `1.3.0` |
 | Buildbarn |       `1.3.0` |            `v1.2.2` |
 | BB Worker Operator |       `1.2.0` |            `v1.2.0` |
 
@@ -403,7 +403,8 @@ ID) when available. For Microsoft Entra ID, follow
 Buildbarn and MCP clients, and replaces the two-application setup below. Its
 Buildbarn settings require chart 1.2.0 or later. For Okta, follow
 [Okta](docs/okta.md): it covers the dashboard and builds; MCP is not yet
-covered. For a
+covered. For CI that can't get a token from your provider, see
+[API keys](docs/api-keys.md). For a
 test or evaluation deployment when a corporate IdP is not ready yet, create a
 free Auth0 developer tenant and follow the
 [Auth0 setup runbook](docs/mcp-auth0-runbook.md).
@@ -694,6 +695,12 @@ install a key first; see [Licensing](docs/licensing.md). Upgrading Buildbarn to
 limits. Storage pods restart one at a time and keep their data. If your values
 pin image tags or digests from 1.2.0, remove them.
 
+**From Hermetiq 1.2.1 to 1.3.0.** Cache hits and misses now come from Bazel's
+execution log, so builds have to upload one; see
+[Cache-event analytics](charts/hermetiq/README.md#cache-event-analytics). If you
+upgrade with `--reuse-values`, switch to `--reset-then-reuse-values`, or the
+upgrade stops. If your values pin image tags or digests from 1.2.1, remove them.
+
 **From BB Worker Operator 1.1.0 to 1.2.0.** [Apply both CRDs](charts/bb-worker-operator/README.md#crd-lifecycle)
 before upgrading. The default local CAS index grows from 200 MiB to 1 GiB.
 Check worker storage capacity and plan for generated-config pools to roll.
@@ -706,7 +713,7 @@ digests from 1.2.1, remove them.
 If your values turn on `frontend.grpcCacheProxy`, the upgrade stops, because
 1.3.0 removed that sidecar. Read
 [Moving off grpc-cache-proxy](charts/buildbarn/README.md#moving-off-grpc-cache-proxy)
-first: it covers cache analytics, which need Hermetiq 1.2.2, and sign-in.
+first: it covers cache analytics, which need Hermetiq 1.3.0, and sign-in.
 
 The upgrade also turns on three features, unless your values set them:
 [two copies of every cached item](docs/buildbarn-storage-high-availability.md),

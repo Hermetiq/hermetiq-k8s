@@ -1202,7 +1202,12 @@ frontend:
   # authenticated client do everything. Set them to `custom` to check the
   # metadata your service returns, and leave `internal` out of the write and
   # execute ones. See the README's
-  # "Authentication with your own service". Can't be combined with jwks.
+  # "Authentication with your own service".
+  #
+  # With jwks also enabled, a valid token is enough and the service is asked only
+  # about requests without one. Ports stay as jwks sets them, and `port` is not
+  # used. This is how Hermetiq API keys work next to your identity provider's
+  # tokens: see docs/api-keys.md.
   remoteAuthentication:
     enabled: false
     # Container port that frontend-grpc sends clients to. The Service port stays

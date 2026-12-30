@@ -886,6 +886,69 @@ without a token.
 {{- if and $jwks.enabled (eq (toString $jwks.allowAnonymous) "false") .Values.frontend.internalService.enabled (not (index (default (dict) .Values.configOverrides) "frontend.jsonnet")) -}}true{{- end -}}
 {{- end -}}
 
+{{/* Whether your service authenticates every client, so clients get a port of
+their own. Together with frontend.jwks it only covers what the JWT check
+refuses, and frontend.jwks decides the ports. */}}
+{{- define "buildbarn.frontendRemoteClients" -}}
+{{- if and .Values.frontend.remoteAuthentication.enabled (not .Values.frontend.jwks.enabled) -}}true{{- end -}}
+{{- end -}}
+
+{{/* Buildbarn's remote authentication policy. */}}
+{{- define "buildbarn.frontendRemotePolicy" -}}
+{{- $remote := .Values.frontend.remoteAuthentication -}}
+remote: {
+  headers: {{ $remote.headers | toJson }},
+  endpoint: {{ $remote.endpoint | toJson }},
+  maximumCacheSize: {{ int64 $remote.maximumCacheSize }},
+  cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+},
+{{- end -}}
+
+{{/* Authentication policy with frontend.jwks: the token, then your service if it
+is on, then anonymous if allowed. The first one that accepts a caller decides
+its metadata. */}}
+{{- define "buildbarn.frontendJwksPolicy" -}}
+{{- $remote := .Values.frontend.remoteAuthentication.enabled -}}
+{{- $anonymous := ne (toString .Values.frontend.jwks.allowAnonymous) "false" -}}
+{{- if or $remote $anonymous -}}
+any: {
+  policies: [
+    {
+      {{ include "buildbarn.frontendJwtPolicy" . | nindent 6 | trim }}
+    },
+    {{- if $remote }}
+    {
+      {{ include "buildbarn.frontendRemotePolicy" . | nindent 6 | trim }}
+    },
+    {{- end }}
+    {{- if $anonymous }}
+    { allow: {} },
+    {{- end }}
+  ],
+},
+{{- else -}}
+{{ include "buildbarn.frontendJwtPolicy" . }}
+{{- end -}}
+{{- end -}}
+
+{{/* Expression for an authorizer in requireCanWriteToCache mode. With both
+frontend.jwks and remoteAuthentication, the default expression also accepts the
+scopes Hermetiq returns for an API key. An expression of your own is used as it
+is. Args: dict "root" $ "expression" <string> "scopes" <list>. */}}
+{{- define "buildbarn.frontendWriteExpression" -}}
+{{- $default := "authenticationMetadata.private.canWriteToCache == `true`" -}}
+{{- $frontend := .root.Values.frontend -}}
+{{- if and $frontend.jwks.enabled $frontend.remoteAuthentication.enabled (eq (trim .expression) $default) -}}
+{{- $terms := list $default -}}
+{{- range .scopes -}}
+{{- $terms = append $terms (printf "contains(authenticationMetadata.private.scopes || `[]`, '%s')" .) -}}
+{{- end -}}
+{{- join " || " $terms | quote -}}
+{{- else -}}
+{{- .expression | quote -}}
+{{- end -}}
+{{- end -}}
+
 {{/* Buildbarn's JWT authentication policy. */}}
 {{- define "buildbarn.frontendJwtPolicy" -}}
 jwt: {
@@ -921,11 +984,11 @@ Container port for in-cluster callers of the frontend. When every client must
 authenticate, clients own 8980, so these callers get a port of their own.
 */}}
 {{- define "buildbarn.frontendInternalTargetPort" -}}
-{{- if or .Values.frontend.remoteAuthentication.enabled (include "buildbarn.frontendJwtClients" .) }}8979{{ else }}8980{{ end -}}
+{{- if or (include "buildbarn.frontendRemoteClients" .) (include "buildbarn.frontendJwtClients" .) }}8979{{ else }}8980{{ end -}}
 {{- end -}}
 
 {{- define "buildbarn.frontendGrpcTargetPort" -}}
-{{- if .Values.frontend.remoteAuthentication.enabled -}}
+{{- if include "buildbarn.frontendRemoteClients" . -}}
 {{- .Values.frontend.remoteAuthentication.port -}}
 {{- else -}}
 8980

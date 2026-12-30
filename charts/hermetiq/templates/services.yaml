@@ -45,6 +45,14 @@ spec:
       port: 5150
       targetPort: 5150
       protocol: TCP
+    {{- if include "hermetiq-core.apiKeysEnabled" . }}
+    # Buildbarn's frontend asks here who an API key belongs to. Callers need no
+    # login, so never route this port outside the cluster.
+    - name: buildbarn-auth
+      port: 50093
+      targetPort: 50093
+      protocol: TCP
+    {{- end }}
 ---
 apiVersion: v1
 kind: Service
