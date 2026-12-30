@@ -13,7 +13,13 @@ annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
     - kind: changed
-      description: "The storage, scheduler, worker and runner installer images default to Hermetiq's signed v1.2.2 release, with fixes for persistent workers and scheduler handover. Upgrading restarts the storage, scheduler, frontend and worker pods once"
+      description: "The storage, scheduler, worker and runner installer images default to Hermetiq's signed v1.2.2 release. Upgrading restarts the storage, scheduler, frontend and worker pods once"
+    - kind: added
+      description: "Buck2 actions that ask for a persistent worker now run in one, on pools with persistent workers turned on. Before v1.2.2 they ran as ordinary actions"
+    - kind: fixed
+      description: "Scheduler handover no longer loses the state of running builds if the new scheduler loses its connection to the old one during the switch. Workers that are shutting down also get no new actions after a handover, once both schedulers run v1.2.2"
+    - kind: fixed
+      description: "On Linux, stopping a persistent worker also stops child processes that left its process group, and their memory counts toward the persistent worker memory limit. Input paths sent to a persistent worker are now relative to the action's working directory, as Bazel's worker protocol defines"
     - kind: added
       description: "Frontend autoscaling can now treat open execution streams separately from cache traffic. Use keda.frontend.prometheusTriggers to select signals and scaleDownStabilizationWindowSeconds to keep warm caches between builds. Existing scaling defaults are unchanged."
     - kind: fixed
