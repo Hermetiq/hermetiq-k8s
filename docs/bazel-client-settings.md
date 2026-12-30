@@ -228,6 +228,9 @@ issues machine tokens that live less than 30 minutes, set
 `--credential_helper_cache_duration` below that lifetime, or Bazel sends an
 expired token and the build event upload fails.
 
+A helper that returns a Hermetiq API key needs no such setting. Run
+`bazel shutdown` after changing the key. See [API keys](api-keys.md).
+
 ## Starting point
 
 ```bazelrc

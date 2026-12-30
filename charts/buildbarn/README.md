@@ -2018,10 +2018,20 @@ own instance name.
   are replaced. Set it to `8980`, unless the old Pods still run the removed
   [grpc-cache-proxy sidecar](#moving-off-grpc-cache-proxy). Then use the sidecar's
   port (default `50081`), never `8980`, which those Pods serve without a token.
-  The option can't be combined with `frontend.jwks`.
 - **Turning it on or off** also moves the container port behind
   `frontend-internal`, so bb-browser can fail to load commands, files and logs
   until the frontend rollout finishes.
+
+**With `frontend.jwks` on as well**, a caller with a valid token gets in without
+your service being asked. The service sees only the other requests, and a caller
+it refuses is anonymous if `frontend.jwks.allowAnonymous` is on. Ports, internal
+callers and closed reads then work as `frontend.jwks` sets them, and
+`remoteAuthentication.port` isn't used. An authorizer in
+`requireCanWriteToCache` mode with the default expression also accepts
+`private.scopes` from your service: `write:cache` for both caches, `write:cas`
+for CAS only, and `exec:rbe` for execution. This is how
+[Hermetiq API keys](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/api-keys.md)
+work next to your identity provider's tokens.
 
 ### CAS read efficiency
 
@@ -4131,7 +4141,7 @@ helm template buildbarn ../charts/buildbarn \
 ```
 
 CI runs `helm unittest` and every `tests/*_test.sh` in the chart validation
-step, in a container that installs `PyYAML`, `jsonnet`, `protobuf` and
+step, in a container that installs `PyYAML`, `jsonnet`, `protobuf`, `jmespath` and
 `promtool`.
 
 Before installing locally, read the repository's

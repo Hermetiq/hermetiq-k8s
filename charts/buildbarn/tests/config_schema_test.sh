@@ -16,6 +16,7 @@ import sys
 import tempfile
 
 import _jsonnet
+import jmespath
 import yaml
 from google.protobuf import descriptor_pb2, descriptor_pool, json_format, message_factory
 
@@ -986,6 +987,47 @@ configs = render_and_validate("remote-authentication-only", value_files=[ci_valu
 policies = [list(server["authenticationPolicy"]) for server in configs["frontend.jsonnet"]["grpcServers"]]
 assert policies == [["remote"]], policies
 print("PASS remote-authentication-only: no port skips authentication without the internal Service")
+
+# 16. Hermetiq API keys next to the identity provider's tokens (docs/api-keys.md),
+# with the Entra and Okta starter values.
+guide = (repo_root / "docs" / "api-keys.md").read_text().split("## Accept keys in Buildbarn", 1)[1]
+api_keys = yaml.safe_load(guide.split("```yaml\n", 1)[1].split("```", 1)[0])
+key_scopes = {
+    "full": ["write:bep", "read:cache", "write:cache", "exec:rbe"],
+    "read-only": ["write:bep", "read:cache", "write:cas"],
+}
+for name, anonymous in (("entra", False), ("okta", True)):
+    label = f"api-keys-{name}"
+    configs = render_and_validate(
+        label, value_files=[base_values, repo_root / "custom-values" / f"buildbarn-values-{name}.yaml"], inline_overrides=api_keys,
+    )
+    frontend = configs["frontend.jsonnet"]
+    clients = frontend["grpcServers"][-1]
+    assert clients["listenAddresses"] == [":8980"], clients
+    policies = clients["authenticationPolicy"]["any"]["policies"]
+    assert [list(policy)[0] for policy in policies] == ["jwt", "remote"] + ["allow"] * anonymous, policies
+    assert policies[1]["remote"]["headers"] == ["x-hermetiq-api-key"], policies
+
+    def permits(authorizer, metadata):
+        if "allow" in authorizer:
+            return True
+        return bool(jmespath.search(authorizer["jmespathExpression"]["expression"], {"authenticationMetadata": {"private": metadata}}))
+
+    cas, ac = frontend["contentAddressableStorageServer"], frontend["actionCache"]
+    for key, scopes in key_scopes.items():
+        full = key == "full"
+        for what, authorizer, expected in (
+            ("CAS get", cas["getAuthorizer"], True),
+            ("CAS find missing", cas["findMissingAuthorizer"], True),
+            ("CAS put", cas["putAuthorizer"], True),
+            ("AC get", ac["getAuthorizer"], True),
+            ("AC put", ac["putAuthorizer"], full),
+            ("execute", frontend["executeAuthorizer"], full),
+        ):
+            assert permits(authorizer, {"project": "p", "scopes": scopes}) == expected, (label, key, what)
+            if what in ("CAS put", "AC put", "execute"):
+                assert not permits(authorizer, {}), (label, "no permission", what)
+    print(f"PASS {label}: keys get their own permissions beside provider tokens")
 
 print("All Buildbarn Jsonnet configurations validated against protobuf descriptors.")
 PY

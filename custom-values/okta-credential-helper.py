@@ -7,7 +7,8 @@ three constants below for your installation (docs/okta.md in hermetiq-k8s).
 
 Run `login` once per machine and approve the displayed code in a browser, or
 `login-browser` to sign in through a browser on this machine. Bazel invokes
-`get` without user interaction. Only Python's standard library is required.
+`get` without user interaction. In CI, set HERMETIQ_API_KEY to a Hermetiq API key
+instead of signing in. Only Python's standard library is required.
 """
 
 import base64
@@ -19,6 +20,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import secrets
 import stat
 import sys
@@ -50,6 +52,7 @@ LOGIN_TIMEOUT_SECONDS = 180
 # last an hour: refresh once fewer than 40 minutes remain, which leaves 10
 # minutes of margin over the default cache.
 REFRESH_BEFORE_SECONDS = 40 * 60
+API_KEY = re.compile(r"hmq_[0-9a-f]{32}_[0-9a-f]{64}")
 
 
 class HelperError(Exception):
@@ -334,6 +337,14 @@ def get():
     uri = urlparse(uri_value) if isinstance(uri_value, str) else None
     if uri is None or uri.scheme not in ("grpcs", "https") or uri.hostname not in ALLOWED_HOSTS:
         raise HelperError("This helper only provides credentials for the hosts in ALLOWED_HOSTS")
+    api_key = os.environ.get("HERMETIQ_API_KEY", "").strip()
+    if api_key:
+        # Never fall back from a bad key: the job would use another credential.
+        if not API_KEY.fullmatch(api_key):
+            raise HelperError("HERMETIQ_API_KEY isn't a complete Hermetiq API key; copy the whole key, which starts with hmq_")
+        json.dump({"headers": {"x-hermetiq-api-key": [api_key]}}, sys.stdout)
+        sys.stdout.write("\n")
+        return
     path = credential_path()
     with credential_lock(path):
         credentials = read_credentials(path)

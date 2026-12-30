@@ -74,7 +74,7 @@ spec:
               name: grpc-internal
             {{- end }}
             {{- with .Values.frontend.remoteAuthentication }}
-            {{- if .enabled }}
+            {{- if include "buildbarn.frontendRemoteClients" $ }}
             {{- if ne (int .port) 8980 }}
             - containerPort: {{ int .port }}
               protocol: TCP

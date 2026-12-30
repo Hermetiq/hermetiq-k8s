@@ -166,6 +166,11 @@ spec:
             - containerPort: 5150
               name: mcp-http
               protocol: TCP
+            {{- if include "hermetiq-core.apiKeysEnabled" . }}
+            - containerPort: 50093
+              name: buildbarn-auth
+              protocol: TCP
+            {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ include "hermetiq-core.sharedEnvName" . }}
@@ -255,6 +260,7 @@ spec:
             - name: MCP_SCOPES_SUPPORTED
               value: {{ join "," . | quote }}
             {{- end }}
+            {{- $entra := false }}
             {{- with (.Values.api.credentialHelper | default dict).entra }}
             {{- /* Any field opts in, as on the server, so a partial block fails
             here instead of silently leaving the helper off. */}}
@@ -271,18 +277,31 @@ spec:
             - name: CREDENTIAL_HELPER_ENTRA_BUILDBARN_SCOPE
               value: {{ . | quote }}
             {{- end }}
-            {{- if not (hasKey ($.Values.api.env | default dict) "MCP_SETUP_BES_ENDPOINT") }}
-            - name: MCP_SETUP_BES_ENDPOINT
-              value: {{ printf "grpcs://%s" (include "hermetiq-core.bepGrpcHost" $) | quote }}
-            {{- end }}
-            {{- $cache := include "hermetiq-core.dashboardRemoteCacheUrl" $ }}
-            {{- if and .buildbarnScope (not $cache) (not (hasKey ($.Values.api.env | default dict) "MCP_SETUP_REMOTE_CACHE_ENDPOINT")) }}
+            {{- $entra = true }}
+            {{- if and .buildbarnScope (not (include "hermetiq-core.dashboardRemoteCacheUrl" $)) (not (hasKey ($.Values.api.env | default dict) "MCP_SETUP_REMOTE_CACHE_ENDPOINT")) }}
             {{- fail "api.credentialHelper.entra.buildbarnScope needs the Buildbarn frontend address: set dashboard.remoteCacheUrl or hosts.domainBase" }}
             {{- end }}
-            {{- if and $cache (not (hasKey ($.Values.api.env | default dict) "MCP_SETUP_REMOTE_CACHE_ENDPOINT")) }}
-            - name: MCP_SETUP_REMOTE_CACHE_ENDPOINT
-              value: {{ $cache | quote }}
             {{- end }}
+            {{- end }}
+            {{- $apiKeys := include "hermetiq-core.apiKeysEnabled" . }}
+            {{- if $apiKeys }}
+            {{- if not (or (include "hermetiq-core.dashboardRemoteCacheUrl" .) (hasKey (.Values.api.env | default dict) "MCP_SETUP_REMOTE_CACHE_ENDPOINT")) }}
+            {{- fail "apiKeys.enabled needs the Buildbarn frontend address: set dashboard.remoteCacheUrl or hosts.domainBase" }}
+            {{- end }}
+            # API keys for builds. Buildbarn asks the sign-in port about them.
+            - name: API_KEYS_ENABLED
+              value: "true"
+            - name: BUILDBARN_AUTH_GRPC_PORT
+              value: "50093"
+            {{- if not (hasKey (.Values.api.env | default dict) "API_PUBLIC_URL") }}
+            # Where the credential helper's check command tests a key.
+            - name: API_PUBLIC_URL
+              value: {{ printf "https://%s" (include "hermetiq-core.apiHost" .) | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if or $entra $apiKeys }}
+            {{- with (include "hermetiq-core.credentialHelperEndpointEnv" . | trim) }}
+            {{- . | nindent 12 }}
             {{- end }}
             {{- end }}
             - name: MCP_PROTO_INTEL_TOOLS_ENABLED

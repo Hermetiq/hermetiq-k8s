@@ -2190,6 +2190,13 @@
         }
       }
     },
+    "apiKeys": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean", "description": "Let projects use API keys for builds."}
+      }
+    },
     "authorization": {
       "type": "object",
       "additionalProperties": false,

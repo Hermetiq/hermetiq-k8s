@@ -1382,7 +1382,8 @@ networkPolicy:
   # allow ingress to those service ports from any source while still blocking
   # unexposed container ports. Besides your Gateway or ingress controller,
   # include the Buildbarn worker pods: they send completed-action logs to
-  # bep-nats-pub.
+  # bep-nats-pub. With apiKeys.enabled, include the Buildbarn frontend pods too:
+  # they ask grpc-api about API keys on port 50093.
   ingressFrom: []
   # Optional list of NetworkPolicyPeer entries allowed to scrape /metrics and
   # health endpoints on port 8008 (grpc-api, bep-nats-pub, bep-nats-sub-*).
@@ -1629,6 +1630,16 @@ api:
   podDisruptionBudget:
     enabled: true
     maxUnavailable: 1
+
+# API keys for builds. When enabled, people with the Builder role and the
+# service accounts created on a project's Users page can have keys (hmq_...) for
+# build events, the remote cache and remote execution. A project admin can turn
+# them off for one project. grpc-api then also listens on port 50093, inside the
+# cluster only, so that Buildbarn can ask about a key. The Buildbarn chart needs
+# frontend.remoteAuthentication for that; see docs/api-keys.md. Requires Hermetiq
+# images v1.2.2 or later.
+apiKeys:
+  enabled: false
 
 # Project authorization policy for API and publisher. Enforcement is enabled
 # by default; publisher.env.ENFORCE_PUB_AUTHZ controls publisher enforcement only.

@@ -9,6 +9,29 @@ tests:
       - hasDocuments:
           count: 0
 
+  - it: lets Buildbarn ask about API keys only when they are on
+    set:
+      networkPolicy.enabled: true
+      apiKeys.enabled: true
+      networkPolicy.ingressFrom: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: buildbarn}}}]
+    documentSelector: {path: metadata.name, value: grpc-api}
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            ports: [{protocol: TCP, port: 50093}]
+            from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: buildbarn}}}]
+
+  - it: keeps the API key port closed by default
+    set:
+      networkPolicy.enabled: true
+    documentSelector: {path: metadata.name, value: grpc-api}
+    asserts:
+      - notContains:
+          path: spec.ingress
+          content: {ports: [{protocol: TCP, port: 50093}]}
+          any: true
+
   - it: restricts web-ui ingress to oauth2-proxy port 8888 when dashboard oauth2Proxy is enabled
     set:
       networkPolicy.enabled: true

@@ -3220,6 +3220,15 @@ identity settings. The
 [Auth0 runbook](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/mcp-auth0-runbook.md)
 is a worked IdP example.
 
+### API keys for builds
+
+`apiKeys.enabled: true` lets projects use Hermetiq API keys for build events,
+the remote cache and remote execution, next to your identity provider's tokens.
+It is off by default. It also adds service accounts to each project's Users
+page, and opens port 50093 on `grpc-api` inside the cluster, where Buildbarn asks
+about a key. The Buildbarn chart needs matching settings: see
+[API keys](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/api-keys.md).
+
 ### Admin access
 
 Installation administrators manage access across Hermetiq. With the default
