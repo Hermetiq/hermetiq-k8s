@@ -4019,7 +4019,7 @@ Cache views and the MCP cache tools are always on. `app.cacheEventsEnabled` was
 removed, so delete it from your values.
 
 Until Hermetiq 1.2.2, cache events came from the Buildbarn chart's
-grpc-cache-proxy sidecar. Buildbarn chart 1.2.2 removed it; see
+grpc-cache-proxy sidecar. Buildbarn chart 1.3.0 removed it; see
 [Moving off grpc-cache-proxy](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/README.md#moving-off-grpc-cache-proxy).
 
 ### Remove the old cache event streams

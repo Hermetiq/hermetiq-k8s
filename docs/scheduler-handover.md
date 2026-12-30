@@ -11,7 +11,7 @@ and a build with few retries can fail. Two features avoid that:
   routing without a restart.
 
 Both are on by default with the chart's scheduler image: reload from chart
-1.2.1, handover from chart 1.2.2. You can use either on its own.
+1.2.1, handover from chart 1.3.0. You can use either on its own.
 
 > **Images.** The chart's default scheduler image, Hermetiq's `bb-scheduler`,
 > supports both; upstream's does not. Handover also needs Hermetiq's
@@ -33,7 +33,7 @@ Those actions finished without retries, and each ran once.
 
 ## Turn it on
 
-From chart 1.2.2 there is nothing to set. You need Kubernetes 1.30 or later and
+From chart 1.3.0 there is nothing to set. You need Kubernetes 1.30 or later and
 the chart's scheduler image, or your own build of Hermetiq's. The chart then
 runs two scheduler Pods, on different nodes where it can: one leads, and the
 other forwards requests to it and stands by.
@@ -60,7 +60,7 @@ scheduler:
 
 **Do the first upgrade while no builds are running.** A scheduler without
 handover can't pass on its queue, so the upgrade that turns it on, such as the
-one to chart 1.2.2, loses it. The same applies if you later turn handover off.
+one to chart 1.3.0, loses it. The same applies if you later turn handover off.
 
 Don't raise `scheduler.replicas` without handover. Each Pod would keep its own
 queue, and clients and workers would be split between them.

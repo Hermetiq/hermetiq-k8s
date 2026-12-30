@@ -280,7 +280,7 @@ This guide uses the following chart bundle:
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
 | Hermetiq |       `1.2.1` |             `1.2.1` |
-| Buildbarn |       `1.2.2` |            `v1.2.2` |
+| Buildbarn |       `1.3.0` |            `v1.2.2` |
 | BB Worker Operator |       `1.2.0` |            `v1.2.0` |
 
 Buildbarn `v1.2.2` is built from Hermetiq's forks of
@@ -698,17 +698,17 @@ pin image tags or digests from 1.2.0, remove them.
 before upgrading. The default local CAS index grows from 200 MiB to 1 GiB.
 Check worker storage capacity and plan for generated-config pools to roll.
 
-**From Buildbarn 1.2.1 to 1.2.2.** Upgrading restarts the Buildbarn storage,
+**From Buildbarn 1.2.1 to 1.3.0.** Upgrading restarts the Buildbarn storage,
 scheduler, frontend and worker pods once, for their new images. Storage pods
 restart one at a time and keep their data. If your values pin image tags or
 digests from 1.2.1, remove them.
 
 If your values turn on `frontend.grpcCacheProxy`, the upgrade stops, because
-1.2.2 removed that sidecar. Read
+1.3.0 removed that sidecar. Read
 [Moving off grpc-cache-proxy](charts/buildbarn/README.md#moving-off-grpc-cache-proxy)
 first: it covers cache analytics, which need Hermetiq 1.2.2, and sign-in.
 
-It also turns on three features, unless your values set them:
+The upgrade also turns on three features, unless your values set them:
 [two copies of every cached item](docs/buildbarn-storage-high-availability.md),
 [scheduler handover](docs/scheduler-handover.md) with a second scheduler pod,
 and [background learning](docs/iscc-size-classes.md#background-learning) for

@@ -234,8 +234,8 @@
                 "required": ["drainDelaySeconds"],
                 "properties": {
                   "drainDelaySeconds": {"type": "integer", "minimum": 1},
-                  "rpcGracePeriodSeconds": {"description": "Unused since chart 1.2.2, still accepted from older values"},
-                  "eventDrainTimeoutSeconds": {"description": "Unused since chart 1.2.2, still accepted from older values"}
+                  "rpcGracePeriodSeconds": {"description": "Unused since chart 1.3.0, still accepted from older values"},
+                  "eventDrainTimeoutSeconds": {"description": "Unused since chart 1.3.0, still accepted from older values"}
                 }
               },
               "podAntiAffinity": {"type": "object", "properties": {"enabled": {"type": "boolean"}}},

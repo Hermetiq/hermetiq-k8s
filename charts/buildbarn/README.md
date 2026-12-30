@@ -467,8 +467,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/buildbarn --version 1.2.2
-helm show readme oci://ghcr.io/hermetiq/buildbarn --version 1.2.2
+helm show values oci://ghcr.io/hermetiq/buildbarn --version 1.3.0
+helm show readme oci://ghcr.io/hermetiq/buildbarn --version 1.3.0
 ```
 
 ## Install
@@ -499,7 +499,7 @@ values where they differ from the starter.
 
    ```bash
    helm template buildbarn oci://ghcr.io/hermetiq/buildbarn \
-     --version 1.2.2 \
+     --version 1.3.0 \
      --namespace hermetiq \
      --values buildbarn-values.yaml > /tmp/buildbarn.yaml
    ```
@@ -511,7 +511,7 @@ values where they differ from the starter.
    ```bash
    helm upgrade --install --namespace hermetiq buildbarn \
      oci://ghcr.io/hermetiq/buildbarn \
-     --version 1.2.2 \
+     --version 1.3.0 \
      --values buildbarn-values.yaml \
      --dry-run=server > /dev/null
    ```
@@ -523,7 +523,7 @@ After the Hermetiq chart and worker operator are installed, install Buildbarn:
 ```bash
 helm upgrade --install --namespace hermetiq buildbarn \
   oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.2.2 \
+  --version 1.3.0 \
   --values buildbarn-values.yaml
 ```
 
@@ -690,7 +690,7 @@ values model:
 ```bash
 helm upgrade --install --namespace hermetiq buildbarn \
   oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.2.2 \
+  --version 1.3.0 \
   --values buildbarn-values.yaml \
   --set-file 'configOverrides.frontend\.jsonnet'=./my-frontend.jsonnet
 ```
@@ -1644,7 +1644,7 @@ rolls the storage pods.
 ### High availability for storage
 
 **Values:** `storage.replication`, `storage.failureDomain`. On by default from
-chart 1.2.2.
+chart 1.3.0.
 
 The frontend, scheduler and workers write every item to two storage pods. If one pod is down, these clients can
 read items present on the other pod and continue writing there. Clients place
@@ -2281,7 +2281,7 @@ covers turning these features on, checking them, and troubleshooting. This
 section lists what the chart requires.
 
 Both are on by default with the chart's scheduler image; handover is from chart
-1.2.2. `scheduler.handover.enabled` is `auto`: off with upstream's scheduler
+1.3.0. `scheduler.handover.enabled` is `auto`: off with upstream's scheduler
 image or `cdcCompatibleFork: false`, with a `configOverrides` entry for
 `scheduler.jsonnet`, with `scheduler.automountServiceAccountToken: false`, and
 with `security.grpcMtls`, where it needs a name on the scheduler's certificate
@@ -4059,7 +4059,7 @@ PersistentVolumeClaims are among them: `helm uninstall` keeps every claim the
 
 ### Moving off grpc-cache-proxy
 
-Chart 1.2.2 removed the optional `grpc-cache-proxy` sidecar on the frontend, set
+Chart 1.3.0 removed the optional `grpc-cache-proxy` sidecar on the frontend, set
 under `frontend.grpcCacheProxy` and `images.grpcCacheProxy`. If you never turned
 it on, there is nothing to do. If you did, the upgrade stops until you remove
 those settings or set `frontend.grpcCacheProxy.enabled: false`.

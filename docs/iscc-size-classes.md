@@ -359,7 +359,7 @@ second run is on class 2 to get one, and its later runs go as in step 4.
 
 ## Background learning
 
-Background learning is on by default from chart 1.2.2, wherever size class
+Background learning is on by default from chart 1.3.0, wherever size class
 analysis is. Without it, the only timing the analyzer
 gets for a new action on a smaller class is the first trial, so an action that
 takes longer than the trial's time limit stays on the largest class.

@@ -2,7 +2,7 @@
 
 Hermetiq's fork of bb-storage lets storage clients write each item to two
 shards and use the surviving copy while one shard is unavailable. The chart
-turns this on by default from version 1.2.2. When the ring spans multiple zones and clients know
+turns this on by default from version 1.3.0. When the ring spans multiple zones and clients know
 each shard's zone, they select homes in different zones.
 
 A rolling restart preserves access to a cached item when at least one of its
