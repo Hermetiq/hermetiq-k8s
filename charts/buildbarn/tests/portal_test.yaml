@@ -120,6 +120,9 @@ tests:
           pattern: "contentAddressableStorageServer: \\{\\n    contentAddressableStorage: common\\.blobstore\\.contentAddressableStorage,"
       - matchRegex:
           path: data["portal.jsonnet"]
+          pattern: "sweepPeriod: '3600s',"
+      - matchRegex:
+          path: data["portal.jsonnet"]
           pattern: "graphqlApiServiceConfiguration: \\{\\n    readAuthorizer: \\{ allow: \\{\\} \\},"
       - matchRegex:
           path: data["portal.jsonnet"]

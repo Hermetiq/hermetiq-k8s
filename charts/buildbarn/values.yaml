@@ -2009,6 +2009,7 @@ portal:
     invocationMetadataExtractor: {}
     cleanup:
       cleanupInterval: 60s
+      sweepPeriod: 3600s # 1 hour
       invocationMessageTimeout: 1800s
       invocationRetention: 604800s # 7 days
   # Settings injected into the embedded web UI when it serves index.html.

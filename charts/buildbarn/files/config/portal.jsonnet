@@ -20,6 +20,7 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "p
     },
     cleanupConfiguration: {
       cleanupInterval: '{{ .Values.portal.bes.cleanup.cleanupInterval }}',
+      sweepPeriod: '{{ default "3600s" .Values.portal.bes.cleanup.sweepPeriod }}',
       invocationMessageTimeout: '{{ .Values.portal.bes.cleanup.invocationMessageTimeout }}',
       invocationRetention: '{{ .Values.portal.bes.cleanup.invocationRetention }}',
     },
