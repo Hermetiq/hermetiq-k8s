@@ -30,7 +30,7 @@
 {{/* The sidecar could be what authenticated clients, so dropping it silently
      could leave the cache open. */}}
 {{- if (default (dict) .Values.frontend.grpcCacheProxy).enabled -}}
-{{- fail "frontend.grpcCacheProxy was removed in chart 1.3.0: remove it from your values, or set frontend.grpcCacheProxy.enabled=false. Hermetiq 1.2.2 and later read cache hits and misses from Bazel's execution log instead. If the sidecar authenticated your clients (enforceAuth=true), set up frontend.jwks or frontend.remoteAuthentication in the same upgrade: without one, anyone who can reach the frontend can use the cache. See \"Moving off grpc-cache-proxy\" in the chart README" -}}
+{{- fail "frontend.grpcCacheProxy was removed in chart 1.3.0: remove it from your values, or set frontend.grpcCacheProxy.enabled=false. Hermetiq 1.3.0 and later read cache hits and misses from Bazel's execution log instead. If the sidecar authenticated your clients (enforceAuth=true), set up frontend.jwks or frontend.remoteAuthentication in the same upgrade: without one, anyone who can reach the frontend can use the cache. See \"Moving off grpc-cache-proxy\" in the chart README" -}}
 {{- end -}}
 {{- $minimumGrace := add .Values.frontend.shutdown.drainDelaySeconds 15 -}}
 {{- if lt (int .Values.frontend.terminationGracePeriodSeconds) (int $minimumGrace) -}}

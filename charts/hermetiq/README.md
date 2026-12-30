@@ -117,6 +117,7 @@ How this README is organized:
   - [Optional SCIM provisioning](#optional-scim-provisioning)
   - [Completed Action Logger trust](#completed-action-logger-trust)
   - [MCP authentication](#mcp-authentication)
+  - [API keys for builds](#api-keys-for-builds)
   - [Admin access](#admin-access)
   - [Optional Helm-managed administrator roster](#optional-helm-managed-administrator-roster)
   - [Dashboard sign-in](#dashboard-sign-in)
@@ -532,8 +533,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.2.1
-helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.2.1
+helm show values oci://ghcr.io/hermetiq/hermetiq --version 1.3.0
+helm show readme oci://ghcr.io/hermetiq/hermetiq --version 1.3.0
 ```
 
 ## Install
@@ -597,7 +598,7 @@ values where they differ from the starter.
 
    ```bash
    helm template hmq oci://ghcr.io/hermetiq/hermetiq \
-     --version 1.2.1 \
+     --version 1.3.0 \
      --namespace hermetiq \
      --values hermetiq-values.yaml > /dev/null
    ```
@@ -609,7 +610,7 @@ Install the pinned OCI release:
 ```bash
 helm upgrade --install --namespace hermetiq hmq \
   oci://ghcr.io/hermetiq/hermetiq \
-  --version 1.2.1 \
+  --version 1.3.0 \
   --values hermetiq-values.yaml
 ```
 
@@ -1076,7 +1077,7 @@ certificate, bucket and Secret key with your installation's values:
 | `dashboardUrl` | Grafana dashboard URL |
 | `storeSuccessfulActionsFromBepEnabled` | Store every action of a build, from build events and from the trace profile, not only failed ones; default `false`. See [Per-action detail without remote execution](#per-action-detail-without-remote-execution). |
 | `completedActionLogEnabled` | Enable completed-action logs; default `true` |
-| `cacheEventsEnabled` | Has no effect from Hermetiq 1.2.2. Still accepted, so existing files keep working |
+| `cacheEventsEnabled` | Has no effect from Hermetiq 1.3.0. Still accepted, so existing files keep working |
 | `outputFilesEnabled` | Enable output files; default `false` |
 | `mcpEnabled` | Enable MCP access; default `true` |
 | `artifactStorage` | Artifact storage configuration; see the fields below |
@@ -1284,7 +1285,7 @@ its passing tests and no failures.
   below 7 days and then removed it from the list, list it again with at least
   7 days, and wait until PostgreSQL holds that many, before you turn on
   BigQuery or ClickHouse reads.
-- **Images:** needs `images.bepNats.bootstrapTag` 1.2.2 or later.
+- **Images:** needs `images.bepNats.bootstrapTag` 1.3.0 or later.
 
 `bootstrap.retentionDays` is what sets the database's disk: see Database
 disk in the
@@ -2338,7 +2339,7 @@ Each of the first three has a dead-letter stream (`BEP_DLQ_STREAM`,
 for actions.
 
 Hermetiq 1.2.1 and earlier also create a `CACHE_EVENTS_<i>` stream per partition
-and `CACHE_DLQ_STREAM`. Nothing uses them from 1.2.2; see
+and `CACHE_DLQ_STREAM`. Nothing uses them from 1.3.0; see
 [Remove the old cache event streams](#remove-the-old-cache-event-streams).
 
 Only the build-tool stream is replicated, because the whole ingest path
@@ -3007,7 +3008,7 @@ identity and cannot receive individual user revocation semantics.
 
 The API, publisher, schema bootstrap job, dashboard, and `grpc-auth-proxy`
 enforce the policy together, so their images must come from the same
-application release. The chart's default images are the `v1.2.1` release.
+application release. The chart's default images are the `v1.3.0` release.
 
 | Workload | Tag setting | Digest setting |
 |---|---|---|
@@ -4070,7 +4071,7 @@ before a running build's newest output appears in live log tailing),
 
 Hermetiq shows which actions hit or missed the remote cache, and why they
 missed. It reads this from the compact execution log that Bazel can upload with
-each build, so it needs Hermetiq 1.2.2 or later and Bazel 7.4 or later. Add this
+each build, so it needs Hermetiq 1.3.0 or later and Bazel 7.4 or later. Add this
 to `.bazelrc`:
 
 ```text
@@ -4089,7 +4090,7 @@ build --execution_log_compact_file=/tmp/execution_log.binpb.zst
 Cache views and the MCP cache tools are always on. `app.cacheEventsEnabled` was
 removed, so delete it from your values.
 
-Until Hermetiq 1.2.2, cache events came from the Buildbarn chart's
+Until Hermetiq 1.3.0, cache events came from the Buildbarn chart's
 grpc-cache-proxy sidecar. Buildbarn chart 1.3.0 removed it; see
 [Moving off grpc-cache-proxy](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/README.md#moving-off-grpc-cache-proxy).
 
@@ -4097,7 +4098,7 @@ grpc-cache-proxy sidecar. Buildbarn chart 1.3.0 removed it; see
 
 Hermetiq 1.2.1 and earlier create NATS streams for the sidecar's events. Each
 `CACHE_EVENTS_<i>` reserves 128 MiB of JetStream memory until you delete it, even
-if you never ran the sidecar. Once every publisher and subscriber Pod runs 1.2.2
+if you never ran the sidecar. Once every publisher and subscriber Pod runs 1.3.0
 or later, list them and delete each one:
 
 ```bash
@@ -5047,7 +5048,7 @@ README describes, by symptom.
 | The schema bootstrap hook fails after `olap.cdc` was set | The Datastream role doesn't exist, can read tables that aren't replicated, or its password Secret is missing | [BigQuery setup guide: Troubleshooting](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#troubleshooting) |
 | `partition-maintenance` fails with `not caught up` or `has no replication slot` | A Datastream stream is paused, stalled, not started or removed while `olap.cdc.publicationPrefix` is set | [Partition retention with replication](#partition-retention-with-replication) |
 | Targets or Test Analytics report analytics as unavailable with BigQuery on | The refresh marker is missing or older than 45 minutes | [Freshness alerts](#freshness-alerts) |
-| Cache views are empty | The builds upload no execution log, Execution Log Analysis is off for the project, or Hermetiq is older than 1.2.2 | [Cache-event analytics](#cache-event-analytics) |
+| Cache views are empty | The builds upload no execution log, Execution Log Analysis is off for the project, or Hermetiq is older than 1.3.0 | [Cache-event analytics](#cache-event-analytics) |
 | A completed build's logs are empty | The build is older than its project's log retention | [Progress log storage](#progress-log-storage) |
 | The RBE Infrastructure page is missing or has no fleet data | No access policy for the project, `rbac.rules.rbeFleet` is off, or metrics are not namespace-scoped | [RBE Infrastructure](#rbe-infrastructure) |
 | Barn Owl turns stop near five minutes | A route or load-balancer timeout below the streaming timeout | [Streaming timeout](#streaming-timeout) |

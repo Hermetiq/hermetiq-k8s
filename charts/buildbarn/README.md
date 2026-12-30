@@ -4077,7 +4077,7 @@ those settings or set `frontend.grpcCacheProxy.enabled: false`.
 Before you upgrade:
 
 1. **Get cache data from Bazel instead.** The sidecar sent cache hits and misses
-   to Hermetiq. Hermetiq 1.2.2 and later read them from the execution log that
+   to Hermetiq. Hermetiq 1.3.0 and later read them from the execution log that
    Bazel can upload with each build. Upgrade Hermetiq first, then add the Bazel
    flag; see
    [Cache-event analytics](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/README.md#cache-event-analytics).
@@ -4120,7 +4120,7 @@ failures this README describes, by symptom.
 | Browser pages that show commands, directories, files, and logs time out | A NetworkPolicy on the frontend pods does not admit the Browser pods | [Locking down the rest](#locking-down-the-rest) |
 | Uploads stall while one storage shard is unavailable | Single-copy clients can fail a whole lookup batch when it touches that shard. For replicated clients, check peer reachability and keepalive. | [High availability for storage](#high-availability-for-storage) |
 | Hermetiq shows builds but no remote-execution action data | `publisher.trustedCalCidrs` in the Hermetiq chart does not cover the worker pods | [Co-installing with the Hermetiq chart](#co-installing-with-the-hermetiq-chart) |
-| Hermetiq's cache views are empty | The builds upload no execution log, or Hermetiq is older than 1.2.2 | [Moving off grpc-cache-proxy](#moving-off-grpc-cache-proxy) |
+| Hermetiq's cache views are empty | The builds upload no execution log, or Hermetiq is older than 1.3.0 | [Moving off grpc-cache-proxy](#moving-off-grpc-cache-proxy) |
 | An upgrade stops with `frontend.grpcCacheProxy was removed` | Your values still turn on the removed sidecar | [Moving off grpc-cache-proxy](#moving-off-grpc-cache-proxy) |
 
 To report a problem, see

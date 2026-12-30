@@ -21,7 +21,7 @@ annotations:
     - kind: changed
       description: "Size class analysis and background learning are now on by default for queues in scheduler.predeclaredPlatformQueues with several size classes. The scheduler reruns some actions on a smaller class to learn whether they fit, which uses worker slots and raises the queue time builds report. Set scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations to 0 to turn background learning off"
     - kind: removed
-      description: "The optional grpc-cache-proxy sidecar (frontend.grpcCacheProxy, images.grpcCacheProxy) is gone. An upgrade stops while your values still turn it on. Hermetiq 1.2.2 and later read cache hits and misses from Bazel's execution log instead. If the sidecar authenticated clients (enforceAuth), set up frontend.jwks or frontend.remoteAuthentication in the same upgrade. See 'Moving off grpc-cache-proxy' in the README"
+      description: "The optional grpc-cache-proxy sidecar (frontend.grpcCacheProxy, images.grpcCacheProxy) is gone. An upgrade stops while your values still turn it on. Hermetiq 1.3.0 and later read cache hits and misses from Bazel's execution log instead. If the sidecar authenticated clients (enforceAuth), set up frontend.jwks or frontend.remoteAuthentication in the same upgrade. See 'Moving off grpc-cache-proxy' in the README"
     - kind: added
       description: "Buck2 actions that ask for a persistent worker now run in one, on pools with persistent workers turned on. Before v1.2.2 they ran as ordinary actions"
     - kind: fixed

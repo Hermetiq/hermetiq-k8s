@@ -29,27 +29,27 @@ images:
   bepNats:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bep-nats
     pullPolicy: IfNotPresent
-    apiTag: "v1.2.1"
+    apiTag: "v1.3.0"
     apiDigest: ""
-    pubTag: "v1.2.1"
+    pubTag: "v1.3.0"
     pubDigest: ""
-    subTag: "v1.2.1"
+    subTag: "v1.3.0"
     subDigest: ""
-    bootstrapTag: "v1.2.1"
+    bootstrapTag: "v1.3.0"
     bootstrapDigest: ""
   authProxy:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/grpc-auth-proxy
-    tag: "v1.2.1"
+    tag: "v1.3.0"
     digest: ""
     pullPolicy: IfNotPresent
   dashboard:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/hermetiq-web-ui
-    tag: "v1.2.1"
+    tag: "v1.3.0"
     digest: ""
     pullPolicy: IfNotPresent
   promptRuntime:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/prompt-runtime
-    tag: "v1.2.1"
+    tag: "v1.3.0"
     digest: ""
     pullPolicy: IfNotPresent
   oauth2Proxy:
@@ -1637,7 +1637,7 @@ api:
 # them off for one project. grpc-api then also listens on port 50093, inside the
 # cluster only, so that Buildbarn can ask about a key. The Buildbarn chart needs
 # frontend.remoteAuthentication for that; see docs/api-keys.md. Requires Hermetiq
-# images v1.2.2 or later.
+# images v1.3.0 or later.
 apiKeys:
   enabled: false
 

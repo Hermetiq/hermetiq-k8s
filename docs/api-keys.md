@@ -21,7 +21,7 @@ requests without a valid one.
 
 You need:
 
-- Hermetiq application images v1.2.2 or later.
+- Hermetiq application images v1.3.0 or later.
 - Buildbarn chart 1.3.0 or later.
 - `frontend.jwks` set up in the Buildbarn chart, if builds also sign in with
   tokens from your identity provider.
@@ -143,7 +143,7 @@ accepts a key only while it still remembers Hermetiq's last answer about it.
 
 | Symptom | Cause |
 | --- | --- |
-| The dashboard shows no API keys | `apiKeys.enabled` is off, or the images are older than v1.2.2 |
+| The dashboard shows no API keys | `apiKeys.enabled` is off, or the images are older than v1.3.0 |
 | Build events work, but the cache or remote execution answers `PERMISSION_DENIED` or `UNAUTHENTICATED` | `frontend.remoteAuthentication` is off, or an authorizer doesn't accept the key's permissions |
 | A revoked key can still read the cache | `frontend.jwks.allowAnonymous` is on, so anyone may read. Writes and execution are refused |
 | Buildbarn refuses every key | It can't reach `grpc-api` on port 50093. Check the namespace in the address and `networkPolicy.ingressFrom` |
