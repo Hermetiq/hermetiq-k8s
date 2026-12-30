@@ -71,8 +71,8 @@ def validate_message(fqn, obj, registry, path=""):
 import hashlib
 EXPECTED_DESCRIPTOR_SHA256 = {
     "buildbarn_descriptors.pb": "3c7760bcddbc0516efdfc33f667a5e2c2382e461dac91713d87bfdeeaab60aa0",
-    "buildbarn_descriptors_cdc.pb": "e08e0b969d71f8dd41f52063de2e252a9ac77c85a5e3681d62109ab20f73b5b4",
-    "scheduler_fork_descriptors.pb": "924058dab98b5d09bf360baa953ab34ee1111c97ee80fc2bc602946e6e932d9d",
+    "buildbarn_descriptors_cdc.pb": "018c628b314d4354d55bab6e8939410f0ea22a450656c592a59e3ac46b82ab40",
+    "scheduler_fork_descriptors.pb": "68bdd92bd4188b7ab840e7593f8f3c0a1b4043d8135f5c0555aa4e8016f432ac",
     "scheduler_routing_fork.proto": "3c0261d6e5c58e21bd0c76ca4df887418a2b84422e297c21ff4501b8221127bf",
     "bb_scheduler_fork.proto": "aa2512178031613eb7eeaa4830b90b4d56aabfae6566a1a35913124c5dd43faf",
 }

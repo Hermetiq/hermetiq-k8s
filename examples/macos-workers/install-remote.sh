@@ -23,7 +23,7 @@ worker_id="${2:-${dest##*@}}"
 domain="${BB_DOMAIN:?set BB_DOMAIN to hosts.domainBase}"
 instance="${BB_INSTANCE_NAME:?set BB_INSTANCE_NAME to the instance name this Mac serves}"
 helper="${CREDENTIAL_HELPER:?set CREDENTIAL_HELPER to a Bazel credential helper}"
-release="${BB_RELEASE:-20261113T075319Z-f22e022}"
+release="${BB_RELEASE:-20261210T165730Z-ce0f233}"
 read -ra ssh_cmd <<<"${SSH:-ssh}"
 
 die() { echo "$*" >&2; exit 1; }

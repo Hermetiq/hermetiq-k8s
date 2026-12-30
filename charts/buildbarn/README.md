@@ -1796,6 +1796,16 @@ applied.
   (a re-tagged mirror), a digest-only reference, and a `digest` override left
   under the chart's default tag cannot be classified and are accepted, so
   verify such a pin yourself.
+- **Worker/runner protocol.** Upstream's `20261206T130404Z` release changed
+  `RunRequest` from plain argument and environment strings to string templates.
+  A worker and runner from opposite sides of that change cannot communicate.
+  Upgrade both binaries together, including native macOS workers, explicit
+  `RbeWorker` image overrides and inherited worker ConfigMap defaults. Remove
+  both image overrides to use the chart's coordinated pair, or select matching
+  worker and runner releases. The chart rejects recognizable dated tags that
+  cross this boundary. Custom tags and digest-only references still need
+  manual protocol verification. Pause builds and let active work finish before
+  changing a worker/runner pair.
 - **Configuration text.** `configOverrides`, `scheduler.actionRouter.custom`,
   and worker ConfigMaps are read as text for fields that the deployed
   binaries reject; nothing is evaluated, and the error names the field and
