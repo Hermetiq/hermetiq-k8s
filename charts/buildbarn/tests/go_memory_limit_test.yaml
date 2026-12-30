@@ -49,6 +49,7 @@ tests:
   - it: sets none without a memory limit
     template: templates/deployment-scheduler.yaml
     set:
+      scheduler.handover.enabled: false
       scheduler.resources.limits.memory: null
     asserts:
       - notExists:

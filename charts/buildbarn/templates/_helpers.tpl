@@ -204,7 +204,148 @@ Call with (dict "root" $ "workload" .Values.<workload>).
 {{/* storage.replication: two copies of every item on two storage shards.
      `helm upgrade --reuse-values` can arrive without the key. */}}
 {{- define "buildbarn.replicationEnabled" -}}
-{{- if (default (dict) .Values.storage.replication).enabled -}}true{{- end -}}
+{{- $enabled := (default (dict) .Values.storage.replication).enabled -}}
+{{- if ne (toString $enabled) "auto" -}}
+{{- if $enabled -}}true{{- end -}}
+{{- else if not (include "buildbarn.replicationAutoOff" .) -}}true{{- end -}}
+{{- end -}}
+{{/* The reason "auto" leaves storage.replication off, or nothing. */}}
+{{- define "buildbarn.replicationAutoOff" -}}
+{{- if not (include "buildbarn.fullDeployment" .) -}}this release runs only storage: set storage.replication.enabled to match the release that uses it
+{{- else if not (include "buildbarn.manageStorage" .) -}}storage runs in a separate release: set storage.replication.enabled=true in both
+{{- else if .Values.security.grpcMtls.enabled -}}it has not been tested with security.grpcMtls
+{{- else -}}{{- first (splitList "\n" (include "buildbarn.replicationProblems" .)) -}}{{- end -}}
+{{- end -}}
+{{/* Why storage.replication can't be used with these values, one reason per
+     line. "auto" turns it off for any of them; true fails the render. */}}
+{{- define "buildbarn.replicationProblems" -}}
+{{- $replication := .Values.storage.replication -}}
+{{- $components := default (list) $replication.components -}}
+{{- $topologyKey := include "buildbarn.failureDomainTopologyKey" . -}}
+{{- if and (include "buildbarn.fullDeployment" .) (or (not $components) (not $replication.backendTimeout)) -}}
+{{ "storage.replication.enabled=true needs storage.replication.components and backendTimeout, or no client keeps a second copy. helm upgrade --reuse-values does not bring in this chart's defaults for them: use --reset-then-reuse-values, or set them" }}{{ "\n" }}
+{{- end -}}
+{{- if lt (int .Values.storage.replicas) 2 -}}
+{{ "storage.replication.enabled=true needs storage.replicas of at least 2: an item's two copies live on two storage pods" }}{{ "\n" }}
+{{- end -}}
+{{- if include "buildbarn.shardingExtraEnabled" . -}}
+{{ "storage.replication cannot be combined with storage.sharding.extraConfig: both add fields to the clients' sharding configuration. Remove storage.sharding.extraConfig" }}{{ "\n" }}
+{{- end -}}
+{{- range $name := list "common.libsonnet" "storage.jsonnet" -}}
+{{- if index (default (dict) $.Values.configOverrides) $name -}}
+{{ printf "storage.replication cannot be combined with configOverrides[%q]: the chart writes the replication settings into that file, which the override replaces" $name }}{{ "\n" }}
+{{- end -}}
+{{- end -}}
+{{- range $component := list "frontend" "scheduler" -}}
+{{- $name := printf "%s.jsonnet" $component -}}
+{{- if and (include "buildbarn.fullDeployment" $) (has $component $components) (index (default (dict) $.Values.configOverrides) $name) -}}
+{{ printf "storage.replication.components includes %s, but configOverrides[%q] replaces its replication configuration. Remove the override to use chart-managed replication, or remove %s from storage.replication.components and configure replication in the override" $component $name $component }}{{ "\n" }}
+{{- end -}}
+{{- end -}}
+{{- $stock := list -}}
+{{- if or (include "buildbarn.manageStorage" .) (has "frontend" $components) -}}{{- $stock = append $stock "storage" -}}{{- end -}}
+{{- if include "buildbarn.fullDeployment" . -}}
+{{- range $component := list "scheduler" "worker" -}}{{- if has $component $components -}}{{- $stock = append $stock $component -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- if and (include "buildbarn.fullDeployment" .) (has "worker" $components) (hasSuffix "buildbarn/bb-runner-installer" (toString $.Values.images.runnerInstaller.repository)) (not (hasSuffix "buildbarn/bb-worker" (toString $.Values.images.worker.repository))) -}}
+{{ "storage.replication needs a bb-runner-installer image from the same build as images.worker: the stock runner rejects every action that the fork's worker sends it. Set images.runnerInstaller" }}{{ "\n" }}
+{{- end -}}
+{{- range $image := $stock -}}
+{{- if hasSuffix (printf "buildbarn/bb-%s" $image) (toString (index $.Values.images $image).repository) -}}
+{{ printf "storage.replication needs a bb-%s image built from Hermetiq's fork: the stock image refuses the replication settings and does not start. Set images.%s" $image $image }}{{ "\n" }}
+{{- end -}}
+{{- end -}}
+{{- if and (eq (include "buildbarn.failureDomainSource" .) "podLabel") (not (has $topologyKey (list "topology.kubernetes.io/zone" "topology.kubernetes.io/region"))) -}}
+{{ printf "storage.failureDomain.topologyKey is %q, but Kubernetes copies only topology.kubernetes.io/zone and topology.kubernetes.io/region from a node to its pods" $topologyKey }}{{ "\n" }}
+{{- end -}}
+{{- end -}}
+{{/* The storage server's keepalive policy as JSON, or nothing. Unset, it lets
+     the clients' default keepalive below through while replication is on. */}}
+{{- define "buildbarn.storageKeepalivePolicy" -}}
+{{- $policy := (default (dict) .Values.storage.grpcServers).keepaliveEnforcementPolicy -}}
+{{- if $policy -}}
+{{- toJson $policy -}}
+{{- else if include "buildbarn.replicationEnabled" . -}}
+{{- toJson (dict "minTime" "5s" "permitWithoutStream" true) -}}
+{{- end -}}
+{{- end -}}
+{{/* The gRPC keepalive of the storage clients as JSON, or nothing. Unset, it is
+     on while replication is, if this release runs the storage pods and their
+     policy accepts the pings. false turns it off. */}}
+{{- define "buildbarn.storageKeepalive" -}}
+{{- $keepalive := (default (dict) .Values.storage.grpcClient).keepalive -}}
+{{- if $keepalive -}}
+{{- toJson $keepalive -}}
+{{- else if and (kindIs "invalid" $keepalive) (include "buildbarn.replicationEnabled" .) (include "buildbarn.manageStorage" .) -}}
+{{- $policy := fromJson (include "buildbarn.storageKeepalivePolicy" .) -}}
+{{- if and $policy.permitWithoutStream (lt (float64 (trimSuffix "s" (default "300s" $policy.minTime))) 10.0) -}}
+{{- toJson (dict "time" "10s" "timeout" "5s" "permitWithoutStream" true) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{/* Whether the scheduler passes its queue on to its replacement. "auto" is on
+     unless the images or settings don't support it, or in-cluster mTLS is on:
+     that needs scheduler.handover.peerServerName on the certificate. */}}
+{{- define "buildbarn.handoverEnabled" -}}
+{{- $enabled := .Values.scheduler.handover.enabled -}}
+{{- if ne (toString $enabled) "auto" -}}
+{{- if $enabled -}}true{{- end -}}
+{{- else if not (include "buildbarn.handoverAutoOff" .) -}}true{{- end -}}
+{{- end -}}
+{{/* The reason "auto" leaves scheduler.handover off, or nothing. */}}
+{{- define "buildbarn.handoverAutoOff" -}}
+{{- if not (include "buildbarn.fullDeployment" .) -}}this release runs no scheduler
+{{- else if not .Values.scheduler.handover.cdcCompatibleFork -}}scheduler.handover.cdcCompatibleFork is false
+{{- else if .Values.security.grpcMtls.enabled -}}with security.grpcMtls it needs scheduler.handover.peerServerName on the scheduler's certificate
+{{- else if index (default (dict) .Values.configOverrides) "scheduler.jsonnet" -}}configOverrides["scheduler.jsonnet"] replaces the file it is configured in
+{{- else -}}{{- first (splitList "\n" (include "buildbarn.handoverProblems" .)) -}}{{- end -}}
+{{- end -}}
+{{/* As buildbarn.replicationProblems, for scheduler.handover. */}}
+{{- define "buildbarn.handoverProblems" -}}
+{{- if include "buildbarn.upstreamSchedulerImage" $ -}}
+{{ "scheduler.handover.enabled requires a bb-scheduler image built from Hermetiq's fork of bb-remote-execution; the upstream ghcr.io/buildbarn/bb-scheduler image rejects the handover options and will not start. Point images.scheduler.repository (and clear images.scheduler.digest if pinned to upstream) at the fork's image, or disable scheduler.handover." }}{{ "\n" }}
+{{- end -}}
+{{- $coordImage := $.Values.scheduler.handover.coordinator.image -}}
+{{- if or (not $coordImage.repository) (not $coordImage.tag) -}}
+{{ "scheduler.handover.enabled requires scheduler.handover.coordinator.image.repository and scheduler.handover.coordinator.image.tag to be set" }}{{ "\n" }}
+{{- end -}}
+{{- if eq $.Values.scheduler.handover.handoverGrpcServers.authenticationPolicy.mode "deny" -}}
+{{ "scheduler.handover.handoverGrpcServers.authenticationPolicy.mode=deny blocks the coordinator sidecar's local Ping health check and prevents the scheduler from acquiring the Lease" }}{{ "\n" }}
+{{- end -}}
+{{- if and (kindIs "bool" $.Values.scheduler.automountServiceAccountToken) (not $.Values.scheduler.automountServiceAccountToken) -}}
+{{ "scheduler.automountServiceAccountToken=false prevents the handover coordinator from accessing the Kubernetes API; set it to true or null when scheduler.handover.enabled=true" }}{{ "\n" }}
+{{- end -}}
+{{- if has (int $.Values.scheduler.handover.port) (list 7982 8982 8983 8984 9980) -}}
+{{ printf "scheduler.handover.port=%d conflicts with an existing scheduler listener; choose a port other than 7982, 8982, 8983, 8984, or 9980" (int $.Values.scheduler.handover.port) }}{{ "\n" }}
+{{- end -}}
+{{- end -}}
+{{/* Unset, two Pods with handover and one without: without it each Pod would
+     keep a queue of its own. */}}
+{{- define "buildbarn.schedulerReplicas" -}}
+{{- if not (kindIs "invalid" .Values.scheduler.replicas) -}}{{ .Values.scheduler.replicas }}
+{{- else if include "buildbarn.handoverEnabled" . -}}2
+{{- else -}}1{{- end -}}
+{{- end -}}
+{{/* An "auto" setting that is on when a standby scheduler runs.
+     Call with (dict "root" $ "value" <setting>). */}}
+{{- define "buildbarn.withSchedulerStandby" -}}
+{{- if ne (toString .value) "auto" -}}
+{{- if .value -}}true{{- end -}}
+{{- else if and (include "buildbarn.handoverEnabled" .root) (gt (int (include "buildbarn.schedulerReplicas" .root)) 1) -}}true{{- end -}}
+{{- end -}}
+{{/* "auto" is on when a predeclared queue has more than one size class and
+     storage keeps the history: without either it can't do anything. */}}
+{{- define "buildbarn.sizeClassAnalysisEnabled" -}}
+{{- $enabled := .Values.scheduler.sizeClassAnalysis.enabled -}}
+{{- if ne (toString $enabled) "auto" -}}
+{{- if $enabled -}}true{{- end -}}
+{{- else if .Values.storage.persistence.iscc.enabled -}}
+{{- $multiple := false -}}
+{{- range .Values.scheduler.predeclaredPlatformQueues -}}
+{{- if gt (len (default (list) .sizeClasses)) 1 -}}{{- $multiple = true -}}{{- end -}}
+{{- end -}}
+{{- if $multiple -}}true{{- end -}}
+{{- end -}}
 {{- end -}}
 {{/* Whether one component keeps two copies. The storage config checksum
      renders common.libsonnet with an empty component list, so that client
@@ -335,6 +476,7 @@ import 'common.libsonnet'
 {{- if include "buildbarn.replicationEnabled" $root -}}
 {{- $_ = set $storage "replication" (dict "enabled" true "components" (list)) -}}
 {{- else -}}
+{{- $_ = set $storage "replication" (dict "enabled" false) -}}
 {{- $_ = set $storage "grpcClient" (omit (default (dict) $storage.grpcClient) "keepalive") -}}
 {{- end -}}
 {{- $_ = set $storage "replicas" (int .shards) -}}
@@ -1184,7 +1326,7 @@ invocationKeyExtractors: [
 initialSizeClassAnalyzer: {
   defaultExecutionTimeout: {{ .Values.scheduler.defaultExecutionTimeout | quote }},
   maximumExecutionTimeout: {{ .Values.scheduler.maximumExecutionTimeout | quote }},
-  {{- if .Values.scheduler.sizeClassAnalysis.enabled }}
+  {{- if include "buildbarn.sizeClassAnalysisEnabled" . }}
   feedbackDriven: {
     failureCacheDuration: {{ .Values.scheduler.sizeClassAnalysis.failureCacheDuration | quote }},
     historySize: {{ .Values.scheduler.sizeClassAnalysis.historySize }},

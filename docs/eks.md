@@ -134,10 +134,9 @@ Hermetiq values or enter the region in Project Settings.
 
 ## Storage placement and high availability
 
-[`buildbarn-values-ha.yaml`](../custom-values/buildbarn-values-ha.yaml) turns
-on storage replication, which keeps every cached item on two storage shards,
-and scheduler handover, which lets a new scheduler take over running builds
-during an upgrade. Details are in
+By default the Buildbarn chart keeps every cached item on two storage shards
+(storage replication) and lets a new scheduler take over running builds during
+an upgrade (scheduler handover). Details are in
 [Buildbarn storage high availability](buildbarn-storage-high-availability.md)
 and [Scheduler handover](scheduler-handover.md).
 

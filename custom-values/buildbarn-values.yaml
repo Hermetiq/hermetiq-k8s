@@ -135,8 +135,8 @@ browser:
 
 scheduler:
   # Requires storage.persistence.iscc.enabled=true above. Background learning,
-  # which reruns some actions on a smaller size class, is a separate setting
-  # and off by default; see docs/iscc-size-classes.md#background-learning.
+  # which reruns some actions on a smaller size class, comes with it; see
+  # docs/iscc-size-classes.md#background-learning to turn it off.
   sizeClassAnalysis:
     enabled: true
   # Declare every platform queue whose RbeWorker pool can scale to zero

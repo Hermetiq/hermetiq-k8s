@@ -355,6 +355,8 @@ tests:
 
   # --- terminationGracePeriodSeconds passthrough ---
   - it: persistent stores get a two-minute termination grace period by default
+    set:
+      storage.replication.enabled: false
     asserts:
       - equal:
           path: spec.template.spec.terminationGracePeriodSeconds
@@ -362,6 +364,7 @@ tests:
 
   - it: an explicit null grace period uses the Kubernetes default
     set:
+      storage.replication.enabled: false
       storage.terminationGracePeriodSeconds: null
     asserts:
       - notExists:
@@ -369,6 +372,7 @@ tests:
 
   - it: terminationGracePeriodSeconds passes through when set
     set:
+      storage.replication.enabled: false
       storage.terminationGracePeriodSeconds: 180
     asserts:
       - equal:

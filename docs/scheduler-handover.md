@@ -1,9 +1,8 @@
 # Upgrade the Buildbarn scheduler while builds run
 
 The Buildbarn scheduler keeps its queue, and its record of running actions, in
-memory. By default, restarting it loses both: Bazel submits every unfinished
-action again, and a build with few retries can fail. Two optional features avoid
-that:
+memory. A plain restart loses both: Bazel submits every unfinished action again,
+and a build with few retries can fail. Two features avoid that:
 
 - **Handover.** A scheduler Pod passes its queue and running actions to its
   replacement before it stops. Running actions keep running, and Bazel sees no
@@ -11,11 +10,8 @@ that:
 - **Reload.** The scheduler picks up changes to its worker queues and action
   routing without a restart.
 
-You can use either on its own. Reload is on by default with the chart's
-scheduler image (chart 1.2.1 and later); handover is off by default.
-
-> **Experimental.** Handover, including running a standby, may change in a future
-> release, as may its values and images.
+Both are on by default with the chart's scheduler image: reload from chart
+1.2.1, handover from chart 1.2.2. You can use either on its own.
 
 > **Images.** The chart's default scheduler image, Hermetiq's `bb-scheduler`,
 > supports both; upstream's does not. Handover also needs Hermetiq's
@@ -37,35 +33,34 @@ Those actions finished without retries, and each ran once.
 
 ## Turn it on
 
-You need Kubernetes 1.30 or later.
+From chart 1.2.2 there is nothing to set. You need Kubernetes 1.30 or later and
+the chart's scheduler image, or your own build of Hermetiq's. The chart then
+runs two scheduler Pods, on different nodes where it can: one leads, and the
+other forwards requests to it and stands by.
+
+`scheduler.handover.enabled` is `auto`. It leaves handover off with upstream's
+scheduler image, with in-cluster mTLS until you set it to `true` (see
+`peerServerName` below), and with a few overrides that the
+[chart README](../charts/buildbarn/README.md#optional-configuration-reload-and-scheduler-handover)
+lists. The notes that Helm prints say whether it is on. Set `false` to turn it
+off.
+
+With charts 1.2.0 and 1.2.1, turn it on yourself:
 
 ```yaml
-images:
-  scheduler:
-    repository: REGISTRY/bb-scheduler
-    tag: SCHEDULER_TAG
-    digest: sha256:SCHEDULER_DIGEST
 scheduler:
-  # One Pod leads. The other forwards requests to it and stands by.
   replicas: 2
   podAntiAffinity:
     enabled: true
   podDisruptionBudget:
     enabled: true
-  configurationReloadInterval: 30s
   handover:
     enabled: true
-    cdcCompatibleFork: true # confirms that images.scheduler is Hermetiq's
-    coordinator:
-      image:
-        repository: REGISTRY/bb-scheduler-coordinator
-        tag: COORDINATOR_TAG
-        digest: sha256:COORDINATOR_DIGEST
 ```
 
 **Do the first upgrade while no builds are running.** A scheduler without
-handover can't pass on its queue, so this upgrade loses it. The same applies if
-you later turn handover off.
+handover can't pass on its queue, so the upgrade that turns it on, such as the
+one to chart 1.2.2, loses it. The same applies if you later turn handover off.
 
 Don't raise `scheduler.replicas` without handover. Each Pod would keep its own
 queue, and clients and workers would be split between them.
@@ -112,7 +107,7 @@ the queue up within about two minutes, without a restart.
 | Add or remove an entry in `scheduler.predeclaredPlatformQueues` | Yes |
 | Change `scheduler.actionRouter`, the default and maximum execution timeouts, or the tuning under `scheduler.sizeClassAnalysis` | Yes, for new actions |
 | Change the `sizeClasses` of an existing queue | No. It is reported as pending, and applies at the next rollout |
-| Any other scheduler setting, including turning `sizeClassAnalysis` on or off | No. The upgrade rolls the scheduler |
+| Any other scheduler setting, including turning `sizeClassAnalysis` on or off, which `auto` does with the first queue that has several size classes | No. The upgrade rolls the scheduler |
 
 Kubernetes takes up to about 90 seconds to update the mounted file. A removed
 queue goes away once it has had no workers for

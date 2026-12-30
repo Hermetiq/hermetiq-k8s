@@ -131,13 +131,13 @@ Three things set the number of shards:
   shards, not through the frontend, so executor reads divide evenly across
   shards. Assume peaks of about three times the average. Each shard's node needs
   the network and disk throughput for its share.
-- **Blast radius.** Losing a shard's data costs `1/N` of the cache. An
-  unavailable shard is worse: `FindMissingBlobs` fails if any shard is down, so
+- **Blast radius with one copy.** Losing a shard's data costs `1/N` of the
+  cache. An unavailable shard is worse: `FindMissingBlobs` fails if any shard is down, so
   uploads stop cluster-wide. See
   [Sharding and the Frontend Path](buildbarn-storage-model.md#sharding-and-the-frontend-path).
 
 With two copies of every item
-([high availability](buildbarn-storage-high-availability.md), experimental),
+([high availability](buildbarn-storage-high-availability.md), the default),
 builds continue while one shard is down, but the same disks hold half as much.
 The [chart README](../charts/buildbarn/README.md#1-choosing-10-shards--1-tib-vs-5-shards--2-tib)
 compares both for a 10 TiB cache.

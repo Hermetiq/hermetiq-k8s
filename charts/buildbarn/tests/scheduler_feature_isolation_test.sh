@@ -34,7 +34,7 @@ def render(values):
 # configurationReloadInterval defaults to auto, which is 30s with the chart's
 # scheduler image; compare dormant hooks against reload turned off.
 assert render({}) == render({"scheduler": {"configurationReloadInterval": "30s"}}), "auto is not 30s with the default scheduler image"
-baseline = render({"scheduler": {"configurationReloadInterval": ""}})
+baseline = render({"scheduler": {"configurationReloadInterval": "", "handover": {"enabled": False}}})
 dormant = render({"scheduler": {
     "configurationReloadInterval": "",
     "handover": {
@@ -53,6 +53,8 @@ config_key = ("ConfigMap", "buildbarn-config")
 scheduler_key = ("Deployment", "scheduler-ubuntu22-04")
 rbac_keys = {("ServiceAccount", "scheduler"), ("Role", "scheduler"),
              ("RoleBinding", "scheduler")}
+# With handover on, a standby scheduler runs by default, with a disruption budget.
+handover_keys = rbac_keys | {("PodDisruptionBudget", "scheduler-ubuntu22-04")}
 queue = {"platform": [{"name": "pool", "value": "reload-test"}], "sizeClasses": [0]}
 
 for reload_enabled, handover_enabled in [(True, False), (False, True), (True, True)]:
@@ -71,7 +73,7 @@ for reload_enabled, handover_enabled in [(True, False), (False, True), (True, Tr
         },
     }
     enabled = render(values)
-    expected_keys = set(baseline) | (rbac_keys if handover_enabled else set())
+    expected_keys = set(baseline) | (handover_keys if handover_enabled else set())
     assert set(enabled) == expected_keys, "unexpected feature resources"
     for key in set(baseline) - {config_key, scheduler_key}:
         assert baseline[key] == enabled[key], f"scheduler feature changed {key}"

@@ -67,6 +67,7 @@ tests:
   - it: rejects storage-only peer keepalive faster than the listener permits
     template: templates/validate.yaml
     set:
+      storage.grpcServers.keepaliveEnforcementPolicy: {minTime: 300s}
       deploymentMode: storage-only
       storage.grpcClient.keepalive: {time: 10s}
     asserts:

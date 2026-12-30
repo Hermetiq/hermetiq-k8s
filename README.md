@@ -135,18 +135,18 @@ execution backend, with storage and worker pools sized for your workloads.
   [Dagger's Kotlin tests](examples/dagger-persistent-workers.md) built in 3 minutes
   instead of 28. One Bazel flag turns it on, and only actions that can benefit go to
   the [persistent worker pools](charts/buildbarn/docs/persistent-workers.md).
-- **Lose a storage pod, not your builds** (experimental).
+- **Lose a storage pod, not your builds.**
   [Storage high availability](docs/buildbarn-storage-high-availability.md) keeps two
-  copies of every cached item, in different zones where possible. In tests, builds
+  copies of every cached item by default, in different zones where possible. In tests, builds
   kept passing while storage pods restarted, crashed and lost their disks, and
   missed writes were handed back when a pod returned.
-- **Upgrade the scheduler while builds run** (experimental).
-  [Scheduler handover](docs/scheduler-handover.md) passes the live queue and all
+- **Upgrade the scheduler while builds run.** On by default,
+  [scheduler handover](docs/scheduler-handover.md) passes the live queue and all
   running actions to the new Pod. On a cluster with about 200 actions in flight, it
   took 2 to 4 seconds, and every action finished without a retry. A standby takes
   over when a node is drained, and queues and routing can change without a restart.
 - **Run upstream Buildbarn's images, or ours.** The chart defaults to Hermetiq's
-  signed builds of Buildbarn, which these three experimental features need.
+  signed builds of Buildbarn, which these three features need.
   [Upstream's images](charts/buildbarn/README.md#images) run everything else.
 - **Run Docker-dependent tests remotely.** Optional Docker-in-Docker and Sysbox
   fleets support Testcontainers suites, with image preloading and registry
@@ -601,8 +601,8 @@ For Bazel client examples, start with [`examples/README.md`](examples/README.md)
 | [`docs/buildbarn-storage-model.md`](docs/buildbarn-storage-model.md) | Storage sizing, sharding, and eviction model |
 | [`docs/buildbarn-storage-operations.md`](docs/buildbarn-storage-operations.md) | Buildbarn storage lifecycle and runbooks |
 | [`docs/buildbarn-block-storage.md`](docs/buildbarn-block-storage.md) | Raw block-device deployment guidance |
-| [`docs/buildbarn-storage-high-availability.md`](docs/buildbarn-storage-high-availability.md) | Experimental: Buildbarn storage replication, how clients use surviving copies during a shard outage, and what readiness checks during a rolling restart |
-| [`docs/scheduler-handover.md`](docs/scheduler-handover.md) | Upgrading the Buildbarn scheduler without losing its queue (experimental), and changing queues and routing without a restart |
+| [`docs/buildbarn-storage-high-availability.md`](docs/buildbarn-storage-high-availability.md) | Buildbarn storage replication, how clients use surviving copies during a shard outage, and what readiness checks during a rolling restart |
+| [`docs/scheduler-handover.md`](docs/scheduler-handover.md) | Upgrading the Buildbarn scheduler without losing its queue, and changing queues and routing without a restart |
 | [`docs/how-actions-reach-workers.md`](docs/how-actions-reach-workers.md) | How Buildbarn picks a worker for each remote action, from the basics: platform properties, instance names, size classes and persistent workers |
 | [`docs/iscc-size-classes.md`](docs/iscc-size-classes.md) | Initial Size Class Cache design and operations |
 | [`docs/bb-clientd.md`](docs/bb-clientd.md) | bb_clientd local cache and lazy Bazel outputs on developer machines |
@@ -704,6 +704,46 @@ Check worker storage capacity and plan for generated-config pools to roll.
 scheduler, frontend and worker pods once, for their new images. Storage pods
 restart one at a time and keep their data. If your values pin image tags or
 digests from 1.2.1, remove them.
+
+It also turns on three features, unless your values set them:
+[two copies of every cached item](docs/buildbarn-storage-high-availability.md),
+[scheduler handover](docs/scheduler-handover.md) with a second scheduler pod,
+and [background learning](docs/iscc-size-classes.md#background-learning) for
+worker queues with several size classes. They are easiest to turn on now,
+because this upgrade restarts these pods anyway.
+
+- **Upgrade while no builds are running.** The old scheduler can't pass on its
+  queue, and items have only one copy while storage restarts.
+- **Allow time for storage.** Each storage pod takes at least 40 seconds to
+  report ready. With `--wait`, use a `--timeout` that covers all of them, such
+  as `20m` for eight.
+- **Plan for disk.** The same disks keep items for about half as long. To keep
+  today's retention, double the disks or the shards. Items already stored get
+  their second copy as builds use them.
+- **Let the clients wait for storage.** Clients that send keepalive pings to a
+  storage pod that hasn't restarted yet lose their connections. If builds must
+  run during the upgrade, add `storage.grpcClient.keepalive: false`, and remove
+  it in a second upgrade once every storage pod has restarted.
+- **To stay as you are,** set these before you upgrade:
+
+  ```yaml
+  storage:
+    replication:
+      enabled: false
+  scheduler:
+    handover:
+      enabled: false
+    sizeClassAnalysis:
+      enabled: false # leave this line out if your values turn it on
+      maximumQueuedBackgroundLearningOperations: 0
+  ```
+
+Releases that can't run a feature keep it off, and the install notes say why:
+upstream Buildbarn's images, a single storage pod, storage in a separate
+release, `configOverrides` of a file the feature is configured in, or in-cluster
+mTLS. The upgrade stops if an `RbeWorker` pins upstream's `bb-worker` image,
+which can't use two copies. `helm upgrade --reuse-values` keeps the old
+defaults; use `--reset-then-reuse-values` to get the new ones.
 
 Example defaults comparison:
 

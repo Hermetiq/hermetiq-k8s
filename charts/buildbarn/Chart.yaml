@@ -14,6 +14,12 @@ annotations:
   artifacthub.io/changes: |
     - kind: changed
       description: "The storage, scheduler, worker and runner installer images default to Hermetiq's signed v1.2.2 release. Upgrading restarts the storage, scheduler, frontend and worker pods once"
+    - kind: changed
+      description: "Storage now keeps two copies of every item by default, so builds continue while a storage pod is down (storage.replication.enabled, now auto). The same disks keep items for about half as long, and upgrading restarts storage one pod at a time, each taking at least 40 seconds. It stays off with upstream Buildbarn images, one storage pod, storage in a separate release, in-cluster mTLS or conflicting overrides. An upgrade stops if an RbeWorker pins upstream's bb-worker image. Set false to keep one copy"
+    - kind: changed
+      description: "The scheduler now passes its queue to its replacement by default and runs a standby pod (scheduler.handover.enabled, now auto; scheduler.replicas is 2 with it). The upgrade that turns it on can't save the old scheduler's queue, so run it while no builds are running. It stays off with upstream's scheduler image or in-cluster mTLS. Set false to turn it off"
+    - kind: changed
+      description: "Size class analysis and background learning are now on by default for queues in scheduler.predeclaredPlatformQueues with several size classes. The scheduler reruns some actions on a smaller class to learn whether they fit, which uses worker slots and raises the queue time builds report. Set scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations to 0 to turn background learning off"
     - kind: added
       description: "Buck2 actions that ask for a persistent worker now run in one, on pools with persistent workers turned on. Before v1.2.2 they ran as ordinary actions"
     - kind: fixed

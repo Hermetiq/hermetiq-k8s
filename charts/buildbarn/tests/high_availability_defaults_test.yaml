@@ -1,0 +1,256 @@
+suite: high availability by default
+# Storage replication and scheduler handover are "auto": on with the chart's
+# own images and layout, and off, rather than a failed render, for a release
+# that can't run them. An explicit true still fails the render
+# (storage_replication_test.yaml, scheduler_handover_test.yaml).
+# pdb.yaml always renders the frontend and storage budgets; a third is the
+# scheduler's.
+capabilities:
+  majorVersion: 1
+  minorVersion: 32
+templates:
+  - templates/configmaps.yaml
+  - templates/deployment-scheduler.yaml
+  - templates/pdb.yaml
+  - templates/rbac-scheduler.yaml
+  - templates/statefulset-storage.yaml
+  - templates/validate.yaml
+release:
+  name: buildbarn
+  namespace: buildbarn
+tests:
+  - it: turns both on by default
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].readinessProbe.httpGet.path", value: /-/ready}
+        template: templates/statefulset-storage.yaml
+      - matchRegex:
+          path: data["common.libsonnet"]
+          pattern: 'keepalive: \{"permitWithoutStream":true,"time":"10s","timeout":"5s"\}'
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        template: templates/configmaps.yaml
+      - matchRegex:
+          path: data["storage.jsonnet"]
+          pattern: 'keepaliveEnforcementPolicy: \{"minTime":"5s","permitWithoutStream":true\}'
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        template: templates/configmaps.yaml
+      - equal: {path: spec.replicas, value: 2}
+        template: templates/deployment-scheduler.yaml
+      - equal: {path: "spec.template.spec.initContainers[0].name", value: coordinator}
+        template: templates/deployment-scheduler.yaml
+      - exists: {path: spec.template.spec.affinity.podAntiAffinity}
+        template: templates/deployment-scheduler.yaml
+      - hasDocuments: {count: 3}
+        template: templates/rbac-scheduler.yaml
+      - hasDocuments: {count: 3}
+        template: templates/pdb.yaml
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+
+  - it: turns both off when asked
+    set:
+      storage.replication.enabled: false
+      scheduler.handover.enabled: false
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].readinessProbe.httpGet.path", value: /-/healthy}
+        template: templates/statefulset-storage.yaml
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "keepalive|withReplication"
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        template: templates/configmaps.yaml
+      - equal: {path: spec.replicas, value: 1}
+        template: templates/deployment-scheduler.yaml
+      - notExists: {path: spec.template.spec.initContainers}
+        template: templates/deployment-scheduler.yaml
+      - notExists: {path: spec.template.spec.affinity}
+        template: templates/deployment-scheduler.yaml
+      - hasDocuments: {count: 0}
+        template: templates/rbac-scheduler.yaml
+      - hasDocuments: {count: 2}
+        template: templates/pdb.yaml
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+
+  - it: turns both off with the stock scheduler image
+    set:
+      images.scheduler.repository: ghcr.io/buildbarn/bb-scheduler
+      images.scheduler.tag: 20261113T075319Z-f22e022
+      images.scheduler.digest: ""
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].readinessProbe.httpGet.path", value: /-/healthy}
+        template: templates/statefulset-storage.yaml
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "keepalive|withReplication"
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        template: templates/configmaps.yaml
+      - equal: {path: spec.replicas, value: 1}
+        template: templates/deployment-scheduler.yaml
+      - notExists: {path: spec.template.spec.initContainers}
+        template: templates/deployment-scheduler.yaml
+      - notExists: {path: spec.template.spec.affinity}
+        template: templates/deployment-scheduler.yaml
+      - hasDocuments: {count: 0}
+        template: templates/rbac-scheduler.yaml
+      - hasDocuments: {count: 2}
+        template: templates/pdb.yaml
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+
+  - it: keeps handover with a single storage pod
+    set:
+      storage.replicas: 1
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].readinessProbe.httpGet.path", value: /-/healthy}
+        template: templates/statefulset-storage.yaml
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "keepalive|withReplication"
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        template: templates/configmaps.yaml
+      - equal: {path: spec.replicas, value: 2}
+        template: templates/deployment-scheduler.yaml
+      - equal: {path: "spec.template.spec.initContainers[0].name", value: coordinator}
+        template: templates/deployment-scheduler.yaml
+      - exists: {path: spec.template.spec.affinity.podAntiAffinity}
+        template: templates/deployment-scheduler.yaml
+      - hasDocuments: {count: 3}
+        template: templates/rbac-scheduler.yaml
+      - hasDocuments: {count: 3}
+        template: templates/pdb.yaml
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+
+  - it: keeps storage replication with a scheduler that may not use the Kubernetes API
+    set:
+      scheduler.automountServiceAccountToken: false
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].readinessProbe.httpGet.path", value: /-/ready}
+        template: templates/statefulset-storage.yaml
+      - matchRegex:
+          path: data["common.libsonnet"]
+          pattern: 'keepalive: \{"permitWithoutStream":true,"time":"10s","timeout":"5s"\}'
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        template: templates/configmaps.yaml
+      - matchRegex:
+          path: data["storage.jsonnet"]
+          pattern: 'keepaliveEnforcementPolicy: \{"minTime":"5s","permitWithoutStream":true\}'
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        template: templates/configmaps.yaml
+      - equal: {path: spec.replicas, value: 1}
+        template: templates/deployment-scheduler.yaml
+      - notExists: {path: spec.template.spec.initContainers}
+        template: templates/deployment-scheduler.yaml
+      - notExists: {path: spec.template.spec.affinity}
+        template: templates/deployment-scheduler.yaml
+      - hasDocuments: {count: 0}
+        template: templates/rbac-scheduler.yaml
+      - hasDocuments: {count: 2}
+        template: templates/pdb.yaml
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+
+  - it: keeps handover with a common.libsonnet override
+    set:
+      configOverrides:
+        common.libsonnet: "{blobstore: {contentAddressableStorage: {chunkStorage: {}, chunkMappingStorage: {}}}}"
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].readinessProbe.httpGet.path", value: /-/healthy}
+        template: templates/statefulset-storage.yaml
+      - equal: {path: spec.replicas, value: 2}
+        template: templates/deployment-scheduler.yaml
+      - equal: {path: "spec.template.spec.initContainers[0].name", value: coordinator}
+        template: templates/deployment-scheduler.yaml
+      - exists: {path: spec.template.spec.affinity.podAntiAffinity}
+        template: templates/deployment-scheduler.yaml
+      - hasDocuments: {count: 3}
+        template: templates/rbac-scheduler.yaml
+      - hasDocuments: {count: 3}
+        template: templates/pdb.yaml
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+
+  - it: keeps an explicit single scheduler, with nothing to disrupt it
+    set:
+      scheduler.replicas: 1
+    asserts:
+      - equal: {path: spec.replicas, value: 1}
+        template: templates/deployment-scheduler.yaml
+      - equal: {path: "spec.template.spec.initContainers[0].name", value: coordinator}
+        template: templates/deployment-scheduler.yaml
+      - hasDocuments: {count: 2}
+        template: templates/pdb.yaml
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+
+  - it: leaves client pings off for the upgrade that turns replication on
+    set:
+      storage.grpcClient.keepalive: false
+    asserts:
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "keepalive"
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        template: templates/configmaps.yaml
+      - matchRegex:
+          path: data["storage.jsonnet"]
+          pattern: 'keepaliveEnforcementPolicy: \{"minTime":"5s","permitWithoutStream":true\}'
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        template: templates/configmaps.yaml
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+
+  - it: sends no pings that a slower storage policy would reject
+    set:
+      storage.grpcServers.keepaliveEnforcementPolicy: {minTime: 60s, permitWithoutStream: true}
+    asserts:
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "keepalive"
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        template: templates/configmaps.yaml
+      - notFailedTemplate: {}
+        template: templates/validate.yaml
+
+  - it: keeps one copy when storage runs in a separate release
+    set:
+      storage.enabled: false
+      upgradeChecks.skipExternalStorageCheck: true
+    asserts:
+      - notMatchRegex:
+          path: data["common.libsonnet"]
+          pattern: "keepalive|withReplication"
+        documentSelector: {path: metadata.name, value: buildbarn-config}
+        template: templates/configmaps.yaml
+
+  - it: leaves a storage-only release as it was
+    set:
+      deploymentMode: storage-only
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].readinessProbe.httpGet.path", value: /-/healthy}
+        template: templates/statefulset-storage.yaml
+
+  - it: refuses a live pool pinned to the stock worker image
+    template: templates/validate.yaml
+    set: &stockPool
+      _testLookup:
+        rbeWorkers:
+          items:
+            - metadata: {name: pool}
+              spec:
+                images:
+                  worker: ghcr.io/buildbarn/bb-worker:20261113T075319Z-f22e022
+                  runnerInstaller: ghcr.io/buildbarn/bb-runner-installer:20261113T075319Z-f22e022
+        configMaps: {items: [{metadata: {name: unrelated}}]}
+        statefulSet: {metadata: {name: unrelated}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'live RbeWorker buildbarn/pool pins the stock image .*storage\.replication\.enabled=false'
+
+  - it: accepts a live pool pinned to the stock worker image with one copy
+    template: templates/validate.yaml
+    set:
+      <<: *stockPool
+      storage.replication.enabled: false
+    asserts:
+      - notFailedTemplate: {}

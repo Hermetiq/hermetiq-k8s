@@ -132,10 +132,10 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
   - [3. Proportionate AC, ISCC, and FSAC sizing for a 10 TiB CAS](#3-proportionate-ac-iscc-and-fsac-sizing-for-a-10-tib-cas)
   - [4. Scaling Frontend, Scheduler, and Gateway alongside a 10 TiB cache](#4-scaling-frontend-scheduler-and-gateway-alongside-a-10-tib-cache)
 - [High availability for storage](#high-availability-for-storage)
-  (experimental): two copies of every item, so builds continue while a storage
+  (on by default): two copies of every item, so builds continue while a storage
   pod is down. [How it works](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/buildbarn-storage-high-availability.md)
 - [Scheduler handover and standby](#optional-configuration-reload-and-scheduler-handover)
-  (experimental): upgrade the scheduler, or drain its node, without losing the
+  (on by default): upgrade the scheduler, or drain its node, without losing the
   queue. [Guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md)
 - [DIY mirrored storage (advanced)](#diy-mirrored-storage-advanced)
 - [In-cluster mutual TLS](#in-cluster-mutual-tls)
@@ -245,7 +245,7 @@ browser, remote asset and portal images are upstream Buildbarn's.
 
 You can run upstream Buildbarn's images from `ghcr.io/buildbarn` instead, from a
 release of 2 November 2026 or later. Everything else in this chart works with
-them, but not these experimental features, which need Hermetiq's builds:
+them, but not these features, which need Hermetiq's builds:
 
 - [Persistent workers](docs/persistent-workers.md) (`persistentWorkers`)
 - [Scheduler handover](#optional-configuration-reload-and-scheduler-handover)
@@ -254,8 +254,9 @@ them, but not these experimental features, which need Hermetiq's builds:
 - [Storage high availability](#high-availability-for-storage)
   (`storage.replication`)
 
-The chart refuses these settings with upstream images, because those images
-reject them and don't start. To use upstream's images, set all four together,
+With upstream images, the chart leaves handover, reload and storage high
+availability off, and refuses an explicit `true`, because those images reject
+the settings and don't start. To use upstream's images, set all four together,
 for example:
 
 ```yaml
@@ -1524,13 +1525,14 @@ or removing either store changes the claim templates, and the chart refuses
 the upgrade until the
 [StatefulSet is recreated](../../docs/buildbarn-storage-operations.md#recreate-the-storage-statefulset).
 Each store has its own `storageClassName` (default `premium-rwo`), and in
-`mode: emptyDir` its own required `emptyDir.sizeLimit`. Scheduler analysis and
-worker prefetching remain opt-in.
+`mode: emptyDir` its own required `emptyDir.sizeLimit`. Worker prefetching is
+opt-in.
 
 - **ISCC** (`storage.persistence.iscc.enabled`) records prior action execution outcomes
-  so bb-scheduler can pick the initial size class for future runs. Enable the scheduler
-  consumer with `scheduler.sizeClassAnalysis.enabled: true`. **Only useful when your
-  worker platforms declare multiple size classes.**
+  so bb-scheduler can pick the initial size class for future runs. The scheduler uses it
+  when a queue in `scheduler.predeclaredPlatformQueues` declares several size classes
+  (`scheduler.sizeClassAnalysis.enabled: auto`, the default). **Only useful with such a
+  queue.**
 - **FSAC** (`storage.persistence.fsac.enabled`) records which input-root paths actions
   read, so workers can prefetch/read-ahead CAS objects. Enable per worker with
   `<worker>.config.prefetching.enabled: true`. **Requires the virtual (FUSE/NFS) build
@@ -1593,8 +1595,12 @@ margin is the network round trip. The server counts every ping that arrives
 even slightly early, and on an idle connection those counts never reset: the
 third closes the connection with `too_many_pings`.
 
-Roll this out in two upgrades: first `keepaliveEnforcementPolicy`, then, once
-every storage pod runs it, `keepalive`. A client that pings a storage pod still
+With [two copies of every item](#high-availability-for-storage), which is the
+default, the chart sets both sides to the values above unless you set them.
+`storage.grpcClient.keepalive: false` turns the client side off.
+
+On a running release, roll this out in two upgrades: first
+`keepaliveEnforcementPolicy`, then, once every storage pod runs it, `keepalive`. A client that pings a storage pod still
 on the default policy loses its connection, and gRPC then doubles that
 client's ping interval until it restarts. The chart refuses a release whose
 client `time` is not longer than the server's `minTime` (5 minutes when unset),
@@ -1606,8 +1612,8 @@ storage first and wait for its rollout. Changing the server policy rolls
 storage pods. Changing client keepalive rolls storage pods only when
 replication is enabled.
 
-This alone does not keep builds running while a shard is down; see
-[High availability for storage](#high-availability-for-storage). Without it, each blob
+This alone does not keep builds running while a shard is down;
+[High availability for storage](#high-availability-for-storage) does. With it off, each blob
 lives on one shard, so uploads, and lookups that touch that shard, fail until it is back;
 keepalive only makes them fail in seconds rather than at the deadline. With
 `vmRules.enabled`, `BuildbarnStorageShardDown` fires when a storage pod stops
@@ -1651,41 +1657,42 @@ rolls the storage pods.
 
 ### High availability for storage
 
-**Values:** `storage.replication`, `storage.failureDomain`. Off by default.
+**Values:** `storage.replication`, `storage.failureDomain`. On by default from
+chart 1.2.2.
 
-> **Experimental.** The values, images and behavior may change in a future
-> release.
-
-[`custom-values/buildbarn-values-ha.yaml`](../../custom-values/buildbarn-values-ha.yaml)
-turns this on together with scheduler handover.
-
-With `storage.replication.enabled: true`, the frontend, scheduler and workers
-write to two storage pods by default. If one pod is down, these clients can
+The frontend, scheduler and workers write every item to two storage pods. If one pod is down, these clients can
 read items present on the other pod and continue writing there. Clients place
 the copies in different zones when they know the pods' zones and the ring
 spans more than one.
 
-```yaml
-storage:
-  replicas: 6
-  replication:
-    enabled: true
-  # Notice a storage node that is gone; see "Failed nodes" below.
-  grpcServers:
-    keepaliveEnforcementPolicy: {minTime: 5s, permitWithoutStream: true}
-  grpcClient:
-    keepalive: {time: 10s, timeout: 5s, permitWithoutStream: true}
-```
+`storage.replication.enabled` is `auto`: on, unless the release can't run it.
+The install notes say which, and why. It stays off with:
+
+- fewer than two storage pods
+- upstream Buildbarn's storage, scheduler, worker or runner installer image
+- `storage.sharding.extraConfig`, or a `configOverrides` entry for a file it is
+  configured in
+- `security.grpcMtls`, which has not been tested together with it
+- storage in a separate release (`storage.enabled: false`, or
+  `deploymentMode: storage-only`): neither release can see the other, so set
+  `true` in both
+
+`true` turns it on and fails the render where it can't run. `false` keeps one
+copy of every item. [`custom-values/buildbarn-values-ha.yaml`](../../custom-values/buildbarn-values-ha.yaml)
+sets this and scheduler handover to `true`, for a release that should stop
+rather than run without them.
 
 - **Images:** the chart's default storage, scheduler, worker and runner
   installer images are Hermetiq's builds, which support it. Stock Buildbarn
   images refuse these settings and do not start.
-  The chart refuses them for storage and for each component in
-  `storage.replication.components`. The worker also needs the runner installer
+  With `enabled: true`, the chart refuses them for storage and for each
+  component in `storage.replication.components`. The worker also needs the runner installer
   from its own build: the stock one starts, but rejects every action with
   `Insufficient number of command arguments`. RbeWorkers that set
   `spec.images.worker` or `spec.images.runnerInstaller` need matching images
-  too, including persistent worker pools that do so.
+  too, including persistent worker pools that do so. An upgrade stops when a
+  live RbeWorker that uses the chart's configuration pins upstream's
+  `bb-worker`.
 - **Custom Jsonnet.** The chart needs its own `common.libsonnet` and
   `storage.jsonnet`. For a frontend or scheduler listed in
   `storage.replication.components`, remove its `configOverrides` entry and
@@ -1717,13 +1724,15 @@ storage:
   from 300s to 60s for persistent stores. A slow or failed checkpoint can
   leave older writes exposed. Frontend repair can restore items that still
   exist on the other home when builds access them.
-- **Failed nodes:** set the keepalive values above. A node that loses power
+- **Failed nodes:** the chart turns on keepalive between clients and storage
+  along with this feature. A node that loses power
   does not close its connections, and without keepalive clients can take more
   than 15 minutes to notice. Until then, every call to its storage pod waits
   `storage.replication.backendTimeout` before it uses the other copy, which
-  made builds about 20 times slower in a test. On a release that is already
-  running, apply `keepaliveEnforcementPolicy` first and wait for all storage
-  pods to finish rolling. Then enable replication and set `keepalive`.
+  made builds about 20 times slower in a test. If builds run during the
+  upgrade that turns replication on, set `storage.grpcClient.keepalive: false`
+  for it, and remove that once all storage pods have rolled: clients that ping
+  a pod still on the old policy lose their connections.
   Changing `keepalive` later also rolls replicated storage peers.
   See [Detecting a failed storage node](#detecting-a-failed-storage-node).
 - **Two pods down at once:** items with both copies on those pods are
@@ -2225,11 +2234,10 @@ multiple classes, such as `[1, 2]`, must be positive and increasing, with the
 largest capable of running actions retried from smaller classes. All classes
 in a group advertise the same platform.
 
-Size class analysis alone does not rerun actions. Background learning is a
-separate setting, off by default. With
-`scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations` above
-`0` (the scheduler's documentation recommends `1000`), a queue with more than
-one size class gets it: after an action succeeds on the largest class, the
+Size class analysis is on when a queue here has more than one size class
+(`scheduler.sizeClassAnalysis.enabled: auto`), and so is background learning, up
+to `scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations`
+waiting runs per size class (`1000`; `0` turns it off): after an action succeeds on the largest class, the
 scheduler may run it once more on a smaller class to learn whether it fits
 there. Without that, an action that does not finish its first trial on a
 smaller class stays on the largest. Each of these runs is reported as one more
@@ -2249,9 +2257,10 @@ for matching worker examples, KEDA settings, and verification.
 
 ### Scheduler restarts
 
-The scheduler runs as one Pod (`scheduler.replicas: 1`) and keeps its queue
-and its record of running actions in memory. When the Pod restarts, for a
-rollout, a crash or a node removed under it, that state is gone:
+The scheduler keeps its queue and its record of running actions in memory. With
+[handover](#optional-configuration-reload-and-scheduler-handover), the default,
+it passes them on in a rollout or a node drain. When it crashes or its node is
+lost, or when it restarts with handover off, that state is gone:
 
 - Bazel's next `WaitExecution` call for each of its actions returns
   `NOT_FOUND`, and Bazel submits the action again. Each resubmission uses one
@@ -2274,8 +2283,9 @@ scheduler:
 Adding or removing a queue, or changing the action router, doesn't restart
 the scheduler while
 [configuration reload](#optional-configuration-reload-and-scheduler-handover)
-is on, which is the default with the chart's scheduler image.
-To restart the scheduler without losing the queue, see
+is on, which is the default with the chart's scheduler image. The first queue
+with several size classes does, because it turns size class analysis on.
+For what handover covers, see
 [Upgrade the Buildbarn scheduler while builds run](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md).
 
 ### Optional configuration reload and scheduler handover
@@ -2284,10 +2294,14 @@ To restart the scheduler without losing the queue, see
 covers turning these features on, checking them, and troubleshooting. This
 section lists what the chart requires.
 
-> **Experimental.** Scheduler handover, including running a standby, may change in
-> a future release, as may its values and images.
+Both are on by default with the chart's scheduler image; handover is from chart
+1.2.2. `scheduler.handover.enabled` is `auto`: off with upstream's scheduler
+image or `cdcCompatibleFork: false`, with a `configOverrides` entry for
+`scheduler.jsonnet`, with `scheduler.automountServiceAccountToken: false`, and
+with `security.grpcMtls`, where it needs a name on the scheduler's certificate
+(below). The install notes say when it is off and why. `true` fails the render
+where it can't run; `false` turns it off.
 
-Reload is on by default with the chart's scheduler image; handover is off.
 `scheduler.configurationReloadInterval` defaults to `auto`, which is `30s`
 with Hermetiq's scheduler image and off with upstream's
 `ghcr.io/buildbarn/bb-scheduler` or with a fork image built without CDC
@@ -2298,7 +2312,7 @@ choose it, or `""` for inline routing and a restart on every queue change:
 scheduler:
   configurationReloadInterval: auto  # the default; "" turns reload off
   handover:
-    enabled: false
+    enabled: auto                    # the default; false turns handover off
 ```
 
 Turning reload on or off is itself a scheduler setting, so the first upgrade
@@ -2311,11 +2325,9 @@ image, `us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinato
 pinned by digest. To run a different build, set
 `scheduler.handover.coordinator.image.digest` along with its repository and tag.
 Handover also needs Kubernetes native
-sidecar support (Kubernetes 1.29+ with `SidecarContainers` enabled). Keep these settings in a
-separate environment override; publishing or upgrading the chart alone does
-not activate them.
+sidecar support (Kubernetes 1.29+ with `SidecarContainers` enabled).
 
-The opt-in image must implement the chunked `contentAddressableStorage`
+A scheduler image of your own must implement the chunked `contentAddressableStorage`
 configuration (`chunkStorage`, `chunkMappingStorage`, `cdcParameterCache`)
 that this chart renders in every scheduler mode, as well as the selected fork
 features. Set `scheduler.handover.cdcCompatibleFork=true` only for such an
@@ -2329,15 +2341,6 @@ and both using the pinned
 [fork descriptor](tests/testdata/schema-descriptors.md). This verifies the
 configuration contract; it does not substitute for testing the particular
 scheduler/coordinator binaries selected in your environment.
-
-```yaml
-# Environment-specific opt-in to handover, using the chart's default scheduler
-# and coordinator images. Reload is already on.
-scheduler:
-  handover:
-    enabled: true
-    cdcCompatibleFork: true
-```
 
 Reload and handover can be enabled independently. Reload applies changes to
 `actionRouter` and `predeclaredPlatformQueues` through the mounted
@@ -2356,21 +2359,13 @@ when builds are idle. Subsequent handover-enabled rollouts can transfer queued
 and running work. This does not preserve queue state through scheduler crashes or
 node loss.
 
-With one replica, draining the scheduler's node makes the leader wait for its
-replacement Pod before it hands over. To have a Pod ready instead, run a
-standby. It forwards every request to the leader, so clients and workers can
-reach either Pod:
-
-```yaml
-scheduler:
-  replicas: 2
-  podAntiAffinity:
-    enabled: true
-  podDisruptionBudget:
-    enabled: true
-  handover:
-    enabled: true
-```
+With handover, the chart runs two scheduler Pods: the leader and a standby that
+is ready to take over when the leader's node is drained. The standby forwards
+every request to the leader, so clients and workers can reach either Pod. The
+two prefer different nodes, and a PodDisruptionBudget lets one go at a time
+(`scheduler.podAntiAffinity.enabled` and `scheduler.podDisruptionBudget.enabled`
+are `auto`). With `scheduler.replicas: 1`, a drained leader waits for its
+replacement Pod before it hands over.
 
 Only raise `scheduler.replicas` together with handover. Without it each Pod
 keeps its own queue, and the Service splits clients and workers between them.
@@ -3547,7 +3542,8 @@ for Option A, a 950 or 1900 GiB blocks file for Option B. 41 of the default
 | **Recommended pod memory (`requests` / `limits`)** | `22Gi` / `28Gi` (Option A), `20Gi` / `28Gi` (Option B) per storage pod | `30Gi` / `40Gi` (Option A), `28Gi` / `40Gi` (Option B) per storage pod |
 
 > [!IMPORTANT]
-> **Dedicated non-spot node pool.** With one copy, a single unreachable shard
+> **Dedicated non-spot node pool.** A Spot reclaim can take both copies of an
+> item at once, and with one copy, a single unreachable shard
 > can fail a `FindMissingBlobs` batch and stall uploads. Run `storage` pods on a dedicated non-spot node pool and
 > keep the default `storage.podAntiAffinity.enabled: true` (one shard per
 > node). The storage PodDisruptionBudget decides how node drains interact with
@@ -3555,7 +3551,7 @@ for Option A, a 950 or 1900 GiB blocks file for Option B. 41 of the default
 > [Security and availability hardening](#security-and-availability-hardening).
 
 **Two copies of every item**
-([High availability for storage](#high-availability-for-storage), experimental):
+([High availability for storage](#high-availability-for-storage), the default):
 
 Every item takes up space on two shards, so the same disks hold half as many
 different items. To keep the capacity of the table above, double the size of

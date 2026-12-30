@@ -457,13 +457,14 @@ storage:
       denyMessage: ""
       custom: ""
     # How often clients may send keepalive pings to the storage port (:8981),
-    # rendered as keepaliveEnforcementPolicy. Unset, the server allows one ping
+    # rendered as keepaliveEnforcementPolicy. Unset, it is the policy below
+    # while storage.replication is on. Otherwise the server allows one ping
     # every 5 minutes and none without an active RPC, and closes connections
     # that ping more often. Set it before storage.grpcClient.keepalive, in an
     # earlier upgrade, so no client pings a server that still rejects it.
     # Changing it restarts every storage shard. Durations are in seconds. Keep
     # minTime below the client's keepalive time, such as half of it: the
-    # server counts a ping that arrives even slightly early. Recommended:
+    # server counts a ping that arrives even slightly early.
     #   keepaliveEnforcementPolicy:
     #     minTime: 5s
     #     permitWithoutStream: true
@@ -480,6 +481,11 @@ storage:
     # .keepaliveEnforcementPolicy whose minTime is below time; the chart
     # refuses a combination the server would reject. grpc-go raises a time
     # below 10s to 10s. Changing it rolls storage pods when replication is on.
+    #
+    # Unset, it is the setting below while storage.replication is on and this
+    # release runs the storage pods. false turns it off, for the upgrade that
+    # first turns replication on: clients that ping a storage pod still on the
+    # old policy lose their connections.
     #   keepalive:
     #     time: 10s
     #     timeout: 5s
@@ -497,19 +503,24 @@ storage:
   #     worker: {replicationFactor: 2}
   sharding:
     extraConfig: {}
-  # Experimental: this may change in a future release.
-  # Selected clients try to write each item to two pods. They can read a surviving
-  # copy and write to one pod while its peer is down. Use compatible storage,
-  # scheduler, worker and runnerInstaller builds, also in RbeWorkers that set
-  # spec.images. Allow roughly twice the disk for the same retention.
-  # Set grpcClient.keepalive so clients detect a silent node.
+  # Two copies of every item, so that builds keep running while a storage pod
+  # or its node is down. Clients write each item to two pods, read whichever
+  # copy survives, and write to one pod while its peer is down. Allow roughly
+  # twice the disk for the same retention. RbeWorkers that set spec.images need
+  # worker and runnerInstaller builds that support it.
   #
-  # Enabling it rolls storage and lowers persistent stores' minimum checkpoint
-  # interval to 60s. Readiness waits at least 40s and checks responding peers
-  # for outstanding hints. Preserving older items through a roll requires
+  # Turning it on rolls storage and lowers persistent stores' minimum checkpoint
+  # interval to 60s. Readiness waits at least 40s per pod, so allow for the whole
+  # ring in helm's --timeout. Preserving older items through a roll requires
   # recoverable blocks, indexes and state.
   replication:
-    enabled: false
+    # auto: on, unless these values can't run it: fewer than two storage pods,
+    #   stock Buildbarn images, storage.sharding.extraConfig, configOverrides of
+    #   a file it is written to, security.grpcMtls (not tested together), or
+    #   storage in a separate release. The install notes give the reason.
+    # true: on, and the render fails when it can't run.
+    # false: one copy of every item.
+    enabled: auto
     # Components that use replicated routing. Remote Asset, the portal and
     # Browser's direct Action Cache reads use single-copy routing.
     components: [frontend, scheduler, worker]
@@ -1478,11 +1489,11 @@ frontend:
     maxUnavailable: 1
 
 scheduler:
-  # Keep 1 unless handover.enabled is true. With handover, one Pod leads and the
+  # Unset: 2 with handover, else 1. With handover, one Pod leads and the
   # others forward every request to it and stand by to take over its queue.
   # Without handover each Pod runs its own queue, and the Service splits
-  # clients and workers between them.
-  replicas: 1
+  # clients and workers between them, so keep 1.
+  replicas: null
   # Set to true/false to override serviceAccount.automountServiceAccountToken.
   automountServiceAccountToken: null
   # Authentication on each of the scheduler's four listening ports.
@@ -1563,7 +1574,9 @@ scheduler:
   # Cache (ISCC). Requires storage.persistence.iscc.enabled=true, and only has an
   # effect when platform queues declare multiple size classes.
   sizeClassAnalysis:
-    enabled: false
+    # auto: on when a queue in predeclaredPlatformQueues has more than one size
+    # class and storage.persistence.iscc is enabled. true and false force it.
+    enabled: auto
     failureCacheDuration: 86400s
     historySize: 32
     pageRank:
@@ -1571,7 +1584,7 @@ scheduler:
       smallerSizeClassExecutionTimeoutMultiplier: 1.5
       minimumExecutionTimeout: 10s
       maximumConvergenceError: 0.002
-    # Background learning, off by default. When the analyzer expects an action
+    # Background learning, on by default. When the analyzer expects an action
     # to fail or be too slow on a smaller size class, it runs the action on the
     # largest class first. With background learning on, after that run succeeds
     # it runs the action once more on the smaller class to get a timing for it.
@@ -1579,12 +1592,12 @@ scheduler:
     # Without these runs the analyzer never learns that such an action fits a
     # smaller class, and keeps sending it to the largest.
     #
-    # maximumQueuedBackgroundLearningOperations turns it on: it is how many of
-    # these runs may wait in line per size class. More than that are dropped,
-    # and the action is tried again the next time it runs. 0 is off; the
-    # scheduler's documentation recommends 1000.
+    # maximumQueuedBackgroundLearningOperations is how many of these runs may
+    # wait in line per size class. More than that are dropped, and the action is
+    # tried again the next time it runs. The default is what the scheduler's
+    # documentation recommends. 0 turns background learning off.
     #
-    # Before you turn it on:
+    # What to expect from it:
     # - A worker reports each background run as one more action of the build
     #   that ran the action first, with that build's queue time. Tools that
     #   read completed actions, Hermetiq included, then show a queue wait for
@@ -1602,7 +1615,7 @@ scheduler:
     # Both apply to every predeclared queue with more than one size class while
     # enabled is true. A queue can set either one itself; see
     # predeclaredPlatformQueues.
-    maximumQueuedBackgroundLearningOperations: 0
+    maximumQueuedBackgroundLearningOperations: 1000
     backgroundLearningOperationPriority: 0
   # Predeclared platform queues. REQUIRED to serve MULTIPLE size classes for a
   # platform: the scheduler keeps a persistent queue per class so the
@@ -1648,17 +1661,21 @@ scheduler:
   # reload on or off is itself a scheduler setting, so that upgrade rolls the
   # scheduler once.
   configurationReloadInterval: auto
-  # Experimental: this may change in a future release.
-  # Optional zero-downtime blue/green handover for scheduler rollouts (Phase 1).
-  # Disabled by default; requires a compatible fork scheduler image and a
-  # matching coordinator image. Keep opt-in images/settings in environment
-  # overrides. The first upgrade from an upstream scheduler must run idle.
-  # When enabled, the scheduler Deployment uses a RollingUpdate (maxSurge: 1,
-  # maxUnavailable: 0) with a Lease-backed coordinator sidecar and streams its
-  # in-memory build queue state to the replacement pod before retiring and
-  # relaying in-flight Execute / WaitExecution streams.
+  # Upgrade the scheduler, or drain its node, without losing its queue. The
+  # Deployment rolls one Pod at a time (maxSurge: 1, maxUnavailable: 0), and a
+  # Lease-backed coordinator sidecar has the old Pod stream its in-memory queue
+  # to the new one, then relay the Execute and WaitExecution streams still open
+  # on it. The upgrade that turns it on can't save the queue of a scheduler
+  # running without it: apply that one while no builds run. A crash or a lost
+  # node still loses the queue.
   handover:
-    enabled: false
+    # auto: on, unless these values can't run it: upstream's scheduler image or
+    #   cdcCompatibleFork false, configOverrides of scheduler.jsonnet,
+    #   scheduler.automountServiceAccountToken false, or security.grpcMtls
+    #   (which needs peerServerName on the scheduler's certificate).
+    # true: on, and the render fails when it can't run.
+    # false: a restart loses the queue.
+    enabled: auto
     # This chart emits CDC contentAddressableStorage, including for handover
     # and reload. The default images.scheduler implements both CDC and these
     # features. Set false if you pin a fork image that doesn't: the render then
@@ -1709,13 +1726,14 @@ scheduler:
   # commonAnnotations and podAnnotations; this value wins on a shared key.
   # Changing them rolls the workload.
   podAnnotations: {}
-  # Prefer a different node for each scheduler Pod. Enable it with handover and
-  # more than one replica, so that draining the leader's node leaves a Pod to
-  # hand over to. Changing it rolls the workload.
+  # Prefer a different node for each scheduler Pod, so that draining the
+  # leader's node leaves a Pod to hand over to. auto: on with handover and more
+  # than one replica. Changing it rolls the workload.
   podAntiAffinity:
-    enabled: false
+    enabled: auto
+  # auto: on with handover and more than one replica.
   podDisruptionBudget:
-    enabled: false
+    enabled: auto
     maxUnavailable: 1
   # Optional NetworkPolicy admitting only the scheduler's callers:
   #   - this release's frontend on client gRPC :8982

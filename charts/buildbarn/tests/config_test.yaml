@@ -140,6 +140,8 @@ tests:
 
   - it: preserves the upstream scheduler configuration with feature hooks disabled
     set:
+      scheduler.handover.enabled: false
+      storage.replication.enabled: false
       scheduler.configurationReloadInterval: ""
     documentSelector:
       path: metadata.name
@@ -248,10 +250,48 @@ tests:
   # A background run is reported as one more action of the build that ran the
   # action first, so it is something an operator turns on, not a side effect of
   # size class analysis.
-  - it: leaves background learning off until a limit is set
+  - it: turns on size class analysis and background learning by default for a multi-size-class queue
     set:
       scheduler.configurationReloadInterval: ""
-      scheduler.sizeClassAnalysis.enabled: true
+      scheduler.predeclaredPlatformQueues:
+        - platform:
+            - name: pool
+              value: sizeclass
+          sizeClasses: [1, 2]
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - matchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: "maximumQueuedBackgroundLearningOperations: 1000,\\s+backgroundLearningOperationPriority: 0,"
+      - matchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: "feedbackDriven: "
+      - matchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: "initialSizeClassCache: "
+
+  - it: leaves size class analysis off by default without a multi-size-class queue
+    set:
+      scheduler.configurationReloadInterval: ""
+      scheduler.predeclaredPlatformQueues:
+        - platform:
+            - name: pool
+              value: single
+          sizeClasses: [0]
+    documentSelector:
+      path: metadata.name
+      value: buildbarn-config
+    asserts:
+      - notMatchRegex:
+          path: data["scheduler.jsonnet"]
+          pattern: "feedbackDriven|BackgroundLearning|initialSizeClassCache"
+
+  - it: leaves size class analysis off by default without the history store
+    set:
+      storage.persistence.iscc.enabled: false
+      scheduler.configurationReloadInterval: ""
       scheduler.predeclaredPlatformQueues:
         - platform:
             - name: pool
@@ -263,7 +303,7 @@ tests:
     asserts:
       - notMatchRegex:
           path: data["scheduler.jsonnet"]
-          pattern: "BackgroundLearning"
+          pattern: "feedbackDriven|BackgroundLearning|initialSizeClassCache"
 
   - it: turns on background learning for a multi-size-class queue when a limit is set
     set:
@@ -310,6 +350,7 @@ tests:
 
   - it: leaves background learning out when size class analysis is off
     set:
+      scheduler.sizeClassAnalysis.enabled: false
       scheduler.configurationReloadInterval: ""
       scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations: 1000
       scheduler.predeclaredPlatformQueues:

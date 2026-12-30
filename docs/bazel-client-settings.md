@@ -288,7 +288,7 @@ seconds. On those releases, `--remote_retries=30` waits about two minutes.
   resets can exhaust a small retry count.
 - If the scheduler restarts, `WaitExecution` returns `NOT_FOUND`, and Bazel
   submits the action again. That also uses an attempt. A planned restart avoids
-  this when [scheduler handover](scheduler-handover.md) is on.
+  this with [scheduler handover](scheduler-handover.md), the default.
 - An action that hits its own timeout is not retried, so a higher retry count
   does not re-run timed-out tests.
 

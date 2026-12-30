@@ -1189,6 +1189,7 @@ tests:
 
   - it: accepts live RbeWorker with CDC-era pinned images
     set:
+      storage.replication.enabled: false
       _testLookup:
         rbeWorkers:
           items:

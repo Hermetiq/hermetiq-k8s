@@ -8,8 +8,8 @@ metadata:
     {{- include "buildbarn.labels" . | nindent 4 }}
     {{- include "buildbarn.componentLabel" (dict "component" "scheduler") | nindent 4 }}
 spec:
-  replicas: {{ .Values.scheduler.replicas }}
-  {{- if .Values.scheduler.handover.enabled }}
+  replicas: {{ include "buildbarn.schedulerReplicas" . }}
+  {{- if include "buildbarn.handoverEnabled" . }}
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -36,7 +36,7 @@ spec:
         checksum/config: {{ include "buildbarn.configChecksum" (dict "root" . "files" (list "common.libsonnet" "scheduler.jsonnet")) }}
     spec:
       {{- include "buildbarn.imagePullSecrets" . | nindent 6 }}
-      {{- if .Values.scheduler.handover.enabled }}
+      {{- if include "buildbarn.handoverEnabled" . }}
       terminationGracePeriodSeconds: {{ .Values.scheduler.handover.terminationGracePeriodSeconds }}
       serviceAccountName: scheduler
       automountServiceAccountToken: {{ if ne .Values.scheduler.automountServiceAccountToken nil }}{{ .Values.scheduler.automountServiceAccountToken }}{{ else }}true{{ end }}
@@ -44,7 +44,7 @@ spec:
       {{- include "buildbarn.automountServiceAccountToken" (dict "root" . "workload" .Values.scheduler) | nindent 6 }}
       {{- end }}
       {{- include "buildbarn.podSecurityContext" $ | nindent 6 }}
-      {{- if (default (dict) .Values.scheduler.podAntiAffinity).enabled }}
+      {{- if include "buildbarn.withSchedulerStandby" (dict "root" . "value" (default (dict) .Values.scheduler.podAntiAffinity).enabled) }}
       {{- include "buildbarn.preferredPodAntiAffinity" (dict "app" "scheduler") | nindent 6 }}
       {{- end }}
       containers:
@@ -53,13 +53,13 @@ spec:
           imagePullPolicy: {{ .Values.images.scheduler.pullPolicy }}
           args:
             - /config/scheduler.jsonnet
-          {{- if or .Values.tracing.enabled .Values.scheduler.handover.enabled (include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.scheduler.resources "env" dict)) }}
+          {{- if or .Values.tracing.enabled (include "buildbarn.handoverEnabled" .) (include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.scheduler.resources "env" dict)) }}
           env:
             {{- include "buildbarn.goMemLimitEnv" (dict "root" $ "resources" .Values.scheduler.resources "env" dict) | nindent 12 }}
             {{- if .Values.tracing.enabled }}
             {{- include "buildbarn.tracingEnv" (dict "root" . "serviceName" "bb-scheduler") | nindent 12 }}
             {{- end }}
-            {{- if .Values.scheduler.handover.enabled }}
+            {{- if include "buildbarn.handoverEnabled" . }}
             - name: POD_NAME
               valueFrom:
                 fieldRef:
@@ -85,7 +85,7 @@ spec:
               protocol: TCP
             - containerPort: 8983
               protocol: TCP
-            {{- if .Values.scheduler.handover.enabled }}
+            {{- if include "buildbarn.handoverEnabled" . }}
             - containerPort: 8984
               protocol: TCP
             - containerPort: {{ .Values.scheduler.handover.port }}
@@ -119,14 +119,14 @@ spec:
             {{- if .Values.security.grpcMtls.enabled }}
             {{- include "buildbarn.mtlsVolumeMount" . | nindent 12 }}
             {{- end }}
-            {{- if .Values.scheduler.handover.enabled }}
+            {{- if include "buildbarn.handoverEnabled" . }}
             - mountPath: /run/bb-coordinator
               name: coordinator-sock
             {{- end }}
             - mountPath: /config/
               name: configs
               readOnly: true
-      {{- if .Values.scheduler.handover.enabled }}
+      {{- if include "buildbarn.handoverEnabled" . }}
       {{- $coord := .Values.scheduler.handover.coordinator }}
       {{- $mtls := .Values.security.grpcMtls }}
       # Native sidecars stop after application containers, keeping the
@@ -187,7 +187,7 @@ spec:
         {{- if .Values.security.grpcMtls.enabled }}
         {{- include "buildbarn.mtlsVolume" . | nindent 8 }}
         {{- end }}
-        {{- if .Values.scheduler.handover.enabled }}
+        {{- if include "buildbarn.handoverEnabled" . }}
         - name: coordinator-sock
           emptyDir: {}
         {{- end }}
@@ -203,7 +203,7 @@ spec:
               - key: scheduler-routing.libsonnet
                 path: scheduler-routing.libsonnet
               {{- end }}
-              {{- if and .Values.scheduler.handover.enabled .Values.security.grpcMtls.enabled .Values.security.grpcMtls.certificateAuthorities }}
+              {{- if and (include "buildbarn.handoverEnabled" .) .Values.security.grpcMtls.enabled .Values.security.grpcMtls.certificateAuthorities }}
               - key: scheduler-coordinator-ca.pem
                 path: scheduler-coordinator-ca.pem
               {{- end }}

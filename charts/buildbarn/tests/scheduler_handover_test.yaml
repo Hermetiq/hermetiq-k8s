@@ -1,7 +1,6 @@
 suite: scheduler zero-downtime handover (Phase 1)
-# The CDC chart rejects handover unless the fork image supports CDC; each
-# handover-enabled test opts in explicitly so the default tests below exercise
-# unmodified chart defaults.
+# high_availability_defaults_test.yaml covers when handover is on by default;
+# the tests here set it either way.
 # Keep validation independent of helm-unittest's default Kubernetes version.
 capabilities:
   majorVersion: 1
@@ -13,13 +12,17 @@ templates:
   - templates/networkpolicy-scheduler.yaml
   - templates/validate.yaml
 tests:
-  - it: does not render handover RBAC by default
+  - it: does not render handover RBAC with handover off
+    set:
+      scheduler.handover.enabled: false
     template: templates/rbac-scheduler.yaml
     asserts:
       - hasDocuments:
           count: 0
 
-  - it: renders a single scheduler container and no handover permissions by default
+  - it: renders a single scheduler container and no handover permissions with handover off
+    set:
+      scheduler.handover.enabled: false
     template: templates/deployment-scheduler.yaml
     asserts:
       - equal:
@@ -129,9 +132,10 @@ tests:
             name: coordinator-sock
             emptyDir: {}
 
-  - it: adds no anti-affinity unless asked, whatever the replica count
+  - it: adds no anti-affinity when it is turned off, whatever the replica count
     template: templates/deployment-scheduler.yaml
     set:
+      scheduler.podAntiAffinity.enabled: false
       images.scheduler.repository: us-docker.pkg.dev/example/bb-scheduler
       scheduler.replicas: 2
       scheduler.handover.enabled: true
@@ -148,6 +152,7 @@ tests:
 
   - it: still renders several replicas without handover, as existing installs may
     set:
+      scheduler.handover.enabled: false
       scheduler.replicas: 2
     asserts:
       - equal:
