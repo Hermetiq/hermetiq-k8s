@@ -17,6 +17,8 @@ annotations:
     - kind: added
       description: "bootstrap.retentionPerTable sets how many days PostgreSQL keeps single analytics tables, such as targets or remote_actions, on install and on every upgrade. Needs application images 1.2.2 or later"
     - kind: added
+      description: "Preview: optionally deploy the ClickHouse server for ClickHouse analytics through the ClickHouse Operator (clickhouseCluster), and connect Hermetiq to it. Upgrades with --reuse-values stop with an error unless clickhouseCluster.enabled is set; use --reset-then-reuse-values"
+    - kind: added
       description: "With RBE Ops and fleet reads enabled, the existing API service account can submit and read worker replacement requests by default. Review shared account access or set rbe.workerReplacement.enabled=false before upgrading."
     - kind: changed
       description: "Update Hermetiq application images to v1.2.1"
@@ -38,6 +40,12 @@ annotations:
       description: "The sign-in proxy's error pages no longer show the oauth2-proxy name and version. The dashboard and Grafana proxies restart once on upgrade. A Buildbarn browser that shares this configuration, which is the default, picks it up at its next restart"
     - kind: fixed
       description: "New installs accept the public Buildbarn host, bb.<hosts.domainBase>, in Bazel's bytestream:// links. Without it, Hermetiq refused to read trace profiles and execution logs. Existing installs keep their saved settings: if Admin > Managed Namespaces shows no Bytestream URI Host Aliases, add your --remote_cache host there"
+dependencies:
+  - name: clickhouse-cluster-helm
+    alias: clickhouseCluster
+    version: 0.0.9
+    repository: oci://ghcr.io/clickhouse
+    condition: clickhouseCluster.enabled
 keywords:
   - hermetiq
   - MCP

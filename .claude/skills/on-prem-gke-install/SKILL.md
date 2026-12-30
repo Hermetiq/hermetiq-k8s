@@ -168,7 +168,12 @@ cp -R custom-values <environment>-custom-values
 
 The worker operator supports manual replacement whenever
 `scaleDownProtection.schedulerAddress` is configured, even without KEDA
-protection. Apply both operator CRDs and use a compatible image first.
+protection. For chart 1.2.0, check both shared CRDs (`RbeWorker` and
+`RbeWorkerReplacement`) before upgrading the controller. A cluster
+administrator applies both from the release tag. Older schemas can silently
+drop new fields even when the controller supports them.
+Check worker storage for the new 1 GiB local CAS index. For an unreleased
+build, supply the test image repository, tag and matching digest.
 Check operator access to BuildQueueState (TCP 8984), its TLS Secret if
 needed and the scope of its pod eviction permission. With RBE Ops, fleet
 reads and an API token enabled, the Hermetiq chart grants the existing API
