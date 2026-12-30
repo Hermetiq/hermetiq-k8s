@@ -226,7 +226,8 @@ expect_schema_failure 'targetTrendsRefresh.closedDuration=10' \
 # The mover's settings: a Go duration for the closed delay, a schedule, and
 # no unknown keys.
 expect_schema_success --set images.bepNats.bootstrapTag=main \
-  --set bootstrap.retentionPerTable.targets=7 --set bootstrap.retentionPerTable.remote_actions=15
+  --set bootstrap.retentionPerTable.targets=7 --set bootstrap.retentionPerTable.target_ledger=7 \
+  --set bootstrap.retentionPerTable.remote_actions=15
 expect_schema_failure 'bootstrap.retentionPerTable.targets=0' \
   "targets.*(greater than or equal|minimum)"
 expect_schema_failure 'bootstrap.retentionPerTable.targets="7 days"' \

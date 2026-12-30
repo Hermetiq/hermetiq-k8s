@@ -1236,6 +1236,7 @@ bootstrap:
   retentionDays: 30
   retentionPerTable:
     targets: 7
+    target_ledger: 7
     remote_actions: 15
     cache_events: 15
 ```
@@ -1246,6 +1247,19 @@ alone. The next `partition-maintenance` run (`progresses-partition-maintenance`
 for `progresses`) then permanently drops partitions older than the new
 retention. [Inspect database partitions](#inspect-database-partitions) has the
 queries for table names, sizes and current retention.
+
+Hermetiq reads some tables as one. If you list a table from this list, list the
+others beside it with the same number of days, or the chart refuses the upgrade:
+
+- `targets`, `target_ledger`
+- `tests`, `test_summaries`, `test_ledger`, `test_tags`
+- `cache_event_rollups`, `cache_invocation_rollups`, `cache_mnemonic_rollups`
+- `invocations`, `target_graph_impacts`, `target_graph_test_findings`,
+  `olap_shipped`
+
+For example, failed tests are stored in `tests` and cached passes in
+`test_ledger`. If only `tests` were shortened, an older failed build would show
+its passing tests and no failures.
 
 - **What you lose:** a build stays listed for as long as `invocations` keeps
   it. Past a shorter table's retention, that build's page and the charts that
@@ -1261,10 +1275,16 @@ queries for table names, sizes and current retention.
   it to the number of days you want instead. `helm rollback` runs no
   pre-upgrade hook, so it does not restore the old retention either.
 - **Errors:** a name that is not a partitioned table fails the Job before it
-  changes the database, and Helm stops the upgrade.
-- **BigQuery or ClickHouse:** while the API reads either store, it still reads
-  the newest six days from PostgreSQL, so the chart refuses less than 7 days
-  for the tables it reads there.
+  changes the database, and Helm stops the upgrade. The chart also refuses the
+  tables Hermetiq tracks its own work in: `action_processed_messages`,
+  `cache_processed_batches`, `invocation_liveness`, `target_trend_folded`,
+  `test_tags_resolved` and `test_trend_folded`.
+- **BigQuery or ClickHouse:** the API still reads the newest six days from
+  PostgreSQL, so the chart refuses less than 7 days for the tables it reads
+  there. The chart sees only the tables you list. If you shortened a table
+  below 7 days and then removed it from the list, list it again with at least
+  7 days, and wait until PostgreSQL holds that many, before you turn on
+  BigQuery or ClickHouse reads.
 - **Images:** needs `images.bepNats.bootstrapTag` 1.2.2 or later.
 
 `bootstrap.retentionDays` is what sets the database's disk: see Database

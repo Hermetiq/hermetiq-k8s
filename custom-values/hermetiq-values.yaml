@@ -27,6 +27,7 @@ bootstrap:
   # this also applies on every upgrade, so you can tune it as you grow.
   # retentionPerTable:
   #   targets: 7
+  #   target_ledger: 7
   #   remote_actions: 15
   # Time covered by each new Postgres partition.
   partitionInterval: 6 hour

@@ -136,10 +136,12 @@ bootstrap:
   # Days to keep single tables, by partitioned table name. Applied on install
   # and on every upgrade; tables not listed keep the retention they have. The
   # next partition maintenance run permanently drops data past a shortened
-  # value. See "Partition policy" in the README.
+  # value. Some tables must be listed together with the same days, such as
+  # targets and target_ledger. See "Retention per table" in the README.
   # Example:
   #   retentionPerTable:
   #     targets: 7
+  #     target_ledger: 7
   #     remote_actions: 15
   #     cache_events: 15
   retentionPerTable: {}

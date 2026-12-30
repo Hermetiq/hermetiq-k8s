@@ -578,15 +578,41 @@
 {{- end -}}
 {{- with .Values.bootstrap.retentionPerTable -}}
   {{- include "hermetiq-core.validateOlapImage" (dict "tag" $.Values.images.bepNats.bootstrapTag "field" "images.bepNats.bootstrapTag" "feature" "bootstrap.retentionPerTable" "minimum" "1.2.2" "reason" " (dbadmin migrate-bootstrap --retention-table)") -}}
+  {{- /* Consumer deduplication, liveness and rollup bookkeeping. Changing one
+       recounts events, abandons running builds or prunes unrelated trends. */ -}}
+  {{- range $table := list "action_processed_messages" "cache_processed_batches" "invocation_liveness" "target_trend_folded" "test_tags_resolved" "test_trend_folded" -}}
+    {{- if hasKey $.Values.bootstrap.retentionPerTable $table -}}
+      {{- fail (printf "bootstrap.retentionPerTable.%s cannot be set: Hermetiq uses this table to track its own work, not to store build data" $table) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- /* Each group holds parts of the same data, or one table's history is
+       taken from another's. With different retention, what is left reads as
+       complete: a failed build whose tests rows are gone shows only the cached
+       passes in test_ledger. olap_shipped must outlast invocations, or
+       maintenance refuses to drop it. */ -}}
+  {{- range $group := list
+      (list "targets" "target_ledger")
+      (list "tests" "test_summaries" "test_ledger" "test_tags")
+      (list "cache_event_rollups" "cache_invocation_rollups" "cache_mnemonic_rollups")
+      (list "invocations" "target_graph_impacts" "target_graph_test_findings" "olap_shipped") -}}
+    {{- $days := list -}}
+    {{- range $table := $group -}}
+      {{- $days = append $days (int (get $.Values.bootstrap.retentionPerTable $table | default 0)) -}}
+    {{- end -}}
+    {{- if gt (len (uniq $days)) 1 -}}
+      {{- fail (printf "bootstrap.retentionPerTable must list %s together, with the same number of days: Hermetiq reads them as one, and would show partly deleted data as complete" (join ", " $group)) -}}
+    {{- end -}}
+  {{- end -}}
   {{- /* With an analytics store on, the API reads the newest 6 days from
        PostgreSQL (QUERY_OLAP_HOT_WINDOW) and exits at startup if one of these
-       tables keeps less than that plus one partition. The list is bep-nats
-       query/olap defaultPartitionedTables. */ -}}
-  {{- if and (or $olapBigQuery.enabled (and $olapClickHouse.enabled $olapClickHouse.serveReads)) (not (hasKey ($.Values.api.env | default dict) "QUERY_OLAP_HOT_WINDOW")) -}}
+       tables keeps less than that plus one partition. ClickHouse counts before
+       serveReads too, or those days are gone when reads are turned on. The
+       list is bep-nats query/olap defaultPartitionedTables. */ -}}
+  {{- if and (or $olapBigQuery.enabled $olapClickHouse.enabled) (not (hasKey ($.Values.api.env | default dict) "QUERY_OLAP_HOT_WINDOW")) -}}
     {{- $olapTables := list "invocations" "build_metrics" "ci_contexts" "critical_path_entries" "actions" "action_data" "targets" "target_ledger" "tests" "test_summaries" "test_ledger" "cache_events" "cache_event_rollups" "cache_invocation_rollups" "remote_actions" "tags" "command_line_args" "profile_invocation_metrics" "profile_metric_rollups_hourly" -}}
     {{- range $table, $days := . -}}
       {{- if and (has $table $olapTables) (lt (int $days) 7) -}}
-        {{- fail (printf "bootstrap.retentionPerTable.%s must be at least 7 days while the API reads BigQuery or ClickHouse: it still reads the newest 6 days from PostgreSQL and does not start with less" $table) -}}
+        {{- fail (printf "bootstrap.retentionPerTable.%s must be at least 7 days with BigQuery or ClickHouse analytics: the API still reads the newest 6 days from PostgreSQL and does not start with less" $table) -}}
       {{- end -}}
     {{- end -}}
   {{- end -}}
