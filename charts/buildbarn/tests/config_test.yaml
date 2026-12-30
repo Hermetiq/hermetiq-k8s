@@ -701,10 +701,10 @@ tests:
           path: data["common.libsonnet"]
       - equal:
           path: data["workerImage"]
-          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker:v1.3.0
+          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker:v1.3.1
       - equal:
           path: data["runnerInstallerImage"]
-          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer:v1.3.0
+          value: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer:v1.3.1
       - notExists:
           path: data["worker-common.libsonnet"]
       - notExists:
