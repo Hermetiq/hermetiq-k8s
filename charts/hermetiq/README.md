@@ -1696,8 +1696,14 @@ What the chart sets up:
 - **Schema.** On the first install the server doesn't exist yet when the
   schema Job runs, so the post-install `clickhouse-schema` Job applies the
   schema. It retries for up to 20 minutes while the operator starts the
-  server. On later upgrades the schema Job applies it before the API is
-  upgraded, as it does for a server of your own.
+  server, so pass Helm a longer timeout: `--timeout 25m`. On later upgrades,
+  if the operator reports the server `Ready`, the schema Job applies the
+  schema before the API is upgraded, as it does for a server of your own.
+- **Repairing the server.** If the server isn't `Ready`, for example because
+  of a wrong storage class or too little memory, correct the values and
+  upgrade again with `--timeout 25m`. Helm applies the new values first, then
+  the `clickhouse-schema` Job waits for the server. If the server stays down,
+  the upgrade is reported as failed, but the new values have been applied.
 
 Everything under `clickhouseCluster.clickhouse` and `clickhouseCluster.keeper`
 passes through to the cluster chart; its `values.yaml` lists every field of
@@ -1711,8 +1717,12 @@ and `KeeperCluster` but not their disks: the operator leaves the
 PersistentVolumeClaims in place, and a later install picks up the same data.
 That needs the `clickhouse-cluster-secrets` Secret from the first install:
 without it, the server can't authenticate to the Keeper on the old disk and
-restarts with `Not authenticated`. To start again from empty, delete the
-claims (ClickHouse's and Keeper's together) and that Secret's contents.
+restarts with `Not authenticated`.
+
+Once `olap-ship` has loaded a batch, keep the claims and that Secret.
+PostgreSQL records what has been loaded, so `olap-ship` refuses to run against
+an empty server, and [partition retention](#partition-retention-with-clickhouse)
+then stops too. Starting again from empty isn't supported yet.
 
 ### Loading finished builds
 
@@ -1747,6 +1757,30 @@ it for every hash, so one dense batch can briefly take several gigabytes of
 database memory: size the database for that alongside the API, or lower these
 values on a small one. Lower values make batches of builds with many targets
 or tests smaller and slower, but never stop loading.
+
+### Partition retention with ClickHouse
+
+Once `olap-ship` has started loading builds, the `partition-maintenance`
+CronJob drops an expired partition only when every build in it has been
+loaded. Otherwise the CronJob fails with `partition prune interlock blocked`
+and PostgreSQL keeps growing. It still creates future partitions, so ingestion
+continues until the disk fills.
+
+This also applies after you turn `olap.clickhouse` off: nothing loads new
+builds any more, so their partitions are never dropped. Turning it on again
+with the same ClickHouse data lets `olap-ship` catch up and retention resume.
+To leave it off, there is no chart setting yet; each time partitions expire,
+run the maintenance Job by hand without the check:
+
+```bash
+kubectl -n hermetiq create job --from=cronjob/partition-maintenance \
+  partition-maintenance-manual-1 --dry-run=client -o json \
+  | jq '.spec.template.spec.containers[0].args += ["--require-olap-shipped=false"]' \
+  | kubectl apply -f -
+```
+
+This permanently deletes expired builds from PostgreSQL, including those
+ClickHouse never received.
 
 ### Parity, shadow reads, and serving queries
 

@@ -146,7 +146,65 @@ tests:
           path: spec.template.spec.containers[0].args[0]
           pattern: clickhouse ensure-schema
 
-  - it: applies the schema before the upgrade once the server exists
+  - it: applies the schema before the upgrade once the server is Ready
+    kubernetesProvider:
+      scheme:
+        "clickhouse.com/v1alpha1/ClickHouseCluster":
+          gvr:
+            group: clickhouse.com
+            version: v1alpha1
+            resource: clickhouseclusters
+          namespaced: true
+      objects:
+        - apiVersion: clickhouse.com/v1alpha1
+          kind: ClickHouseCluster
+          metadata:
+            name: hermetiq
+            namespace: analytics
+          status:
+            conditions:
+              - type: ReconcileSucceeded
+                status: "True"
+              - type: Ready
+                status: "True"
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '/app/dbadmin clickhouse ensure-schema'
+
+  - it: leaves the schema to the post-upgrade Job while the server isn't Ready
+    kubernetesProvider:
+      scheme:
+        "clickhouse.com/v1alpha1/ClickHouseCluster":
+          gvr:
+            group: clickhouse.com
+            version: v1alpha1
+            resource: clickhouseclusters
+          namespaced: true
+      objects:
+        - apiVersion: clickhouse.com/v1alpha1
+          kind: ClickHouseCluster
+          metadata:
+            name: hermetiq
+            namespace: analytics
+          status:
+            conditions:
+              - type: ReconcileSucceeded
+                status: "True"
+              - type: Ready
+                status: "False"
+    asserts:
+      - template: templates/job-schema-bootstrap.yaml
+        notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: clickhouse ensure-schema
+      - template: templates/job-clickhouse-schema.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'until /app/dbadmin clickhouse ensure-schema; do'
+
+  - it: leaves the schema to the post-upgrade Job while the server has no status
     kubernetesProvider:
       scheme:
         "clickhouse.com/v1alpha1/ClickHouseCluster":
@@ -163,9 +221,20 @@ tests:
             namespace: analytics
     asserts:
       - template: templates/job-schema-bootstrap.yaml
+        notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: clickhouse ensure-schema
+      - template: templates/job-clickhouse-schema.yaml
         matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: '/app/dbadmin clickhouse ensure-schema'
+          pattern: 'until /app/dbadmin clickhouse ensure-schema; do'
+
+  - it: applies the schema after the administrator roster hook
+    asserts:
+      - template: templates/job-clickhouse-schema.yaml
+        equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "20"
 
   - it: admits only this release's pods to the server's HTTP port
     asserts:

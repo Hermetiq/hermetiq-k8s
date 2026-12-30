@@ -15,7 +15,7 @@ annotations:
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
     - kind: added
-      description: "Preview: optionally deploy the ClickHouse server for ClickHouse analytics through the ClickHouse Operator (clickhouseCluster), and connect Hermetiq to it"
+      description: "Preview: optionally deploy the ClickHouse server for ClickHouse analytics through the ClickHouse Operator (clickhouseCluster), and connect Hermetiq to it. Upgrades with --reuse-values stop with an error unless clickhouseCluster.enabled is set; use --reset-then-reuse-values"
     - kind: added
       description: "With RBE Ops and fleet reads enabled, the existing API service account can submit and read worker replacement requests by default. Review shared account access or set rbe.workerReplacement.enabled=false before upgrading."
     - kind: changed

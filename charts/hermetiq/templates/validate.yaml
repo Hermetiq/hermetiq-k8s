@@ -483,6 +483,10 @@
 {{- end -}}
 {{- $olapClickHouse := $olap.clickhouse | default dict -}}
 {{- $chCluster := .Values.clickhouseCluster | default dict -}}
+{{- /* Helm enables a dependency whose condition value is missing. */ -}}
+{{- if not (hasKey $chCluster "enabled") -}}
+  {{- fail "clickhouseCluster.enabled is not set, and Helm would then deploy ClickHouse. helm upgrade --reuse-values does not bring in this chart's default (false): use --reset-then-reuse-values, or set clickhouseCluster.enabled" -}}
+{{- end -}}
 {{- if $chCluster.enabled -}}
   {{- if not $olapClickHouse.enabled -}}
     {{- fail "clickhouseCluster.enabled deploys the ClickHouse server for olap.clickhouse; set olap.clickhouse.enabled=true too" -}}

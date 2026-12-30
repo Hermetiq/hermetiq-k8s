@@ -43,11 +43,19 @@ kind: Job
 {{- /* With clickhouseCluster, the server this release deploys doesn't exist
      before its first install, when this Job runs as a pre-install hook: then
      job-clickhouse-schema.yaml applies the schema after install. Once the
-     ClickHouseCluster exists, the schema is applied here, before the upgraded
-     API starts, as for a server of your own. */}}
+     operator reports the server Ready, the schema is applied here, before the
+     upgraded API starts, as for a server of your own. A server that isn't
+     Ready is left to job-clickhouse-schema.yaml: failing here would stop Helm
+     before it applies the values that repair the server. */}}
 {{- $clickhouseSchema := $clickhouseEnabled }}
 {{- if and $clickhouseEnabled (.Values.clickhouseCluster | default dict).enabled }}
-{{- $clickhouseSchema = not (empty (lookup "clickhouse.com/v1alpha1" "ClickHouseCluster" .Release.Namespace (include "hermetiq-core.clickhouseClusterName" .))) }}
+{{- $clickhouseSchema = false }}
+{{- $server := lookup "clickhouse.com/v1alpha1" "ClickHouseCluster" .Release.Namespace (include "hermetiq-core.clickhouseClusterName" .) | default dict }}
+{{- range (($server.status | default dict).conditions | default list) }}
+{{- if and (eq .type "Ready") (eq (toString .status) "True") }}
+{{- $clickhouseSchema = true }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- $settingsKey := dig "configMap" "key" "project-settings.json" $projectSettings }}
 {{- $settingsSecret := dig "existingSecret" "" $projectSettings }}
