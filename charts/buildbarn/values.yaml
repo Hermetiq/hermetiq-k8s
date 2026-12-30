@@ -200,12 +200,12 @@ images:
   storage:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-storage
     tag: v1.3.0
-    digest: "" # TODO: add v1.3.0's digest once it is published
+    digest: "" # sha256:1b8f709ccea4c2cba2c1b6f64a58c2420806cd317bff0c968001177c80cafe5d
     pullPolicy: IfNotPresent
   scheduler:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler
     tag: v1.3.0
-    digest: "" # TODO: add v1.3.0's digest once it is published
+    digest: "" # sha256:cde8a749dbed1773259d8f3e78388d0bc65d462efb31d33613417634d4cd46af
     pullPolicy: IfNotPresent
   # Default worker and runner-installer images published into the
   # buildbarn-worker-config ConfigMap (workerImage / runnerInstallerImage) so
@@ -214,12 +214,12 @@ images:
   worker:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker
     tag: v1.3.0
-    digest: "" # TODO: add v1.3.0's digest once it is published
+    digest: "" # sha256:2f41aa8950a0149e0c5921c154acf5a7b94cbce53fc46152c3c5ce23c30c4c8a
     pullPolicy: IfNotPresent
   runnerInstaller:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer
     tag: v1.3.0
-    digest: "" # TODO: add v1.3.0's digest once it is published
+    digest: "" # sha256:f78bf2af83bddac01903fed374d97a255725ca5596a4158f46f75254c4ee848d
     pullPolicy: IfNotPresent
   browser:
     repository: ghcr.io/buildbarn/bb-browser

@@ -1,6 +1,6 @@
 # The runner installer of the Buildbarn chart's worker release. bb_runner must
 # match the workers that call it; see README.md.
-ARG RUNNER_INSTALLER_IMAGE=us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer:v1.3.0
+ARG RUNNER_INSTALLER_IMAGE=us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer:v1.3.0@sha256:f78bf2af83bddac01903fed374d97a255725ca5596a4158f46f75254c4ee848d
 
 FROM ${RUNNER_INSTALLER_IMAGE} AS bb-runner-installer
 
