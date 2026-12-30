@@ -199,13 +199,13 @@ images:
   # without those features; see "Images" in the README.
   storage:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-storage
-    tag: v1.2.2
-    digest: "" # sha256:7b03c85199d2094129d6714b75d28dba4db8f3177cfdb9832434436b756b6928
+    tag: v1.3.1
+    digest: "" # sha256:b1f19addc4a16d6808ee8470285badd96732bb0008047797fd6f80dd631cd83f
     pullPolicy: IfNotPresent
   scheduler:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler
-    tag: v1.2.2
-    digest: "" # sha256:dfcc503c6b3167d842b07bed7b9e9cef9862d75b4ab806c213a8f6c5742b6d2a
+    tag: v1.3.1
+    digest: "" # sha256:1565e7adf5ad5ccffcff0f6aef27b1faf3b53a2c0060a9a976623f9b7a1a8951
     pullPolicy: IfNotPresent
   # Default worker and runner-installer images published into the
   # buildbarn-worker-config ConfigMap (workerImage / runnerInstallerImage) so
@@ -213,13 +213,13 @@ images:
   # stay lockstep-aligned with the chart's storage and scheduler protocol.
   worker:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker
-    tag: v1.2.2
-    digest: "" # sha256:ddd59c205ea84b37a9597493bc05f570a364b9bdef79abe46d4a3c469aae371b
+    tag: v1.3.1
+    digest: "" # sha256:b10e4fe140f4b72e48e83d5aca601ad0ee2dbd34ef4471a3cb6ad1873108c488
     pullPolicy: IfNotPresent
   runnerInstaller:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer
-    tag: v1.2.2
-    digest: "" # sha256:2e3694cae4aed8c936370bbfa114a55f88d54d5d0d5baa90915d017366f22fe5
+    tag: v1.3.1
+    digest: "" # sha256:84776fa1e2729f4dbb1b5b9d702993995945fbb64488e30dbaf1cb0881259231
     pullPolicy: IfNotPresent
   browser:
     repository: ghcr.io/buildbarn/bb-browser

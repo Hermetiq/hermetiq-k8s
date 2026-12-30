@@ -280,10 +280,10 @@ This guide uses the following chart bundle:
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
 | Hermetiq |       `1.3.0` |             `1.3.0` |
-| Buildbarn |       `1.3.0` |            `v1.2.2` |
+| Buildbarn |       `1.3.0` |            `v1.3.1` |
 | BB Worker Operator |       `1.2.0` |            `v1.2.0` |
 
-Buildbarn `v1.2.2` is built from Hermetiq's forks of
+Buildbarn `v1.3.1` is built from Hermetiq's forks of
 [bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution) and
 [bb-storage](https://github.com/Hermetiq/bb-storage), which add persistent
 workers, storage high availability and scheduler handover. We're working to

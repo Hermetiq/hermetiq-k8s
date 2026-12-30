@@ -21,7 +21,7 @@ docker push <registry>/buildbarn-sysbox-runner:latest
 
 The Dockerfile copies `bb_runner` out of a runner-installer image at build time,
 by default the one the Buildbarn chart 1.3.0 workers use (Hermetiq's
-`bb-runner-installer:v1.2.2`). `bb_runner` must come from the same
+`bb-runner-installer:v1.3.1`). `bb_runner` must come from the same
 release as your workers: an older one can't read their run requests, and every
 action fails with `Failed to run command: Insufficient number of command
 arguments`. Rebuild the image whenever you upgrade the workers, with the
