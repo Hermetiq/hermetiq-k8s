@@ -18,7 +18,7 @@ metadata:
   labels:
     {{- include "buildbarn.labels" . | nindent 4 }}
 data:
-{{- if and (include "buildbarn.fullDeployment" .) .Values.scheduler.handover.enabled .Values.security.grpcMtls.enabled .Values.security.grpcMtls.certificateAuthorities }}
+{{- if and (include "buildbarn.fullDeployment" .) (include "buildbarn.handoverEnabled" .) .Values.security.grpcMtls.enabled .Values.security.grpcMtls.certificateAuthorities }}
   scheduler-coordinator-ca.pem: |-
 {{ .Values.security.grpcMtls.certificateAuthorities | nindent 4 }}
 {{- end }}

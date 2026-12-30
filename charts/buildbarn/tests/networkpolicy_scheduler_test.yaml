@@ -1,6 +1,9 @@
 suite: scheduler network policy
 templates:
   - templates/networkpolicy-scheduler.yaml
+# scheduler_handover_test.yaml covers the rule that handover adds.
+set:
+  scheduler.handover.enabled: false
 tests:
   - it: renders nothing by default
     asserts:

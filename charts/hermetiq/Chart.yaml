@@ -20,6 +20,8 @@ annotations:
       description: "Preview: optionally deploy the ClickHouse server for ClickHouse analytics through the ClickHouse Operator (clickhouseCluster), and connect Hermetiq to it. Upgrades with --reuse-values stop with an error unless clickhouseCluster.enabled is set; use --reset-then-reuse-values"
     - kind: added
       description: "With RBE Ops and fleet reads enabled, the existing API service account can submit and read worker replacement requests by default. Review shared account access or set rbe.workerReplacement.enabled=false before upgrading."
+    - kind: removed
+      description: "app.cacheEventsEnabled is gone: cache views and the MCP cache tools are always on. Cache hits and misses now come from Bazel's execution log, which needs Hermetiq 1.2.2 or later, not from the grpc-cache-proxy sidecar. The old CACHE_EVENTS NATS streams can then be deleted; see 'Remove the old cache event streams' in the README"
     - kind: changed
       description: "Update Hermetiq application images to v1.2.1"
     - kind: security

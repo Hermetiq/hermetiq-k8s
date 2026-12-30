@@ -229,9 +229,9 @@ scheduler:
       sizeClasses: [0]
 ```
 
-> **This needs `bb-scheduler` v1.2.1-beta.2 or later**, the chart's default. The
-> chart refuses `pools` with v1.2.0-beta.1, because that scheduler would not
-> start.
+> **This needs `bb-scheduler` v1.2.1-beta.2 or later**, which the chart's
+> default is. The chart refuses `pools` with v1.2.0-beta.1, because that
+> scheduler would not start.
 
 Then copy `worker-persistent.yaml` and change these fields:
 

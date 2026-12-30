@@ -135,18 +135,18 @@ execution backend, with storage and worker pools sized for your workloads.
   [Dagger's Kotlin tests](examples/dagger-persistent-workers.md) built in 3 minutes
   instead of 28. One Bazel flag turns it on, and only actions that can benefit go to
   the [persistent worker pools](charts/buildbarn/docs/persistent-workers.md).
-- **Lose a storage pod, not your builds** (experimental).
+- **Lose a storage pod, not your builds.**
   [Storage high availability](docs/buildbarn-storage-high-availability.md) keeps two
-  copies of every cached item, in different zones where possible. In tests, builds
+  copies of every cached item by default, in different zones where possible. In tests, builds
   kept passing while storage pods restarted, crashed and lost their disks, and
   missed writes were handed back when a pod returned.
-- **Upgrade the scheduler while builds run** (experimental).
-  [Scheduler handover](docs/scheduler-handover.md) passes the live queue and all
+- **Upgrade the scheduler while builds run.** On by default,
+  [scheduler handover](docs/scheduler-handover.md) passes the live queue and all
   running actions to the new Pod. On a cluster with about 200 actions in flight, it
   took 2 to 4 seconds, and every action finished without a retry. A standby takes
   over when a node is drained, and queues and routing can change without a restart.
 - **Run upstream Buildbarn's images, or ours.** The chart defaults to Hermetiq's
-  signed builds of Buildbarn, which these three experimental features need.
+  signed builds of Buildbarn, which these three features need.
   [Upstream's images](charts/buildbarn/README.md#images) run everything else.
 - **Run Docker-dependent tests remotely.** Optional Docker-in-Docker and Sysbox
   fleets support Testcontainers suites, with image preloading and registry
@@ -280,10 +280,10 @@ This guide uses the following chart bundle:
 | Chart | Chart version | Application version |
 |---|--------------:|--------------------:|
 | Hermetiq |       `1.2.1` |             `1.2.1` |
-| Buildbarn |       `1.2.1` |     `v1.2.1-beta.2` |
+| Buildbarn |       `1.3.0` |            `v1.2.2` |
 | BB Worker Operator |       `1.2.0` |            `v1.2.0` |
 
-Buildbarn `v1.2.1-beta.2` is built from Hermetiq's forks of
+Buildbarn `v1.2.2` is built from Hermetiq's forks of
 [bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution) and
 [bb-storage](https://github.com/Hermetiq/bb-storage), which add persistent
 workers, storage high availability and scheduler handover. We're working to
@@ -568,12 +568,10 @@ endpoints. Several settings depend on cluster configuration:
   Buildbarn workers through `publisher.trustedCalCidrs`; see
   [gRPC authentication](charts/hermetiq/README.md#grpc-authentication) in the
   Hermetiq reference.
-- **Action Cache Hit Tracker** decides whether the project's cache events are
-  recorded; turning it off stops recording within seconds. Recording needs the
-  grpc-cache-proxy sidecar on the Buildbarn frontend, and the cache views need
-  `app.cacheEventsEnabled=true` in the Hermetiq chart; see the
-  [sidecar section](charts/buildbarn/README.md#hermetiq-grpc-cache-proxy-sidecar)
-  of the Buildbarn reference.
+- **Execution Log Analysis** decides which builds' cache hits and misses are
+  recorded. Builds must upload an execution log; see
+  [cache-event analytics](charts/hermetiq/README.md#cache-event-analytics) in the
+  Hermetiq reference.
 - **Store compressed invocation logs in cloud object storage** needs workload
   identity for the subscriber and API pods (or, for S3-compatible stores,
   access keys from a Secret), egress from those pods to the storage endpoint, and a bucket lifecycle rule you own; see
@@ -601,8 +599,8 @@ For Bazel client examples, start with [`examples/README.md`](examples/README.md)
 | [`docs/buildbarn-storage-model.md`](docs/buildbarn-storage-model.md) | Storage sizing, sharding, and eviction model |
 | [`docs/buildbarn-storage-operations.md`](docs/buildbarn-storage-operations.md) | Buildbarn storage lifecycle and runbooks |
 | [`docs/buildbarn-block-storage.md`](docs/buildbarn-block-storage.md) | Raw block-device deployment guidance |
-| [`docs/buildbarn-storage-high-availability.md`](docs/buildbarn-storage-high-availability.md) | Experimental: Buildbarn storage replication, how clients use surviving copies during a shard outage, and what readiness checks during a rolling restart |
-| [`docs/scheduler-handover.md`](docs/scheduler-handover.md) | Upgrading the Buildbarn scheduler without losing its queue (experimental), and changing queues and routing without a restart |
+| [`docs/buildbarn-storage-high-availability.md`](docs/buildbarn-storage-high-availability.md) | Buildbarn storage replication, how clients use surviving copies during a shard outage, and what readiness checks during a rolling restart |
+| [`docs/scheduler-handover.md`](docs/scheduler-handover.md) | Upgrading the Buildbarn scheduler without losing its queue, and changing queues and routing without a restart |
 | [`docs/how-actions-reach-workers.md`](docs/how-actions-reach-workers.md) | How Buildbarn picks a worker for each remote action, from the basics: platform properties, instance names, size classes and persistent workers |
 | [`docs/iscc-size-classes.md`](docs/iscc-size-classes.md) | Initial Size Class Cache design and operations |
 | [`docs/bb-clientd.md`](docs/bb-clientd.md) | bb_clientd local cache and lazy Bazel outputs on developer machines |
@@ -700,6 +698,56 @@ pin image tags or digests from 1.2.0, remove them.
 before upgrading. The default local CAS index grows from 200 MiB to 1 GiB.
 Check worker storage capacity and plan for generated-config pools to roll.
 
+**From Buildbarn 1.2.1 to 1.3.0.** Upgrading restarts the Buildbarn storage,
+scheduler, frontend and worker pods once, for their new images. Storage pods
+restart one at a time and keep their data. If your values pin image tags or
+digests from 1.2.1, remove them.
+
+If your values turn on `frontend.grpcCacheProxy`, the upgrade stops, because
+1.3.0 removed that sidecar. Read
+[Moving off grpc-cache-proxy](charts/buildbarn/README.md#moving-off-grpc-cache-proxy)
+first: it covers cache analytics, which need Hermetiq 1.2.2, and sign-in.
+
+The upgrade also turns on three features, unless your values set them:
+[two copies of every cached item](docs/buildbarn-storage-high-availability.md),
+[scheduler handover](docs/scheduler-handover.md) with a second scheduler pod,
+and [background learning](docs/iscc-size-classes.md#background-learning) for
+worker queues with several size classes. They are easiest to turn on now,
+because this upgrade restarts these pods anyway.
+
+- **Upgrade while no builds are running.** The old scheduler can't pass on its
+  queue, and items have only one copy while storage restarts.
+- **Allow time for storage.** Each storage pod takes at least 40 seconds to
+  report ready. With `--wait`, use a `--timeout` that covers all of them, such
+  as `20m` for eight.
+- **Plan for disk.** The same disks keep items for about half as long. To keep
+  today's retention, double the disks or the shards. Items already stored get
+  their second copy as builds use them.
+- **Let the clients wait for storage.** Clients that send keepalive pings to a
+  storage pod that hasn't restarted yet lose their connections. If builds must
+  run during the upgrade, add `storage.grpcClient.keepalive: false`, and remove
+  it in a second upgrade once every storage pod has restarted.
+- **To stay as you are,** set these before you upgrade:
+
+  ```yaml
+  storage:
+    replication:
+      enabled: false
+  scheduler:
+    handover:
+      enabled: false
+    sizeClassAnalysis:
+      enabled: false # leave this line out if your values turn it on
+      maximumQueuedBackgroundLearningOperations: 0
+  ```
+
+Releases that can't run a feature keep it off, and the install notes say why:
+upstream Buildbarn's images, a single storage pod, storage in a separate
+release, `configOverrides` of a file the feature is configured in, or in-cluster
+mTLS. The upgrade stops if an `RbeWorker` pins upstream's `bb-worker` image,
+which can't use two copies. `helm upgrade --reuse-values` keeps the old
+defaults; use `--reset-then-reuse-values` to get the new ones.
+
 Example defaults comparison:
 
 ```bash
@@ -755,8 +803,7 @@ unredacted Kubernetes Secrets.
 - **This repository.** The worker operator and runner network installer source,
   Helm charts, starter values, examples, tools, and runbooks are licensed under
   the [Apache License 2.0](LICENSE).
-- **Hermetiq container images.** The Hermetiq application, the
-  grpc-cache-proxy sidecar, and the prebuilt Buildbarn worker operator image
+- **Hermetiq container images.** The Hermetiq application and the prebuilt Buildbarn worker operator image
   are proprietary software distributed under the
   [Hermetiq Software License Agreement](charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md),
   packaged with the chart. Installing the

@@ -2,9 +2,10 @@
 """Exercise rendered frontend shutdown with the real pinned Docker images.
 
 Requires the same tools as storage_integration.py. No Kubernetes resources or
-credentials are used. Docker containers share a network namespace, as in a pod;
-the test sends TERM after each rendered preStop delay. This proves process/RPC
-draining, not Kubernetes EndpointSlice or external load-balancer propagation.
+credentials are used. The frontend joins the network namespace of a sandbox
+container, as in a pod; the test sends TERM after the rendered preStop delay.
+This proves process/RPC draining, not Kubernetes EndpointSlice or external
+load-balancer propagation.
 """
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -30,14 +31,12 @@ def docker(*args, check=True, timeout=60):
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
-def render(directory, proxy):
+def render(directory):
     values = {
         'tracing': {'enabled': False},
         'frontend': {
             'terminationGracePeriodSeconds': 40,
-            'shutdown': {'drainDelaySeconds': 3, 'rpcGracePeriodSeconds': 12,
-                         'eventDrainTimeoutSeconds': 1},
-            'grpcCacheProxy': {'enabled': proxy, 'enforceAuth': False, 'natsUrl': ''},
+            'shutdown': {'drainDelaySeconds': 3},
         },
     }
     values_file = directory / 'values.yaml'
@@ -89,10 +88,7 @@ class FrontendShutdownTest(unittest.TestCase):
                 'Execute': grpc.unary_stream_rpc_method_handler(
                     self.execute, request_deserializer=self.ExecuteRequest.FromString,
                     response_serializer=lambda response: response.SerializeToString()),
-            }), grpc.method_handlers_generic_handler(
-                'opentelemetry.proto.collector.metrics.v1.MetricsService', {
-                    'Export': grpc.unary_unary_rpc_method_handler(lambda request, context: b''),
-                })))
+            }),))
         self.scheduler_port = self.scheduler.add_insecure_port('0.0.0.0:0')
         self.scheduler.start()
         self.addCleanup(lambda: self.scheduler.stop(0).wait(timeout=5))
@@ -127,29 +123,23 @@ class FrontendShutdownTest(unittest.TestCase):
         yield final
 
     def create(self, name, *args):
-        # Both the production proxy and the CI runtime use amd64. This also
-        # exercises that exact image on an arm64 Docker Desktop developer host.
+        # The CI runtime uses amd64. This also exercises that exact image on an
+        # arm64 Docker Desktop developer host.
         docker('create', '--platform', 'linux/amd64', '--name', name, *args)
         self.containers.append(name)
 
-    def start(self, proxy=True, immediate_stop=False):
-        self.pod, config = render(self.directory, proxy)
-        containers = {c['name']: c for c in self.pod['containers']}
-        frontend = containers['frontend']
+    def start(self, immediate_stop=False):
+        pod, config = render(self.directory)
+        frontend = next(c for c in pod['containers'] if c['name'] == 'frontend')
         self.hold = frontend['lifecycle']['preStop']['sleep']['seconds']
-        self.pod_grace = self.pod['terminationGracePeriodSeconds']
-        # The sandbox stays alive after either application exits, matching pod
-        # networking. /bin/sleep is available in the pinned proxy image.
-        if proxy:
-            proxy_spec = containers['grpc-cache-proxy']
-        else:
-            proxy_pod, _ = render(self.directory, True)
-            proxy_spec = next(c for c in proxy_pod['containers'] if c['name'] == 'grpc-cache-proxy')
+        self.pod_grace = pod['terminationGracePeriodSeconds']
+        # The sandbox stays alive after the frontend exits, matching pod
+        # networking.
+        busybox = yaml.safe_load((CHART / 'values.yaml').read_text())['images']['busybox']['image']
         self.sandbox = self.prefix + '-pod'
         self.create(self.sandbox, '--network', self.network,
                     '--add-host', 'host.docker.internal:host-gateway',
-                    '-p', '127.0.0.1::8980', '-p', '127.0.0.1::50081',
-                    '--entrypoint', '/bin/sleep', proxy_spec['image'], 'infinity')
+                    '-p', '127.0.0.1::8980', '--entrypoint', '/bin/sleep', busybox, '86400')
         docker('start', self.sandbox)
         backend_host = self.client_container or 'host.docker.internal'
         # Keep the chart's actual gRPC/auth/shutdown config. CAS, AC and tracing
@@ -169,20 +159,7 @@ class FrontendShutdownTest(unittest.TestCase):
         docker('cp', str(self.config), self.frontend + ':/frontend.json')
         docker('start', self.frontend)
         self.wait_ready(8980)
-        if proxy:
-            self.proxy = self.prefix + '-proxy'
-            env = {entry['name']: entry['value'] for entry in proxy_spec['env'] if 'value' in entry}
-            env.update({'PROXY_HOST': '127.0.0.1',
-                        'OTEL_EXPORTER_OTLP_ENDPOINT': f'http://{backend_host}:{self.scheduler_port}',
-                        'OTEL_INTERVAL': '1h'})
-            self.drain_delay = float(env['SHUTDOWN_DRAIN_DELAY'].removesuffix('s'))
-            self.rpc_grace = float(env['SHUTDOWN_TIMEOUT'].removesuffix('s'))
-            env_args = [arg for key, value in env.items() for arg in ('-e', f'{key}={value}')]
-            self.create(self.proxy, '--network', 'container:' + self.sandbox,
-                        *env_args, proxy_spec['image'])
-            docker('start', self.proxy)
-            self.wait_ready(50081)
-        self.channel = grpc.insecure_channel(self.address(50081 if proxy else 8980))
+        self.channel = grpc.insecure_channel(self.address(8980))
         self.addCleanup(self.channel.close)
         self.rpc = self.channel.unary_stream(
             '/build.bazel.remote.execution.v2.Execution/Execute',
@@ -211,7 +188,7 @@ class FrontendShutdownTest(unittest.TestCase):
         request.action_digest.size_bytes = 1
         call = self.rpc(request, timeout=self.pod_grace + 5)
         self.addCleanup(call.cancel)
-        self.assertFalse(next(call).done)  # Confirms all real forwarding hops.
+        self.assertFalse(next(call).done)  # Confirms the call reached the scheduler.
         self.assertEqual(self.calls, 1)
         return call
 
@@ -245,73 +222,34 @@ class FrontendShutdownTest(unittest.TestCase):
         self.assertTrue(self.running(self.frontend))
         docker('kill', '--signal', 'TERM', self.frontend)
 
-    def wait_pod_exit(self, started):
-        self.wait_exit(self.proxy, self.pod_grace)
-        self.wait_exit(self.frontend, 5)
-        self.assertLess(time.monotonic() - started, self.pod_grace)
-
-    def test_active_execute_survives_the_shutdown_of_both_containers(self):
+    def test_active_execute_survives_the_shutdown(self):
         self.start()
         call = self.held_call()
         started = time.monotonic()
-        docker('kill', '--signal', 'TERM', self.proxy)
-        time.sleep(self.drain_delay + 0.3)
-        self.reject_new_call()
         self.terminate_frontend_at(started)
-        time.sleep(1)
-        self.assertTrue(self.running(self.proxy) and self.running(self.frontend))
-        self.complete_call(call)
-        self.wait_pod_exit(started)
-        self.assertNotIn('graceful stop timed out', self.logs(self.proxy))
-
-    def test_execute_accepted_during_the_drain_delay_completes(self):
-        self.start()
-        started = time.monotonic()
-        docker('kill', '--signal', 'TERM', self.proxy)
-        call = self.held_call()
-        self.assertLess(time.monotonic() - started, self.drain_delay)
-        self.terminate_frontend_at(started)
-        time.sleep(1)
-        self.complete_call(call)
-        self.wait_pod_exit(started)
-
-    def test_idle_pod_stops_without_waiting_for_the_rpc_grace_period(self):
-        self.start()
-        started = time.monotonic()
-        docker('kill', '--signal', 'TERM', self.proxy)
-        self.terminate_frontend_at(started)
-        self.wait_pod_exit(started)
-        self.assertLess(time.monotonic() - started, self.drain_delay + self.rpc_grace)
-
-    def test_frontend_sigterm_preserves_active_execute_without_proxy(self):
-        self.start(proxy=False)
-        call = self.held_call()
-        started = time.monotonic()
-        time.sleep(self.hold)
-        docker('kill', '--signal', 'TERM', self.frontend)
         time.sleep(0.3)
         self.reject_new_call()
         self.complete_call(call)
         self.wait_exit(self.frontend, 5)
         self.assertLess(time.monotonic() - started, self.pod_grace)
 
-    def test_stuck_execute_is_bounded_by_proxy_rpc_grace(self):
+    def test_execute_accepted_during_the_drain_delay_completes(self):
         self.start()
-        call = self.held_call()
         started = time.monotonic()
-        docker('kill', '--signal', 'TERM', self.proxy)
+        call = self.held_call()
+        self.assertLess(time.monotonic() - started, self.hold)
         self.terminate_frontend_at(started)
-        with self.assertRaises(grpc.RpcError) as error:
-            list(call)
-        self.assertEqual(error.exception.code(), grpc.StatusCode.UNAVAILABLE)
-        elapsed = time.monotonic() - started
-        self.assertGreaterEqual(elapsed, self.drain_delay + self.rpc_grace - 0.2)
-        self.assertLess(elapsed, self.drain_delay + self.rpc_grace + 5)
-        self.wait_pod_exit(started)
-        self.assertIn('graceful stop timed out', self.logs(self.proxy))
+        time.sleep(1)
+        self.complete_call(call)
+        self.wait_exit(self.frontend, 5)
+
+    def test_idle_frontend_stops_without_waiting_for_the_pod_grace_period(self):
+        self.start()
+        self.terminate_frontend_at(time.monotonic())
+        self.wait_exit(self.frontend, 5)
 
     def test_immediate_stop_negative_control_interrupts_active_execute(self):
-        self.start(proxy=False, immediate_stop=True)
+        self.start(immediate_stop=True)
         call = self.held_call()
         docker('kill', '--signal', 'TERM', self.frontend)
         with self.assertRaises(grpc.RpcError) as error:

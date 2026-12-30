@@ -55,21 +55,6 @@ tests:
           path: data["frontend.jsonnet"]
           pattern: "listenAddresses: \\[':8979'\\],\\s*stopGracefully: true,\\s*(//[^\\n]*\\s*)*authenticationPolicy: \\{ allow: \\{ private: \\{ internal: true \\} \\} \\}"
 
-  - it: is open when public clients must have a token and the cache proxy is on
-    set:
-      <<: *closed
-      frontend.grpcCacheProxy.enabled: true
-      frontend.grpcCacheProxy.enforceAuth: false
-    asserts: *split
-
-  - it: is open when the cache proxy signs clients in
-    set:
-      frontend.grpcCacheProxy.enabled: true
-      frontend.grpcCacheProxy.enforceAuth: true
-      frontend.grpcCacheProxy.stytch.apiHost: https://login.example.com
-      frontend.grpcCacheProxy.stytch.existingSecret: stytch
-    asserts: *open
-
   - it: is open when your own service signs clients in
     set:
       frontend.remoteAuthentication.enabled: true
@@ -110,21 +95,6 @@ tests:
           path: data["frontend.jsonnet"]
           pattern: "listenAddresses: \\[':8980'\\],[^}]*\\},\\s*authenticationPolicy: \\{\\s*jwt: \\{"
 
-  - it: has the cache proxy forward public traffic to a port that needs a token
-    set:
-      <<: *closed
-      frontend.grpcCacheProxy.enabled: true
-      frontend.grpcCacheProxy.enforceAuth: false
-    asserts:
-      - template: templates/services.yaml
-        documentSelector: {path: metadata.name, value: frontend-grpc}
-        equal: {path: "spec.ports[0].targetPort", value: 50081}
-      - template: templates/deployment-frontend.yaml
-        equal:
-          path: spec.template.spec.containers[?(@.name == "grpc-cache-proxy")].env[?(@.name == "PROXY_PORT")].value
-          value: "8980"
-      - *token8980
-
   - it: serves no one without a token once the internal Service is off
     set:
       <<: *closed
@@ -157,13 +127,3 @@ tests:
       - matchRegex:
           path: data["frontend.jsonnet"]
           pattern: "(?s)putAuthorizer: \\{\\s*jmespathExpression: \\{ expression: 'authenticationMetadata\\.private\\.internal != `true`' \\}.*putAuthorizer: \\{\\s*jmespathExpression: \\{ expression: 'authenticationMetadata\\.private\\.internal != `true`' \\}.*executeAuthorizer: \\{\\s*jmespathExpression: \\{ expression: 'authenticationMetadata\\.private\\.internal != `true`' \\}"
-
-  - it: refuses a cache proxy port the frontend uses
-    template: templates/validate.yaml
-    set:
-      <<: *closed
-      frontend.grpcCacheProxy.enabled: true
-      frontend.grpcCacheProxy.enforceAuth: false
-      frontend.grpcCacheProxy.port: 8979
-    asserts:
-      - failedTemplate: {errorPattern: grpcCacheProxy.port can't be 8979}

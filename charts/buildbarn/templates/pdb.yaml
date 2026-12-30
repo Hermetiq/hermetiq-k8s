@@ -33,7 +33,7 @@ spec:
       app: frontend
 ---
 {{- end }}
-{{- if .Values.scheduler.podDisruptionBudget.enabled }}
+{{- if include "buildbarn.withSchedulerStandby" (dict "root" . "value" .Values.scheduler.podDisruptionBudget.enabled) }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:

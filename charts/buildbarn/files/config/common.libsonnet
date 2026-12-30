@@ -2,7 +2,7 @@
 {{- $are := .Values.config.actionCache.actionResultExpiring }}
 {{- $deadlineTimeout := .Values.config.blobstore.deadlineEnforcing.timeout }}
 {{- $cdc := .Values.config.contentAddressableStorage.cdcParameterCache }}
-{{- $storageKeepalive := (default (dict) .Values.storage.grpcClient).keepalive }}
+{{- $storageKeepalive := include "buildbarn.storageKeepalive" . }}
 {{- $shardingExtra := include "buildbarn.shardingExtraEnabled" . }}
 {{- $replication := include "buildbarn.replicationClientsEnabled" . }}
 {{- if include "buildbarn.fullDeployment" . }}
@@ -22,7 +22,7 @@ local shardedStorage = {
     shards: {
 {{- range $i, $_ := until (int .Values.storage.replicas) }}
       "{{ $i }}": {
-        backend: { grpc: { client: { address: '{{ include "buildbarn.storageName" $ }}-{{ $i }}.{{ include "buildbarn.storageName" $ }}.{{ $namespace }}:8981'{{ with $storageKeepalive }}, keepalive: {{ toJson . }}{{ end }} }{{ if $.Values.security.grpcMtls.enabled }} + storageClientTls{{ end }} } },
+        backend: { grpc: { client: { address: '{{ include "buildbarn.storageName" $ }}-{{ $i }}.{{ include "buildbarn.storageName" $ }}.{{ $namespace }}:8981'{{ with $storageKeepalive }}, keepalive: {{ . }}{{ end }} }{{ if $.Values.security.grpcMtls.enabled }} + storageClientTls{{ end }} } },
         weight: 1,
       },
 {{- end }}

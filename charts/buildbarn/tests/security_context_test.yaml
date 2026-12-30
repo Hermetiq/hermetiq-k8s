@@ -10,7 +10,6 @@ templates:
 set:
   remoteAsset.enabled: true
   portal.enabled: true
-  frontend.grpcCacheProxy.enabled: true
   frontend.jwks.enabled: true
   frontend.jwks.sync.enabled: true
   frontend.jwks.sync.url: https://idp.example.com/.well-known/jwks.json
@@ -78,10 +77,6 @@ tests:
             capabilities:
               drop:
                 - ALL
-        template: templates/deployment-frontend.yaml
-      - isSubset:
-          path: spec.template.spec.containers[?(@.name == "grpc-cache-proxy")].securityContext
-          content: *restrictedContainer
         template: templates/deployment-frontend.yaml
       - isSubset:
           path: spec.template.spec.containers[?(@.name == "browser")].securityContext

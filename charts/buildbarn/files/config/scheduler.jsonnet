@@ -3,7 +3,7 @@ local common = {{ include "buildbarn.commonImport" (dict "root" . "component" "s
 {{- if $reloadInterval }}
 local routing = import 'scheduler-routing.libsonnet';
 {{- end }}
-{{- if .Values.scheduler.handover.enabled }}
+{{- if include "buildbarn.handoverEnabled" . }}
 local podIP = std.extVar('POD_IP');
 local podHost = if std.length(std.findSubstr(':', podIP)) > 0 then '[' + podIP + ']' else podIP;
 {{- end }}
@@ -34,7 +34,7 @@ local podHost = if std.length(std.findSubstr(':', podIP)) > 0 then '[' + podIP +
     {{- end }}
     {{ include "buildbarn.authenticationPolicy" (dict "root" $ "config" .Values.scheduler.buildQueueStateGrpcServers.authenticationPolicy "path" "scheduler.buildQueueStateGrpcServers.authenticationPolicy" "compact" true) | indent 4 | trim }}
   }],
-  {{- if .Values.scheduler.handover.enabled }}
+  {{- if include "buildbarn.handoverEnabled" . }}
   handoverGrpcServers: [{
     listenAddresses: [':{{ .Values.scheduler.handover.port }}'],
     {{- if .Values.security.grpcMtls.enabled }}
@@ -63,7 +63,7 @@ local podHost = if std.length(std.findSubstr(':', podIP)) > 0 then '[' + podIP +
   {{- end }}
   deprecatedPortalUrl: common.portalUrl,
   contentAddressableStorage: common.blobstore.contentAddressableStorage,
-  {{- if .Values.scheduler.sizeClassAnalysis.enabled }}
+  {{- if include "buildbarn.sizeClassAnalysisEnabled" . }}
   initialSizeClassCache: common.initialSizeClassCache,
   {{- end }}
   maximumMessageSizeBytes: common.maximumMessageSizeBytes,

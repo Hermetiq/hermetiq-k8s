@@ -91,7 +91,8 @@ restart can be intentional; changing its key-location map layout flushes it
 once before subsequent restarts preserve its contents.
 
 Persistent stores use a **minimum** interval between routine data syncs of
-300 seconds by default or 60 seconds with `storage.replication.enabled`.
+60 seconds with two copies of every item, the default, or 300 seconds with
+`storage.replication.enabled: false`.
 A sync flushes the blocks and then writes the state file. It does not flush the
 key-location map: bb-storage discards the map's syncer
 (`pkg/blobstore/configuration/new_blob_access.go:309`, bb-storage commit

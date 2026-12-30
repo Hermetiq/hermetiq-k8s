@@ -45,10 +45,10 @@ cosign verify --key image-signing.pub \
   us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/<image>@sha256:<image-digest>
 ```
 
-Release jobs sign `bep-nats`, `grpc-auth-proxy`, `grpc-cache-proxy`,
-`prompt-runtime`, `hermetiq-web-ui`, `bb-worker-operator`, and
-`bb-runner-network-installer`. Signing also covers `bb-scheduler-coordinator`
-from `v1.2.1` and the Buildbarn chart's default `bb-storage`, `bb-scheduler`,
+Release jobs sign `bep-nats`, `grpc-auth-proxy`, `prompt-runtime`,
+`hermetiq-web-ui`, `bb-worker-operator`, and `bb-runner-network-installer`.
+Signing also covers `bb-scheduler-coordinator` from `v1.2.1` and the Buildbarn
+chart's default `bb-storage`, `bb-scheduler`,
 `bb-worker`, and `bb-runner-installer` images from `v1.2.0-beta.1`.
 
 Verify the exact digest you deploy. Key publication does not retroactively

@@ -66,7 +66,7 @@
       {{- end }}
       platform: { properties: {{ .platform | toJson }} },
       sizeClasses: {{ .sizeClasses | toJson }},
-      {{- if and $.Values.scheduler.sizeClassAnalysis.enabled (gt (len (default (list) .sizeClasses)) 1) }}
+      {{- if and (include "buildbarn.sizeClassAnalysisEnabled" $) (gt (len (default (list) .sizeClasses)) 1) }}
       {{- $maximum := include "buildbarn.schedulerBackgroundLearningSetting" (dict "root" $ "queue" . "name" "maximumQueuedBackgroundLearningOperations" "default" 0) | int64 }}
       {{- if gt $maximum 0 }}
       // After an action succeeds on the largest size class, the analyzer may run

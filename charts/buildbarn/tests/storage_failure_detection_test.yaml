@@ -8,8 +8,13 @@ suite: buildbarn storage keepalive and sharding extras
 # and the extra fields reach only the components they are given for.
 # tests/config_schema_test.sh checks that neither client setting changes the
 # storage pods' config checksum.
+#
+# Replication brings keepalive settings of its own, which
+# high_availability_defaults_test.yaml covers.
 values:
   - ../ci-values/ci.yaml
+set:
+  storage.replication.enabled: false
 release:
   name: buildbarn
   namespace: buildbarn

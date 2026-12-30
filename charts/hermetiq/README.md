@@ -142,6 +142,7 @@ How this README is organized:
   - [S3-compatible storage](#s3-compatible-storage)
   - [Retention and sizing](#retention-and-sizing)
 - [Cache-event analytics](#cache-event-analytics)
+  - [Remove the old cache event streams](#remove-the-old-cache-event-streams)
 - [Per-action detail without remote execution](#per-action-detail-without-remote-execution)
 - [RBE Infrastructure](#rbe-infrastructure)
   - [Drain and replace a worker](#drain-and-replace-a-worker)
@@ -509,8 +510,6 @@ Change whichever of these does not match your cluster:
 When the Buildbarn chart runs in the same cluster:
 
 - Set `publisher.trustedCalCidrs` to the pod CIDR its workers run in.
-- Keep `app.streamPartitionCount` equal to Buildbarn's
-  `frontend.grpcCacheProxy.cacheEvents.numShards`.
 - Keep the starter's `victoriaMetrics` settings, with `baseUrl` at your
   vmselect endpoint; see
   [Metrics-backed infrastructure tools](#metrics-backed-infrastructure-tools).
@@ -1077,7 +1076,7 @@ certificate, bucket and Secret key with your installation's values:
 | `dashboardUrl` | Grafana dashboard URL |
 | `storeSuccessfulActionsFromBepEnabled` | Store every action of a build, from build events and from the trace profile, not only failed ones; default `false`. See [Per-action detail without remote execution](#per-action-detail-without-remote-execution). |
 | `completedActionLogEnabled` | Enable completed-action logs; default `true` |
-| `cacheEventsEnabled` | Enable cache events; default `true` |
+| `cacheEventsEnabled` | Has no effect from Hermetiq 1.2.2. Still accepted, so existing files keep working |
 | `outputFilesEnabled` | Enable output files; default `false` |
 | `mcpEnabled` | Enable MCP access; default `true` |
 | `artifactStorage` | Artifact storage configuration; see the fields below |
@@ -2281,8 +2280,8 @@ redis:
 (default `password`). `redis.password.value` is the inline alternative. A
 host and a password are all the chart passes to the application.
 
-This is a rebuildable cache, not a system of record. With
-[cache-event analytics](#cache-event-analytics) enabled it also holds digest
+This is a rebuildable cache, not a system of record. For
+[cache-event analytics](#cache-event-analytics) it also holds digest
 metadata, so size its memory for your Buildbarn shard count; see
 [Large-scale deployments](#large-scale-deployments-and-high-throughput-ingest).
 [DragonflyDB or Redis](#dragonflydb-or-redis) under the prerequisites covers
@@ -2304,8 +2303,8 @@ covers the server.
 partition `i` from 0 to N-1 there is:
 
 - one subscriber Deployment, `bep-nats-sub-<i>`, and
-- one set of JetStream streams: `BEP_BUILD_TOOL_<i>`, `CACHE_EVENTS_<i>`,
-  `CACHE_ENRICH_<i>`, and `ACTION_STREAM_<i>`.
+- one set of JetStream streams: `BEP_BUILD_TOOL_<i>`, `CACHE_ENRICH_<i>`, and
+  `ACTION_STREAM_<i>`.
 
 An invocation is assigned to a partition by `fnv32a(invocation_id) % N`, and
 that partition's subscriber processes its events in order. Keep
@@ -2316,12 +2315,6 @@ per-build ordering. Subscriber Deployments roll with `maxSurge: 0` and
 When choosing N:
 
 - The chart default is `9`. The starter values set `4`.
-- When Buildbarn's grpc-cache-proxy sidecar is enabled, its
-  `frontend.grpcCacheProxy.cacheEvents.numShards` must equal
-  `app.streamPartitionCount`. Shards above the partition count have no stream
-  or subscriber, and their events are dropped. The Buildbarn chart's own
-  default is `1`, so set it explicitly; the starter `buildbarn-values.yaml`
-  suggests `4` to match.
 - Choose N before production traffic starts. Changing it alters the stream and
   Deployment topology, and reducing it leaves unconsumed messages on the
   higher-numbered streams.
@@ -2337,13 +2330,16 @@ The chart renders its packaged `files/config/nats_streams.json` into the
 |---|---|---|---|
 | `BEP_BUILD_TOOL_<i>` | file | 3 | 30 minutes |
 | `ACTION_STREAM_<i>` | file | 1 | 30 minutes |
-| `CACHE_EVENTS_<i>` | memory, 128 MiB per partition | 1 | 5 minutes |
 | `CACHE_ENRICH_<i>` | file | 1 | 1 hour |
 | `FWD_STREAM` | file | 1 | 10 minutes |
 
-Each of the first four has a dead-letter stream (`BEP_DLQ_STREAM`,
-`ACTION_DLQ_STREAM`, `CACHE_DLQ_STREAM`, `CACHE_ENRICH_DLQ_STREAM`), kept for
-24 hours, or 6 hours for actions.
+Each of the first three has a dead-letter stream (`BEP_DLQ_STREAM`,
+`ACTION_DLQ_STREAM`, `CACHE_ENRICH_DLQ_STREAM`), kept for 24 hours, or 6 hours
+for actions.
+
+Hermetiq 1.2.1 and earlier also create a `CACHE_EVENTS_<i>` stream per partition
+and `CACHE_DLQ_STREAM`. Nothing uses them from 1.2.2; see
+[Remove the old cache event streams](#remove-the-old-cache-event-streams).
 
 Only the build-tool stream is replicated, because the whole ingest path
 depends on it; that is why [NATS needs three servers](#nats-jetstream). At
@@ -2722,14 +2718,13 @@ not add an ID token to cache RPCs.
 
 ## Application settings
 
-**Values:** `app`. The starter sets the partition count, cache-event queries,
-and repository URL normalization. Configure administrator groups under
+**Values:** `app`. The starter sets the partition count and repository URL
+normalization. Configure administrator groups under
 `authorization`; see [Admin access](#admin-access).
 
 | Value | Chart default | Starter | Purpose |
 |---|---|---|---|
 | `app.streamPartitionCount` | `9` | `4` | Number of ingest partitions; see [Stream partitions](#stream-partitions) |
-| `app.cacheEventsEnabled` | `false` | `true` | Cache-event queries and MCP tools; see [Cache-event analytics](#cache-event-analytics) |
 | `app.normalizeRepoUrls` | `false` | `true` | Stores the SSH, HTTPS, and scp-style forms of one git remote under a single host/owner/repo key, so per-repository analytics group together |
 | `app.grpcAuthUserProvider` | `jwks` | | Identity provider type for the API and publisher; see [gRPC authentication](#grpc-authentication) |
 | `app.invocationStartEvent` | `build_tool` | | How invocation rows are created. Keep the default; `lifecycle` is a legacy mode. Set it here, never in a workload `env` map. |
@@ -4064,50 +4059,53 @@ before a running build's newest output appears in live log tailing),
 
 ## Cache-event analytics
 
-Cache events come from the Buildbarn chart's grpc-cache-proxy sidecar, which
-publishes Action Cache hits and misses to the NATS that this chart uses. For
-them to be stored and shown, four things must line up:
+Hermetiq shows which actions hit or missed the remote cache, and why they
+missed. It reads this from the compact execution log that Bazel can upload with
+each build, so it needs Hermetiq 1.2.2 or later and Bazel 7.4 or later. Add this
+to `.bazelrc`:
 
-- The sidecar's `cacheEvents.numShards` equals `app.streamPartitionCount`; see
-  [Stream partitions](#stream-partitions).
-- The sidecar's `cacheEvents.subjectPrefix` equals `cache.subjectPrefix` in
-  the stream configuration, which is `cache` in the packaged file. Events
-  published to subjects that nothing consumes are discarded.
-- Action Cache Hit Tracker is on in the project's settings. It decides whether
-  the project's events are stored at all. New projects start with it on.
-- `app.cacheEventsEnabled` is `true`. It turns on the cache-event queries and
-  MCP tools by setting `CACHE_EVENTS_ENABLED` on the API. The chart default is
-  `false` and the starter sets `true`. It does not affect ingestion, which
-  follows `cache.enabled` in the stream configuration (`true` in the packaged
-  file).
-
-The publisher keeps each project's Action Cache Hit Tracker setting in a
-JetStream KV bucket named `<cache.subjectPrefix>_tracking_policy`, so that the
-sidecar can stop sending a disabled project's events before they reach NATS.
-The publisher creates the bucket on first start with file storage and the
-cache stream's replica count, `1` in the packaged file. To change either, add
-a `policyBucket` block to `cache` in your
-[stream configuration](#stream-configuration):
-
-```json
-"cache": {
-  "policyBucket": { "storage": "file", "replicas": 3 }
-}
+```text
+build --execution_log_compact_file=/tmp/execution_log.binpb.zst
 ```
 
-As with the streams, an existing bucket keeps its settings, and more than one
-replica needs a clustered NATS.
+- **Hermetiq must be able to read your remote cache,** because Bazel uploads the
+  log there. It uses the same project CAS or ByteStream client as trace profiles.
+- **Results appear after the build finishes,** on its Cache tab and in Cache
+  Trends. A build without a log shows no cache hits or misses.
+- **Choose which logs are read** with *Execution Log Analysis* on the Ingestion
+  tab of Project Settings. By default Hermetiq reads every uploaded log. With
+  *Opt-in per build* it reads only builds that also set
+  `--build_metadata=HERMETIQ_EXEC_LOG=analyze`. *Off* reads none.
 
-Without the sidecar, nothing publishes cache events, but each partition's
-`CACHE_EVENTS_<i>` stream still reserves 128 MiB of JetStream memory, because
-the streams follow `cache.enabled` in the stream configuration, not
-`app.cacheEventsEnabled`. If you don't run the sidecar, set
-`"enabled": false` on `cache` in your
-[stream configuration](#stream-configuration) and leave
-`app.cacheEventsEnabled` off. This does not delete streams that already
-exist. The sidecar's own configuration, including
-per-invocation opt-in, is in the
-[Buildbarn chart reference](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/README.md#hermetiq-grpc-cache-proxy-sidecar).
+Cache views and the MCP cache tools are always on. `app.cacheEventsEnabled` was
+removed, so delete it from your values.
+
+Until Hermetiq 1.2.2, cache events came from the Buildbarn chart's
+grpc-cache-proxy sidecar. Buildbarn chart 1.3.0 removed it; see
+[Moving off grpc-cache-proxy](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/buildbarn/README.md#moving-off-grpc-cache-proxy).
+
+### Remove the old cache event streams
+
+Hermetiq 1.2.1 and earlier create NATS streams for the sidecar's events. Each
+`CACHE_EVENTS_<i>` reserves 128 MiB of JetStream memory until you delete it, even
+if you never ran the sidecar. Once every publisher and subscriber Pod runs 1.2.2
+or later, list them and delete each one:
+
+```bash
+NATS_BOX=$(kubectl -n hermetiq get pods \
+  -l app.kubernetes.io/component=nats-box \
+  -o jsonpath='{.items[0].metadata.name}')
+
+kubectl -n hermetiq exec -it "$NATS_BOX" -- nats stream ls
+kubectl -n hermetiq exec -it "$NATS_BOX" -- nats stream rm CACHE_EVENTS_0
+kubectl -n hermetiq exec -it "$NATS_BOX" -- nats stream rm CACHE_DLQ_STREAM
+kubectl -n hermetiq exec -it "$NATS_BOX" -- nats kv del cache_tracking_policy
+```
+
+Repeat the `CACHE_EVENTS_0` command for every `CACHE_EVENTS_<i>` in the list.
+Keep the `CACHE_ENRICH_<i>` streams, which Hermetiq still uses. If you use your
+own [stream configuration](#stream-configuration), you can remove its `cache`
+block; Hermetiq ignores it.
 
 ## Per-action detail without remote execution
 
@@ -4527,9 +4525,7 @@ To work out the numbers from your own workload, start with the
    [Progress log storage](#progress-log-storage).
 
 2. **Partition count.** Choose `app.streamPartitionCount` before production
-   traffic starts and give Buildbarn's
-   `frontend.grpcCacheProxy.cacheEvents.numShards` the same value; see
-   [Stream partitions](#stream-partitions).
+   traffic starts; see [Stream partitions](#stream-partitions).
 
    | Deployment tier | Typical build volume | Buildbarn shards | `app.streamPartitionCount` |
    |---|---|---|---|
@@ -4540,19 +4536,17 @@ To work out the numbers from your own workload, start with the
    Raise `subscriber.resources` to 1–2 CPU and 2Gi–4Gi of memory when enabling
    large batch coalescing.
 
-3. **NATS memory and disk.** Each `CACHE_EVENTS_<i>` partition reserves
-   128 MiB of JetStream memory storage; the other streams use file storage. At
-   12–16 partitions the cache-event streams alone can reserve 1.5–2.0 GiB,
-   more than the `1Gi` `memoryStore.maxSize` and the `2Gi` container limit in
-   the starter `nats-values.yaml`. For 8–16 partitions, raise:
+3. **NATS memory and disk.** For 8–16 partitions, raise:
 
-   - `config.jetstream.memoryStore.maxSize` to `4Gi`, or `8Gi` at 16
-     partitions
    - `container.resources` requests and limits to 2000m–4000m CPU and
      8Gi–16Gi of memory
    - `config.jetstream.fileStore.pvc.size` to 100Gi–250Gi on low-latency SSD
      (`premium-rwo` or `gp3`), so that NATS can buffer 30 minutes of BEP and
      CAL streams during PostgreSQL maintenance windows
+   - `config.jetstream.memoryStore.maxSize` to `4Gi`, or `8Gi` at 16
+     partitions, while the
+     [old cache event streams](#remove-the-old-cache-event-streams) exist. Each
+     reserves 128 MiB.
 
 4. **PostgreSQL.**
 
@@ -4583,8 +4577,7 @@ To work out the numbers from your own workload, start with the
    `api.downloadDirSizeLimit` above the largest concurrent target-output
    download; see [Replicas and resources](#replicas-and-resources).
 
-6. **Cache.** With `app.cacheEventsEnabled: true`, cache-event enrichment
-   (`CACHE_ENRICH`) caches digest metadata in the Redis-compatible cache. For
+6. **Cache.** Cache-event enrichment (`CACHE_ENRICH`) caches digest metadata in the Redis-compatible cache. For
    5–10 Buildbarn shards, raise DragonflyDB's memory in
    `dragonflydb-values.yaml` or the `Dragonfly` resource from `2000Mi` to
    4Gi–8Gi.
@@ -5045,7 +5038,7 @@ README describes, by symptom.
 | The schema bootstrap hook fails after `olap.cdc` was set | The Datastream role doesn't exist, can read tables that aren't replicated, or its password Secret is missing | [BigQuery setup guide: Troubleshooting](https://github.com/Hermetiq/hermetiq-k8s/blob/main/iac/gcp-analytics/README.md#troubleshooting) |
 | `partition-maintenance` fails with `not caught up` or `has no replication slot` | A Datastream stream is paused, stalled, not started or removed while `olap.cdc.publicationPrefix` is set | [Partition retention with replication](#partition-retention-with-replication) |
 | Targets or Test Analytics report analytics as unavailable with BigQuery on | The refresh marker is missing or older than 45 minutes | [Freshness alerts](#freshness-alerts) |
-| Cache views are empty | Shard counts differ, Action Cache Hit Tracker is off, or `app.cacheEventsEnabled` is `false` | [Cache-event analytics](#cache-event-analytics) |
+| Cache views are empty | The builds upload no execution log, Execution Log Analysis is off for the project, or Hermetiq is older than 1.2.2 | [Cache-event analytics](#cache-event-analytics) |
 | A completed build's logs are empty | The build is older than its project's log retention | [Progress log storage](#progress-log-storage) |
 | The RBE Infrastructure page is missing or has no fleet data | No access policy for the project, `rbac.rules.rbeFleet` is off, or metrics are not namespace-scoped | [RBE Infrastructure](#rbe-infrastructure) |
 | Barn Owl turns stop near five minutes | A route or load-balancer timeout below the streaming timeout | [Streaming timeout](#streaming-timeout) |

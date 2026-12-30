@@ -20,7 +20,8 @@ KEDA can still change the pod count. For a uniform pool, leave
 `spec.config.generated.sizeClass` at `0`. If the pool can scale to zero,
 [predeclare its platform queue](#2-enable-scheduler-analysis) with
 `sizeClasses: [0]`. Leave `scheduler.sizeClassAnalysis.enabled` at its default
-of `false` unless another platform needs it. The ISCC store can stay enabled.
+of `auto`, which turns analysis on only for a queue with several size classes.
+The ISCC store can stay enabled.
 
 Run representative builds, including bursts, and change one setting at a time.
 
@@ -207,8 +208,8 @@ removes a queue that is no longer in the list once its last worker has been
 gone for `scheduler.platformQueueWithNoWorkersTimeout`. Actions for that pool
 then fail with `No workers exist`, and nothing scales the pool up.
 
-Analysis alone does not start [background learning](#background-learning). That
-is a separate setting, off by default.
+This also starts [background learning](#background-learning), which has a
+setting of its own to turn it off.
 
 ## 3. Create Matching Worker Pools
 
@@ -321,9 +322,9 @@ command and platform, as above.
   one run in `historySize` goes to another class anyway, so that the history
   keeps up when an action changes.
 - **An action that mostly fails on a smaller class mostly runs on the
-  largest.** With [background learning](#background-learning) on, the analyzer
-  tries it on the smaller class again after the run on the largest, so the
-  build is not held up. That setting is off by default.
+  largest.** With [background learning](#background-learning), on by default,
+  the analyzer tries it on the smaller class again after the run on the
+  largest, so the build is not held up.
 
 ## A new action's first runs
 
@@ -343,10 +344,10 @@ that takes 30 seconds on class 2.
    whether the action fits in 42 seconds, so the analyzer still has no timing
    for class 1. It runs the action on class 2 for the build. What follows
    depends on [background learning](#background-learning):
-   - **Off, the default.** Nothing follows. Every later run goes the same way,
-     and the action stays on class 2.
-   - **On.** After the run on class 2 succeeds, the analyzer runs the action
-     once more on class 1 with the 64-second limit.
+   - **On, the default.** After the run on class 2 succeeds, the analyzer runs
+     the action once more on class 1 with the 64-second limit.
+   - **Off.** Nothing follows. Every later run goes the same way, and the
+     action stays on class 2.
 4. **With background learning on, later runs use both timings.** If the
    background run took less than 42 seconds, the action mostly starts on class
    1 from now on. If it took longer or was stopped at 64 seconds, the action
@@ -358,7 +359,8 @@ second run is on class 2 to get one, and its later runs go as in step 4.
 
 ## Background learning
 
-Background learning is off by default. Without it, the only timing the analyzer
+Background learning is on by default from chart 1.3.0, wherever size class
+analysis is. Without it, the only timing the analyzer
 gets for a new action on a smaller class is the first trial, so an action that
 takes longer than the trial's time limit stays on the largest class.
 
@@ -380,20 +382,18 @@ background run:
 - has a time limit worked out as in step 2
 - adds what happened to the action's history
 
-To turn it on, set how many background runs may wait:
+It applies to every predeclared queue with more than one size class. To turn it
+off, let no background run wait:
 
 ```yaml
 scheduler:
   sizeClassAnalysis:
-    enabled: true
-    maximumQueuedBackgroundLearningOperations: 1000
+    maximumQueuedBackgroundLearningOperations: 0
 ```
-
-It then applies to every predeclared queue with more than one size class.
 
 | Value under `scheduler.sizeClassAnalysis` | Default | What it does |
 |---|---|---|
-| `maximumQueuedBackgroundLearningOperations` | `0` | How many background runs may wait in line per size class. `0` is off. The scheduler's documentation recommends `1000`. Runs beyond the limit are dropped, and the action gets another chance the next time it runs. |
+| `maximumQueuedBackgroundLearningOperations` | `1000` | How many background runs may wait in line per size class. `0` is off. The scheduler's documentation recommends the default. Runs beyond the limit are dropped, and the action gets another chance the next time it runs. |
 | `backgroundLearningOperationPriority` | `0` | The REv2 priority of background runs. All of them share slots as one build would. Every 100 lower doubles that share, and every 100 higher halves it. |
 
 A queue can set either value for itself, whatever the value for all queues is.
@@ -435,7 +435,7 @@ What background learning costs:
   A lower `maximumQueuedBackgroundLearningOperations` shortens the line of
   waiting runs. It does not limit how many run at once or how many pods the
   pool gets: that ceiling is the pool's `spec.autoscaling.maxReplicas`.
-- **Most of it comes early.** The first builds after you turn it on, or after
+- **Most of it comes early.** The first builds after it is turned on, or after
   the ISCC history is lost, ask for the most background runs.
 
 ## Verify

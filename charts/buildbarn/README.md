@@ -111,12 +111,6 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
   - [Verifying it](#verifying-it)
 - [Remote Asset API](#remote-asset-api)
 - [bb-portal](#bb-portal)
-- [Hermetiq grpc-cache-proxy sidecar](#hermetiq-grpc-cache-proxy-sidecar)
-  - [How lookups are classified](#how-lookups-are-classified)
-  - [Which builds are captured](#which-builds-are-captured)
-  - [Project attribution](#project-attribution)
-  - [Hermetiq side](#hermetiq-side)
-  - [Verify the sidecar](#verify-the-sidecar)
 - [Testcontainers worker fleets](#testcontainers-worker-fleets)
   - [Node pool prerequisites](#node-pool-prerequisites)
 - [Action routing and catch-all workers](#action-routing-and-catch-all-workers)
@@ -132,10 +126,10 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
   - [3. Proportionate AC, ISCC, and FSAC sizing for a 10 TiB CAS](#3-proportionate-ac-iscc-and-fsac-sizing-for-a-10-tib-cas)
   - [4. Scaling Frontend, Scheduler, and Gateway alongside a 10 TiB cache](#4-scaling-frontend-scheduler-and-gateway-alongside-a-10-tib-cache)
 - [High availability for storage](#high-availability-for-storage)
-  (experimental): two copies of every item, so builds continue while a storage
+  (on by default): two copies of every item, so builds continue while a storage
   pod is down. [How it works](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/buildbarn-storage-high-availability.md)
 - [Scheduler handover and standby](#optional-configuration-reload-and-scheduler-handover)
-  (experimental): upgrade the scheduler, or drain its node, without losing the
+  (on by default): upgrade the scheduler, or drain its node, without losing the
   queue. [Guide](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md)
 - [DIY mirrored storage (advanced)](#diy-mirrored-storage-advanced)
 - [In-cluster mutual TLS](#in-cluster-mutual-tls)
@@ -151,12 +145,11 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 
 **Operate**
 
-- [Operations](#operations): workloads and logs, storage runbooks, sidecar
-  image updates, upgrades
+- [Operations](#operations): workloads and logs, storage runbooks, upgrades
   - [Inspect workloads and logs](#inspect-workloads-and-logs)
   - [Storage runbooks](#storage-runbooks)
-  - [Update the sidecar independently of the chart](#update-the-sidecar-independently-of-the-chart)
   - [Upgrade and uninstall](#upgrade-and-uninstall)
+  - [Moving off grpc-cache-proxy](#moving-off-grpc-cache-proxy)
 - [Troubleshooting](#troubleshooting)
 
 **Project**
@@ -180,7 +173,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 
 | Workload | Kind | Role | Service ports |
 |---|---|---|---|
-| `frontend` | Deployment, optional KEDA `ScaledObject` | Entry point for Bazel: Remote Execution, CAS, ByteStream, and Action Cache APIs. Forwards execution requests to the scheduler and cache traffic to the storage shards. Runs the optional grpc-cache-proxy sidecar. | `frontend-grpc` 8980 (gRPC); `frontend-internal` 8980 for in-cluster clients |
+| `frontend` | Deployment, optional KEDA `ScaledObject` | Entry point for Bazel: Remote Execution, CAS, ByteStream, and Action Cache APIs. Forwards execution requests to the scheduler and cache traffic to the storage shards. | `frontend-grpc` 8980 (gRPC); `frontend-internal` 8980 for in-cluster clients |
 | `scheduler-ubuntu22-04` | Deployment | Queues actions and assigns them to workers that match the requested platform properties. | `scheduler` 8982 (clients), 8983 (workers), 8984 (BuildQueueState), 7982 (web UI) |
 | `storage` | StatefulSet, one Pod per shard | The CAS, Action Cache, ISCC, and FSAC stores. | `storage`, headless: 8981 (gRPC) |
 | `browser` | Deployment | Buildbarn Browser UI, behind an optional oauth2-proxy sidecar. | `browser` 80 with oauth2-proxy, 7984 without |
@@ -245,7 +238,7 @@ browser, remote asset and portal images are upstream Buildbarn's.
 
 You can run upstream Buildbarn's images from `ghcr.io/buildbarn` instead, from a
 release of 2 November 2026 or later. Everything else in this chart works with
-them, but not these experimental features, which need Hermetiq's builds:
+them, but not these features, which need Hermetiq's builds:
 
 - [Persistent workers](docs/persistent-workers.md) (`persistentWorkers`)
 - [Scheduler handover](#optional-configuration-reload-and-scheduler-handover)
@@ -254,8 +247,9 @@ them, but not these experimental features, which need Hermetiq's builds:
 - [Storage high availability](#high-availability-for-storage)
   (`storage.replication`)
 
-The chart refuses these settings with upstream images, because those images
-reject them and don't start. To use upstream's images, set all four together,
+With upstream images, the chart leaves handover, reload and storage high
+availability off, and refuses an explicit `true`, because those images reject
+the settings and don't start. To use upstream's images, set all four together,
 for example:
 
 ```yaml
@@ -358,7 +352,7 @@ Set `namespaceOverride` to render into a different namespace, and
     external IP.
   - An image pull Secret (`imagePullSecrets` or `global.imagePullSecrets`)
     only if you mirror the chart's images into a private registry. The default
-    images, including the Hermetiq `grpc-cache-proxy` sidecar, are public.
+    images are public.
   - The `oauth2-proxy-client` OIDC Secret (the same one the Hermetiq chart's
     prerequisites create) and your IdP's JWKS URL if enabling
     `browser.oauth2Proxy` and `frontend.jwks`.
@@ -382,7 +376,7 @@ links to the section that explains the block.
 | `config` | `maximumMessageSizeBytes` | The starter's 800 MiB limit applies. Size Pod memory for requests that large, or lower it. | [Jsonnet configuration](#jsonnet-configuration) |
 | `routing` | `provider`, to match your routing controller; with the `gateway` provider, also `gateway.policies` for your Gateway API implementation | The starter's `gateway` provider renders Envoy Gateway policy kinds, and the install fails on another controller. | [Routing and TLS](#routing-and-tls), [Gateway policies](#gateway-policies) |
 | `storage` | `resources`, the shard count and store sizes, and each store's `storageClassName` | A claim that names a StorageClass the cluster does not have stays `Pending`, and no shard starts. Claim templates cannot be changed in place afterwards. | [Storage](#storage), [Decide before the first install](#decide-before-the-first-install) |
-| `images` | Nothing, unless you mirror images or pin another grpc-cache-proxy release | The starter's pinned sidecar image applies. | [Image and configuration checks](#image-and-configuration-checks), [Update the sidecar independently of the chart](#update-the-sidecar-independently-of-the-chart) |
+| `images` | Nothing, unless you mirror images | The chart's pinned images apply. | [Image and configuration checks](#image-and-configuration-checks) |
 | `frontend` | `jwks.issuer`, `jwks.audience`, and `jwks.sync.url` for your identity provider | The frontend cannot validate your tokens, so uploads, Action Cache writes, and Execute are refused. Reads stay open. | [Frontend authentication and writes](#frontend-authentication-and-writes) |
 | `browser` | Keep `oauth2Proxy.enabled`, or point it at your own OAuth configuration | The starter relies on the `oauth2-proxy-config-web-ui` ConfigMap and `oauth2-proxy-client` Secret from the Hermetiq install. | [Browser SSO](#browser-sso) |
 | `scheduler` | `predeclaredPlatformQueues`, one entry for every pool that can scale to zero; `sizeClassAnalysis` | Actions for a pool at zero replicas fail with `No workers exist` instead of queueing. | [Scheduler](#scheduler) |
@@ -455,19 +449,13 @@ in `buildbarn-values.yaml` and `hermetiq-values.yaml`:
    the pool's `spec.config.generated.platformProperties` exactly (see
    [Scheduler](#scheduler)); otherwise actions for that pool fail with
    `No workers exist` instead of queueing and triggering KEDA.
-4. **`grpc-cache-proxy` NATS shard count.** When enabling
-   `frontend.grpcCacheProxy.enabled: true`, set
-   `frontend.grpcCacheProxy.cacheEvents.numShards` equal to
-   `app.streamPartitionCount` in `hermetiq-values.yaml` (the starter uses `4`),
-   and keep `cacheEvents.subjectPrefix` equal to `cache.subjectPrefix` in the
-   Hermetiq chart's packaged NATS stream config (`cache` by default).
-5. **Completed Action Logs (CAL) CIDR allowlist.** The starter `RbeWorker`
+4. **Completed Action Logs (CAL) CIDR allowlist.** The starter `RbeWorker`
    manifests stream Completed Action Logs to `bep-nats-pub:50091`
    (`completedActionLoggerAddress`). The Hermetiq chart ships
    `publisher.trustedCalCidrs` empty, which rejects every CAL stream, so set it
    in `hermetiq-values.yaml` to your cluster's Pod CIDR (and Node CIDR if any
    workers use `hostNetwork`).
-6. **Chart versions.** Run this chart with the Hermetiq and
+5. **Chart versions.** Run this chart with the Hermetiq and
    bb-worker-operator charts from the same
    [supported chart bundle](../../README.md#supported-chart-bundle). Hermetiq
    reads and validates the configuration this chart renders, and the operator
@@ -479,8 +467,8 @@ Read the exact defaults and README of the version you are installing before
 writing advanced overrides:
 
 ```bash
-helm show values oci://ghcr.io/hermetiq/buildbarn --version 1.2.1
-helm show readme oci://ghcr.io/hermetiq/buildbarn --version 1.2.1
+helm show values oci://ghcr.io/hermetiq/buildbarn --version 1.3.0
+helm show readme oci://ghcr.io/hermetiq/buildbarn --version 1.3.0
 ```
 
 ## Install
@@ -511,7 +499,7 @@ values where they differ from the starter.
 
    ```bash
    helm template buildbarn oci://ghcr.io/hermetiq/buildbarn \
-     --version 1.2.1 \
+     --version 1.3.0 \
      --namespace hermetiq \
      --values buildbarn-values.yaml > /tmp/buildbarn.yaml
    ```
@@ -523,7 +511,7 @@ values where they differ from the starter.
    ```bash
    helm upgrade --install --namespace hermetiq buildbarn \
      oci://ghcr.io/hermetiq/buildbarn \
-     --version 1.2.1 \
+     --version 1.3.0 \
      --values buildbarn-values.yaml \
      --dry-run=server > /dev/null
    ```
@@ -535,7 +523,7 @@ After the Hermetiq chart and worker operator are installed, install Buildbarn:
 ```bash
 helm upgrade --install --namespace hermetiq buildbarn \
   oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.2.1 \
+  --version 1.3.0 \
   --values buildbarn-values.yaml
 ```
 
@@ -619,8 +607,7 @@ grpcurl -H "authorization: Bearer $JWT" -d @ \
 ```
 
 Expect `true` for `execEnabled` and `{"updateEnabled": true}` for the Action
-Cache. Use the Hermetiq project ID as the instance name so the grpc-cache-proxy
-sidecar, when enabled, attributes the lookups to that project.
+Cache.
 
 ### Next steps
 
@@ -703,7 +690,7 @@ values model:
 ```bash
 helm upgrade --install --namespace hermetiq buildbarn \
   oci://ghcr.io/hermetiq/buildbarn \
-  --version 1.2.1 \
+  --version 1.3.0 \
   --values buildbarn-values.yaml \
   --set-file 'configOverrides.frontend\.jsonnet'=./my-frontend.jsonnet
 ```
@@ -1524,13 +1511,14 @@ or removing either store changes the claim templates, and the chart refuses
 the upgrade until the
 [StatefulSet is recreated](../../docs/buildbarn-storage-operations.md#recreate-the-storage-statefulset).
 Each store has its own `storageClassName` (default `premium-rwo`), and in
-`mode: emptyDir` its own required `emptyDir.sizeLimit`. Scheduler analysis and
-worker prefetching remain opt-in.
+`mode: emptyDir` its own required `emptyDir.sizeLimit`. Worker prefetching is
+opt-in.
 
 - **ISCC** (`storage.persistence.iscc.enabled`) records prior action execution outcomes
-  so bb-scheduler can pick the initial size class for future runs. Enable the scheduler
-  consumer with `scheduler.sizeClassAnalysis.enabled: true`. **Only useful when your
-  worker platforms declare multiple size classes.**
+  so bb-scheduler can pick the initial size class for future runs. The scheduler uses it
+  when a queue in `scheduler.predeclaredPlatformQueues` declares several size classes
+  (`scheduler.sizeClassAnalysis.enabled: auto`, the default). **Only useful with such a
+  queue.**
 - **FSAC** (`storage.persistence.fsac.enabled`) records which input-root paths actions
   read, so workers can prefetch/read-ahead CAS objects. Enable per worker with
   `<worker>.config.prefetching.enabled: true`. **Requires the virtual (FUSE/NFS) build
@@ -1593,8 +1581,12 @@ margin is the network round trip. The server counts every ping that arrives
 even slightly early, and on an idle connection those counts never reset: the
 third closes the connection with `too_many_pings`.
 
-Roll this out in two upgrades: first `keepaliveEnforcementPolicy`, then, once
-every storage pod runs it, `keepalive`. A client that pings a storage pod still
+With [two copies of every item](#high-availability-for-storage), which is the
+default, the chart sets both sides to the values above unless you set them.
+`storage.grpcClient.keepalive: false` turns the client side off.
+
+On a running release, roll this out in two upgrades: first
+`keepaliveEnforcementPolicy`, then, once every storage pod runs it, `keepalive`. A client that pings a storage pod still
 on the default policy loses its connection, and gRPC then doubles that
 client's ping interval until it restarts. The chart refuses a release whose
 client `time` is not longer than the server's `minTime` (5 minutes when unset),
@@ -1606,8 +1598,8 @@ storage first and wait for its rollout. Changing the server policy rolls
 storage pods. Changing client keepalive rolls storage pods only when
 replication is enabled.
 
-This alone does not keep builds running while a shard is down; see
-[High availability for storage](#high-availability-for-storage). Without it, each blob
+This alone does not keep builds running while a shard is down;
+[High availability for storage](#high-availability-for-storage) does. With it off, each blob
 lives on one shard, so uploads, and lookups that touch that shard, fail until it is back;
 keepalive only makes them fail in seconds rather than at the deadline. With
 `vmRules.enabled`, `BuildbarnStorageShardDown` fires when a storage pod stops
@@ -1651,41 +1643,42 @@ rolls the storage pods.
 
 ### High availability for storage
 
-**Values:** `storage.replication`, `storage.failureDomain`. Off by default.
+**Values:** `storage.replication`, `storage.failureDomain`. On by default from
+chart 1.3.0.
 
-> **Experimental.** The values, images and behavior may change in a future
-> release.
-
-[`custom-values/buildbarn-values-ha.yaml`](../../custom-values/buildbarn-values-ha.yaml)
-turns this on together with scheduler handover.
-
-With `storage.replication.enabled: true`, the frontend, scheduler and workers
-write to two storage pods by default. If one pod is down, these clients can
+The frontend, scheduler and workers write every item to two storage pods. If one pod is down, these clients can
 read items present on the other pod and continue writing there. Clients place
 the copies in different zones when they know the pods' zones and the ring
 spans more than one.
 
-```yaml
-storage:
-  replicas: 6
-  replication:
-    enabled: true
-  # Notice a storage node that is gone; see "Failed nodes" below.
-  grpcServers:
-    keepaliveEnforcementPolicy: {minTime: 5s, permitWithoutStream: true}
-  grpcClient:
-    keepalive: {time: 10s, timeout: 5s, permitWithoutStream: true}
-```
+`storage.replication.enabled` is `auto`: on, unless the release can't run it.
+The install notes say which, and why. It stays off with:
+
+- fewer than two storage pods
+- upstream Buildbarn's storage, scheduler, worker or runner installer image
+- `storage.sharding.extraConfig`, or a `configOverrides` entry for a file it is
+  configured in
+- `security.grpcMtls`, which has not been tested together with it
+- storage in a separate release (`storage.enabled: false`, or
+  `deploymentMode: storage-only`): neither release can see the other, so set
+  `true` in both
+
+`true` turns it on and fails the render where it can't run. `false` keeps one
+copy of every item. [`custom-values/buildbarn-values-ha.yaml`](../../custom-values/buildbarn-values-ha.yaml)
+sets this and scheduler handover to `true`, for a release that should stop
+rather than run without them.
 
 - **Images:** the chart's default storage, scheduler, worker and runner
   installer images are Hermetiq's builds, which support it. Stock Buildbarn
   images refuse these settings and do not start.
-  The chart refuses them for storage and for each component in
-  `storage.replication.components`. The worker also needs the runner installer
+  With `enabled: true`, the chart refuses them for storage and for each
+  component in `storage.replication.components`. The worker also needs the runner installer
   from its own build: the stock one starts, but rejects every action with
   `Insufficient number of command arguments`. RbeWorkers that set
   `spec.images.worker` or `spec.images.runnerInstaller` need matching images
-  too, including persistent worker pools that do so.
+  too, including persistent worker pools that do so. An upgrade stops when a
+  live RbeWorker that uses the chart's configuration pins upstream's
+  `bb-worker`.
 - **Custom Jsonnet.** The chart needs its own `common.libsonnet` and
   `storage.jsonnet`. For a frontend or scheduler listed in
   `storage.replication.components`, remove its `configOverrides` entry and
@@ -1717,13 +1710,15 @@ storage:
   from 300s to 60s for persistent stores. A slow or failed checkpoint can
   leave older writes exposed. Frontend repair can restore items that still
   exist on the other home when builds access them.
-- **Failed nodes:** set the keepalive values above. A node that loses power
+- **Failed nodes:** the chart turns on keepalive between clients and storage
+  along with this feature. A node that loses power
   does not close its connections, and without keepalive clients can take more
   than 15 minutes to notice. Until then, every call to its storage pod waits
   `storage.replication.backendTimeout` before it uses the other copy, which
-  made builds about 20 times slower in a test. On a release that is already
-  running, apply `keepaliveEnforcementPolicy` first and wait for all storage
-  pods to finish rolling. Then enable replication and set `keepalive`.
+  made builds about 20 times slower in a test. If builds run during the
+  upgrade that turns replication on, set `storage.grpcClient.keepalive: false`
+  for it, and remove that once all storage pods have rolled: clients that ping
+  a pod still on the old policy lose their connections.
   Changing `keepalive` later also rolls replicated storage peers.
   See [Detecting a failed storage node](#detecting-a-failed-storage-node).
 - **Two pods down at once:** items with both copies on those pods are
@@ -1779,7 +1774,7 @@ configuration. Changing `extraConfig` rolls only the components that read
 
 ## Image and configuration checks
 
-**Values:** `images`, `upgradeChecks`. The starter pins `images.grpcCacheProxy`.
+**Values:** `images`, `upgradeChecks`.
 
 The chart checks image and configuration overrides against the Buildbarn
 release it deploys, and the live `storage` StatefulSet against the render. A
@@ -2020,10 +2015,10 @@ own instance name.
   on a port other than bb-browser's 7984, or `browser.replicas: 0`.
 - **Turning it on.** `remoteAuthentication.port` is where `frontend-grpc` sends
   clients, and old Pods must already serve it or they refuse clients until they
-  are replaced. Set it to `8980`, or to the proxy's port (default `50081`) when
-  you move from `grpcCacheProxy`. Never use `8980` in that move, because old Pods
-  serve it without a token. The option can't be combined with `grpcCacheProxy` or
-  `frontend.jwks`.
+  are replaced. Set it to `8980`, unless the old Pods still run the removed
+  [grpc-cache-proxy sidecar](#moving-off-grpc-cache-proxy). Then use the sidecar's
+  port (default `50081`), never `8980`, which those Pods serve without a token.
+  The option can't be combined with `frontend.jwks`.
 - **Turning it on or off** also moves the container port behind
   `frontend-internal`, so bb-browser can fail to load commands, files and logs
   until the frontend rollout finishes.
@@ -2225,11 +2220,10 @@ multiple classes, such as `[1, 2]`, must be positive and increasing, with the
 largest capable of running actions retried from smaller classes. All classes
 in a group advertise the same platform.
 
-Size class analysis alone does not rerun actions. Background learning is a
-separate setting, off by default. With
-`scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations` above
-`0` (the scheduler's documentation recommends `1000`), a queue with more than
-one size class gets it: after an action succeeds on the largest class, the
+Size class analysis is on when a queue here has more than one size class
+(`scheduler.sizeClassAnalysis.enabled: auto`), and so is background learning, up
+to `scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations`
+waiting runs per size class (`1000`; `0` turns it off): after an action succeeds on the largest class, the
 scheduler may run it once more on a smaller class to learn whether it fits
 there. Without that, an action that does not finish its first trial on a
 smaller class stays on the largest. Each of these runs is reported as one more
@@ -2249,9 +2243,10 @@ for matching worker examples, KEDA settings, and verification.
 
 ### Scheduler restarts
 
-The scheduler runs as one Pod (`scheduler.replicas: 1`) and keeps its queue
-and its record of running actions in memory. When the Pod restarts, for a
-rollout, a crash or a node removed under it, that state is gone:
+The scheduler keeps its queue and its record of running actions in memory. With
+[handover](#optional-configuration-reload-and-scheduler-handover), the default,
+it passes them on in a rollout or a node drain. When it crashes or its node is
+lost, or when it restarts with handover off, that state is gone:
 
 - Bazel's next `WaitExecution` call for each of its actions returns
   `NOT_FOUND`, and Bazel submits the action again. Each resubmission uses one
@@ -2274,8 +2269,9 @@ scheduler:
 Adding or removing a queue, or changing the action router, doesn't restart
 the scheduler while
 [configuration reload](#optional-configuration-reload-and-scheduler-handover)
-is on, which is the default with the chart's scheduler image.
-To restart the scheduler without losing the queue, see
+is on, which is the default with the chart's scheduler image. The first queue
+with several size classes does, because it turns size class analysis on.
+For what handover covers, see
 [Upgrade the Buildbarn scheduler while builds run](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/scheduler-handover.md).
 
 ### Optional configuration reload and scheduler handover
@@ -2284,10 +2280,14 @@ To restart the scheduler without losing the queue, see
 covers turning these features on, checking them, and troubleshooting. This
 section lists what the chart requires.
 
-> **Experimental.** Scheduler handover, including running a standby, may change in
-> a future release, as may its values and images.
+Both are on by default with the chart's scheduler image; handover is from chart
+1.3.0. `scheduler.handover.enabled` is `auto`: off with upstream's scheduler
+image or `cdcCompatibleFork: false`, with a `configOverrides` entry for
+`scheduler.jsonnet`, with `scheduler.automountServiceAccountToken: false`, and
+with `security.grpcMtls`, where it needs a name on the scheduler's certificate
+(below). The install notes say when it is off and why. `true` fails the render
+where it can't run; `false` turns it off.
 
-Reload is on by default with the chart's scheduler image; handover is off.
 `scheduler.configurationReloadInterval` defaults to `auto`, which is `30s`
 with Hermetiq's scheduler image and off with upstream's
 `ghcr.io/buildbarn/bb-scheduler` or with a fork image built without CDC
@@ -2298,7 +2298,7 @@ choose it, or `""` for inline routing and a restart on every queue change:
 scheduler:
   configurationReloadInterval: auto  # the default; "" turns reload off
   handover:
-    enabled: false
+    enabled: auto                    # the default; false turns handover off
 ```
 
 Turning reload on or off is itself a scheduler setting, so the first upgrade
@@ -2311,11 +2311,9 @@ image, `us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler-coordinato
 pinned by digest. To run a different build, set
 `scheduler.handover.coordinator.image.digest` along with its repository and tag.
 Handover also needs Kubernetes native
-sidecar support (Kubernetes 1.29+ with `SidecarContainers` enabled). Keep these settings in a
-separate environment override; publishing or upgrading the chart alone does
-not activate them.
+sidecar support (Kubernetes 1.29+ with `SidecarContainers` enabled).
 
-The opt-in image must implement the chunked `contentAddressableStorage`
+A scheduler image of your own must implement the chunked `contentAddressableStorage`
 configuration (`chunkStorage`, `chunkMappingStorage`, `cdcParameterCache`)
 that this chart renders in every scheduler mode, as well as the selected fork
 features. Set `scheduler.handover.cdcCompatibleFork=true` only for such an
@@ -2329,15 +2327,6 @@ and both using the pinned
 [fork descriptor](tests/testdata/schema-descriptors.md). This verifies the
 configuration contract; it does not substitute for testing the particular
 scheduler/coordinator binaries selected in your environment.
-
-```yaml
-# Environment-specific opt-in to handover, using the chart's default scheduler
-# and coordinator images. Reload is already on.
-scheduler:
-  handover:
-    enabled: true
-    cdcCompatibleFork: true
-```
 
 Reload and handover can be enabled independently. Reload applies changes to
 `actionRouter` and `predeclaredPlatformQueues` through the mounted
@@ -2356,21 +2345,13 @@ when builds are idle. Subsequent handover-enabled rollouts can transfer queued
 and running work. This does not preserve queue state through scheduler crashes or
 node loss.
 
-With one replica, draining the scheduler's node makes the leader wait for its
-replacement Pod before it hands over. To have a Pod ready instead, run a
-standby. It forwards every request to the leader, so clients and workers can
-reach either Pod:
-
-```yaml
-scheduler:
-  replicas: 2
-  podAntiAffinity:
-    enabled: true
-  podDisruptionBudget:
-    enabled: true
-  handover:
-    enabled: true
-```
+With handover, the chart runs two scheduler Pods: the leader and a standby that
+is ready to take over when the leader's node is drained. The standby forwards
+every request to the leader, so clients and workers can reach either Pod. The
+two prefer different nodes, and a PodDisruptionBudget lets one go at a time
+(`scheduler.podAntiAffinity.enabled` and `scheduler.podDisruptionBudget.enabled`
+are `auto`). With `scheduler.replicas: 1`, a drained leader waits for its
+replacement Pod before it hands over.
 
 Only raise `scheduler.replicas` together with handover. Without it each Pod
 keeps its own queue, and the Service splits clients and workers between them.
@@ -2466,8 +2447,7 @@ listed trigger reports a scaler error. Set the list to `[]` to return to
 the original all-call query.
 
 The CPU and memory triggers use Kubernetes Metrics Server and calculate
-utilization against the pod's resource requests. They cover the whole pod,
-including the optional `grpc-cache-proxy` sidecar. Memory scaling is disabled by
+utilization against the pod's resource requests. Memory scaling is disabled by
 default because `frontend.readCache` uses a disk-backed file whose active
 filesystem pages contribute to the reported container working set. Scaling on
 that value can create a feedback loop: KEDA adds a replica, its private cache
@@ -2499,8 +2479,8 @@ pods that still retain their CPU, memory and read-cache volumes. The Pod
 Disruption Budget protects eligible evictions; it does not constrain Deployment
 rollouts.
 
-The generated frontend gRPC server sets `stopGracefully: true`. With the cache
-proxy enabled, these defaults coordinate both regular containers:
+The generated frontend gRPC server sets `stopGracefully: true`, and these
+defaults leave time for active calls:
 
 ```yaml
 frontend:
@@ -2508,30 +2488,16 @@ frontend:
   livenessTerminationGracePeriodSeconds: 30
   shutdown:
     drainDelaySeconds: 5
-    rpcGracePeriodSeconds: 1800
-    eventDrainTimeoutSeconds: 5
 ```
 
-On termination, the proxy marks health not serving, waits 5 seconds for endpoint
-changes to propagate, then stops accepting new RPCs and gives active calls up to
-1800 seconds to finish. Cache events receive up to 5 more seconds to drain, and
-OTEL shutdown has its own 5-second timeout. The backend's native `preStop` sleep
-keeps it accepting RPCs for `drainDelaySeconds + 5` seconds (10 by default),
-longer than the proxy does. Then SIGTERM starts its own graceful gRPC shutdown,
-which waits for the proxy's active calls. Kubernetes enforces the final
-1860-second pod deadline. Without the proxy, the backend
-sleeps only `drainDelaySeconds` before graceful shutdown; active calls use the
-remaining pod grace period. The RPC and event drain settings apply only to the
-proxy.
+On termination, a native `preStop` sleep keeps the frontend accepting calls for
+`drainDelaySeconds` while its endpoint is withdrawn. SIGTERM then starts its
+graceful gRPC shutdown: it refuses new calls and waits for the active ones.
+Kubernetes enforces the final 1860-second pod deadline.
 
-This is a finite budget: queued Execute calls and actions lasting beyond the
-remaining RPC window can still be interrupted. Increase the RPC and pod budgets
-together for longer workloads. The chart rejects a proxy-enabled pod budget
-below `drainDelaySeconds + rpcGracePeriodSeconds + eventDrainTimeoutSeconds + 20`
-(1830 seconds with the defaults). Without the proxy, it requires the endpoint
-delay plus 15 seconds. Configure these values instead of the reserved proxy
-environment variables `SHUTDOWN_DRAIN_DELAY`, `SHUTDOWN_TIMEOUT` and
-`CACHE_EVENT_DRAIN_TIMEOUT`.
+This is a finite budget: queued Execute calls and actions that outlast it can
+still be interrupted. Raise `terminationGracePeriodSeconds` for longer
+workloads. The chart requires at least `drainDelaySeconds` plus 15 seconds.
 
 A pod without active calls stops within seconds. One with a long-running call,
 such as an `Execute` that waits for a slow action, can retain its resources for
@@ -2543,12 +2509,11 @@ period or `minReadySeconds`, whichever is larger, plus 60 seconds (1920 by
 default), allowing time for draining pods to release capacity. This deadline
 reports stalled rollout progress; it does not extend the termination deadline.
 
-A failed liveness probe restarts only the unhealthy container, independently of
-the other container. Both frontend and proxy liveness probes use the separate
+A failed liveness probe restarts the container on the separate
 `frontend.livenessTerminationGracePeriodSeconds: 30` budget, which includes the
-backend's hook and can force it to stop before that hook finishes. This preserves
-prompt recovery from an unhealthy process; active RPCs may fail during such a
-restart. Readiness probes only remove a pod from service and do not restart it.
+`preStop` hook. This preserves prompt recovery from an unhealthy process; active
+RPCs may fail during such a restart. Readiness probes only remove a pod from
+service and do not restart it.
 
 The hook runs in the kubelet and needs no shell in the distroless image. It
 requires Kubernetes 1.30 or newer with `PodLifecycleSleepAction` enabled; that
@@ -2556,8 +2521,8 @@ feature is enabled by default from 1.30 and stable from 1.34. The chart's docume
 Kubernetes 1.32 minimum remains applicable. See the Kubernetes
 [lifecycle hook](https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/)
 and [feature gate](https://kubernetes.io/docs/reference/command-line-tools-reference/feature-gates/)
-documentation. Shutdown ordering here applies to pod termination; it cannot
-protect a backend process that crashes or is killed independently of the proxy.
+documentation. This applies to pod termination; it cannot protect calls when the
+frontend process crashes.
 
 **Install the first upgrade while clients are idle.** Existing pods retain their
 old PodSpec and process configuration, so the upgrade that installs this fix
@@ -2804,9 +2769,8 @@ Go reads its CPU limit from the container's cgroup (Go 1.25 and later) but not
 its memory limit, so on its own its garbage collector lets the heap grow until
 Kubernetes OOMKills the container. The chart sets `GOMEMLIMIT` to
 `goMemLimitPercent` (90 by default) of each Go container's
-`resources.limits.memory`: storage, the frontend and its grpc-cache-proxy
-sidecar, the scheduler and its handover coordinator, the browser and its
-oauth2-proxy, remote asset and portal. With the defaults the frontend's 3Gi
+`resources.limits.memory`: storage, the frontend, the scheduler and its handover
+coordinator, the browser and its oauth2-proxy, remote asset and portal. With the defaults the frontend's 3Gi
 limit gives `GOMEMLIMIT=2764MiB`.
 
 - A `GOMEMLIMIT` in a component's `env` is used instead.
@@ -3142,259 +3106,9 @@ build --bes_results_url=https://portal.<domainBase>/bazel-invocations/
 The portal's blob browsing reads the storage shards directly (top-level
 `contentAddressableStorage` / `actionCache`, plus `initialSizeClassCache` and
 `fileSystemAccessCache` when those stores are enabled) rather than going through
-`frontend-grpc`, so portal traffic never passes the optional grpc-cache-proxy
-sidecar and cannot pollute cache-event analytics.
+`frontend-grpc`.
 `configOverrides."portal.jsonnet"` replaces the generated config wholesale if
 you need settings the values do not expose.
-
-## Hermetiq grpc-cache-proxy sidecar
-
-**Values:** `frontend.grpcCacheProxy`, `images.grpcCacheProxy`.
-
-> **Experimental.** Treat the sidecar as an advanced option. Install Hermetiq
-> and Buildbarn first, complete both charts' verification steps, and confirm
-> that builds run successfully against the remote cache before enabling it.
-> Enabling it moves the `frontend-grpc` Service's target port to the sidecar,
-> so treat it as a separate, deliberately verified change.
-
-`frontend.grpcCacheProxy` adds a Hermetiq sidecar that observes frontend gRPC
-traffic and publishes cache hit/miss events to NATS for Hermetiq analytics:
-
-```yaml
-frontend:
-  grpcCacheProxy:
-    enabled: true
-    natsUrl: nats://nats.nats-system.svc:4222
-    cacheEvents:
-      subjectPrefix: cache # the Hermetiq chart's cache.subjectPrefix
-      numShards: 9 # the Hermetiq chart's app.streamPartitionCount
-```
-
-When enabled, the `frontend-grpc` Service keeps port `8980` but its
-`targetPort` switches to the sidecar (`frontend.grpcCacheProxy.port`, default
-`50081`), so all routing providers pass external traffic through the proxy
-with no route changes; the sidecar forwards to the frontend container on
-`127.0.0.1:8980`. `stytch.existingSecret` (default `stytch-secret`) is exposed
-via `envFrom` for token validation — only when `enforceAuth` is true, since the
-proxy reads the `STYTCH_*` vars only then.
-
-The sidecar's exporter is always configured, so the chart always sets
-`OTEL_EXPORTER_OTLP_ENDPOINT` (otherwise the OTEL SDK would dial its default of
-`localhost:4317`). It resolves in this order:
-
-1. `frontend.grpcCacheProxy.otel.endpoint`, used verbatim if set.
-2. `tracing.enabled` and `tracing.nodeLocal.enabled` — the node-local agent at
-   `$(K8S_LOCAL_NODE_IP):<tracing.nodeLocal.port>`.
-3. `tracing.enabled` and `tracing.endpoint` — that endpoint.
-4. Otherwise `http://<hosts.otel>:4317`. `hosts.otel` is required here.
-
-Cases 2 and 3 use `https` when `tracing.tls.enabled` is set, `http` otherwise.
-Case 4 is always plaintext, and `hosts.otel` defaults to a Hermetiq-operated
-host — point it at your own in-cluster collector for on-prem installs, or set
-`frontend.grpcCacheProxy.otel.endpoint` explicitly. Note the sidecar mounts no
-client certificates, so `tracing.tls.clientCertificate` (mTLS) does not reach
-it; use `otel.endpoint` with a collector that does not require mTLS.
-
-`cacheEvents.numShards` **must** equal the bep-nats stream partition count on the
-Hermetiq side. Events published to a shard subject nothing consumes are silently
-discarded.
-
-`cacheEvents.subjectPrefix` **must** equal `cache.subjectPrefix` in the Hermetiq
-chart's NATS stream config, which is `cache` in the packaged file. A different
-prefix sends events to subjects nothing consumes. The prefix also names the
-tracking policy bucket the sidecar reads (see
-[Which builds are captured](#which-builds-are-captured)).
-
-`maxMessageSizeBytes` (default 64Mi) applies to both the sidecar's server and its
-connection to the frontend, and is floored at `config.maximumMessageSizeBytes` so
-the sidecar can never be a smaller bottleneck than the frontend behind it.
-
-Because the Service `targetPort` moves to the sidecar, gRPC health checks on that
-port (`frontend.grpcCacheProxy.probes`, native Kubernetes gRPC probes) report the
-*proxy's* health, not the frontend's. The frontend container keeps its own HTTP
-probes on `:9980`.
-
-`enforceAuth: false` makes the sidecar a pure forwarder — it is **not** an
-authorization boundary in that mode, and Buildbarn's own authorizers remain the
-only thing gating access.
-
-For trusted in-cluster clients that cannot authenticate to the proxy, keep
-`enforceAuth: true` on the externally routed `frontend-grpc` Service and enable
-the separate direct Service instead:
-
-```yaml
-frontend:
-  internalService:
-    enabled: true
-    name: frontend-internal
-```
-
-This creates the ClusterIP endpoint
-`frontend-internal.<namespace>.svc.cluster.local:8980`. It always targets the
-Buildbarn frontend container on port `8980`, while `frontend-grpc` continues to
-target the proxy sidecar. The internal Service bypasses proxy authentication and
-cache-event capture, so never attach an Ingress, Gateway route, or other external
-load balancer to it. Use a NetworkPolicy if only selected namespaces should be
-able to reach the direct frontend port, and admit the Browser pods
-(`app: browser`) in it: `bb-browser` reads CAS through this Service. The
-Service is enabled by default. With it disabled, `bb-browser` dials
-`frontend-grpc:8980` instead, its reads pass through the proxy sidecar, and
-`enforceAuth: true` then fails the render while `browser.replicas` is above 0,
-because `bb-browser` has no proxy credentials.
-
-Leave `natsUrl` empty to switch cache-event capture off entirely and run the
-sidecar as a plain pass-through proxy. Only unauthenticated NATS endpoints are
-supported: there are no values for NATS credentials, nkeys, or TLS.
-
-Tuning beyond the modelled values goes through `frontend.grpcCacheProxy.env`, e.g.
-`CACHE_EVENT_BATCH_SIZE`, `CACHE_EVENT_FLUSH_INTERVAL`, `SHUTDOWN_DRAIN_DELAY`,
-`SHUTDOWN_TIMEOUT`.
-
-### How lookups are classified
-
-The proxy never inspects stored data. It classifies each `GetActionResult`
-purely by the gRPC status the frontend returns:
-
-| Status from the frontend | Recorded as |
-| --- | --- |
-| `OK` | cache hit |
-| `NotFound` | cache miss |
-| anything else | no event; the lookup is skipped silently |
-
-Any frontend configuration that turns a cache lookup into some other error
-makes those lookups vanish from analytics rather than count as misses. The
-chart's generated Jsonnet already satisfies the requirements below; they matter
-when you replace `frontend.jsonnet` through `configOverrides`:
-
-- **Keep the frontend listening on `:8980`.** The sidecar forwards to
-  `127.0.0.1:8980`. Because the Service `targetPort` points at the sidecar,
-  changing `grpcServers[].listenAddresses` takes the whole frontend endpoint
-  down.
-- **Keep Action Cache reads open.** `actionCache.getAuthorizer` must allow the
-  traffic, which is why
-  [Frontend Authentication And Writes](#frontend-authentication-and-writes)
-  only tightens the put and execute authorizers. A denied read returns
-  `PermissionDenied` and produces no event, and the same applies to a request
-  rejected as `Unauthenticated` by `grpcServers[].authenticationPolicy`.
-- **Keep `completenessChecking` on the Action Cache.** It returns `NotFound`
-  when an `ActionResult` exists but its output blobs are gone from the CAS,
-  which is what Bazel experiences. Without it those lookups are recorded as
-  hits while Bazel treats them as misses, inflating the hit rate exactly when
-  CAS eviction pressure is worst.
-- **Short Action Cache deadlines hide lookups.** A `deadlineEnforcing` wrapper
-  returns `DeadlineExceeded` when storage is slow, and those lookups produce no
-  event. A dip in recorded lookups during a storage slowdown reflects the
-  timeout, not lost traffic.
-- **`actionResultExpiring` is safe.** Expired entries return `NotFound` and are
-  recorded as misses, matching what Bazel sees.
-
-### Which builds are captured
-
-Two settings decide whether a lookup becomes a cache event, and both must
-allow it:
-
-- **The project's Action Cache Hit Tracker setting** in Hermetiq Project
-  Settings. When it is off, the sidecar stops publishing that project's lookups,
-  and Hermetiq discards any that were already on their way.
-- **`cacheEvents.trackingMode`**, which sets `CACHE_HIT_TRACKING_MODE`:
-
-  | Value | Captured |
-  | --- | --- |
-  | `"on"` (default) | every lookup |
-  | `"header"` | only invocations that send the opt-in header |
-  | `"off"` | none |
-
-  Quote the value. YAML reads a bare `on` or `off` as a boolean, which the chart
-  rejects.
-
-In `header` mode, opt an invocation in with Bazel's `--remote_cache_header`:
-
-```bash
-bazel build //... --remote_cache_header=x-hermetiq-track-cache-hits=1
-```
-
-To opt in every build, add it to `.bazelrc`:
-
-```text
-build --remote_cache_header=x-hermetiq-track-cache-hits=1
-```
-
-An invocation's hits and misses are always captured together or not at all. A
-sample filtered by outcome would bias every hit rate computed from it.
-
-The sidecar learns each project's setting from the JetStream KV bucket
-`<cacheEvents.subjectPrefix>_tracking_policy` (with characters a bucket name
-cannot hold replaced by `_`). The Hermetiq publisher creates the bucket,
-updates a project within seconds of a settings change, and resyncs every
-project each minute. The sidecar keeps its own copy, so a lookup never waits on
-NATS for a policy decision. It never fails closed: until it has read the bucket,
-and for any project the bucket does not list, it captures as before, and
-Hermetiq still discards events for projects with the setting off. A setting
-change reaches builds already running, so a build in progress at the time is
-captured only in part.
-
-### Project attribution
-
-Attribution to a Hermetiq project comes from the request, not from Buildbarn.
-With `enforceAuth: false` the proxy reads the `x-hermetiq-project-id` header if
-present and otherwise falls back to Bazel's `--remote_instance_name`. Set
-`--remote_instance_name` to the Hermetiq project ID unless you send the header.
-Buildbarn accepts any instance name here because the chart's blobstore does not
-demultiplex on it, but with remote execution the name must still satisfy the
-scheduler's `instanceNamePrefix`, which is empty by default and matches
-everything. Lookups whose project cannot be resolved are counted as
-`unresolved` in the sidecar's log summary.
-
-The scheduler stanza that forwards
-`build.bazel.remote.execution.v2.requestmetadata-bin` to the scheduler belongs
-to remote execution attribution through the Completed Action Logger, not to the
-cache proxy. `GetActionResult` never reaches the scheduler, and the sidecar
-reads Bazel's request metadata directly off the incoming request.
-
-### Hermetiq side
-
-Enabling the sidecar collects the events; the Hermetiq chart consumes them. Set
-`app.cacheEventsEnabled: true` there, keep the sidecar's `cacheEvents.numShards`
-equal to the Hermetiq chart's `app.streamPartitionCount` and its
-`cacheEvents.subjectPrefix` equal to the Hermetiq chart's `cache.subjectPrefix`,
-and enable **Action Cache Hit Tracker** in the project's settings.
-
-### Verify the sidecar
-
-```bash
-kubectl -n hermetiq get pods -l app=frontend
-kubectl -n hermetiq logs -l app=frontend -c grpc-cache-proxy --tail=20
-```
-
-Each frontend pod should report `2/2` ready. The proxy logs a one-line
-publisher summary each minute rather than per request. `published` climbing
-after a build means events are reaching NATS. A high `unresolved` count means
-no Hermetiq project could be attributed, which normally means
-`--remote_instance_name` does not match a project ID. `dropped` counts events
-discarded because NATS was unreachable or slow; cache traffic itself is never
-blocked by the event path, so a nonzero `dropped` costs analytics, never
-builds. Then run a build and confirm the events appear in the Hermetiq
-dashboard's cache analytics or through the Hermetiq MCP server.
-
-The summary also reports the tracking policy:
-
-- `policy` is `loaded` once the sidecar has read the policy bucket, and
-  `unavailable` before that or while the bucket does not exist.
-- `policyAge` is the time since the Hermetiq publisher last resynced the
-  bucket, normally under a minute. A growing value means the publisher has
-  stopped updating it.
-- `policySkipped` counts lookups not published because their project has
-  Action Cache Hit Tracker off. `skipped` counts lookups left out by
-  `trackingMode`.
-
-The same signals are exported as the `hermetiq_cache_policy_loaded`,
-`hermetiq_cache_policy_age_seconds`, and
-`hermetiq_cache_events_policy_skipped_total` metrics. To see the setting the
-sidecar has for one project, use the NATS CLI:
-
-```bash
-nats kv get cache_tracking_policy project.<project-id>
-```
 
 ## Testcontainers worker fleets
 
@@ -3547,7 +3261,8 @@ for Option A, a 950 or 1900 GiB blocks file for Option B. 41 of the default
 | **Recommended pod memory (`requests` / `limits`)** | `22Gi` / `28Gi` (Option A), `20Gi` / `28Gi` (Option B) per storage pod | `30Gi` / `40Gi` (Option A), `28Gi` / `40Gi` (Option B) per storage pod |
 
 > [!IMPORTANT]
-> **Dedicated non-spot node pool.** With one copy, a single unreachable shard
+> **Dedicated non-spot node pool.** A Spot reclaim can take both copies of an
+> item at once, and with one copy, a single unreachable shard
 > can fail a `FindMissingBlobs` batch and stall uploads. Run `storage` pods on a dedicated non-spot node pool and
 > keep the default `storage.podAntiAffinity.enabled: true` (one shard per
 > node). The storage PodDisruptionBudget decides how node drains interact with
@@ -3555,7 +3270,7 @@ for Option A, a 950 or 1900 GiB blocks file for Option B. 41 of the default
 > [Security and availability hardening](#security-and-availability-hardening).
 
 **Two copies of every item**
-([High availability for storage](#high-availability-for-storage), experimental):
+([High availability for storage](#high-availability-for-storage), the default):
 
 Every item takes up space on two shards, so the same disks hold half as many
 different items. To keep the capacity of the table above, double the size of
@@ -4268,11 +3983,9 @@ either in the release through `extraObjects` or alongside it.
 - NetworkPolicy ports are pod ports. Through `frontend-internal` callers
   reach the frontend container on `8980`, or on `8979` with
   `frontend.remoteAuthentication.enabled` or
-  `frontend.jwks.allowAnonymous: false`. Through `frontend-grpc` with
-  `frontend.grpcCacheProxy.enabled` they reach the proxy sidecar on
-  `frontend.grpcCacheProxy.port` (default `50081`). With
-  `frontend.remoteAuthentication.enabled` they reach the frontend on
-  `frontend.remoteAuthentication.port` (default `50081`).
+  `frontend.jwks.allowAnonymous: false`. Through `frontend-grpc` they reach it
+  on `8980`, or on `frontend.remoteAuthentication.port` (default `50081`) with
+  `frontend.remoteAuthentication.enabled`.
 
 Once any ingress policy selects a pod, traffic that no policy allows is
 dropped, so list every caller before you enable one.
@@ -4314,35 +4027,6 @@ Storage changes are planned in the repository runbooks:
 | Change claim templates | [Recreate the Storage StatefulSet](../../docs/buildbarn-storage-operations.md#recreate-the-storage-statefulset) |
 | Force rebuilds without flushing the CAS | [Invalidate Poisoned Action Results](../../docs/buildbarn-storage-operations.md#invalidate-poisoned-action-results) |
 
-### Update the sidecar independently of the chart
-
-Hermetiq application releases publish `artifacts/buildbarn-image-values.yaml`
-in the application release build. It contains the verified
-`images.grpcCacheProxy.repository`, `tag` and SHA-256 `digest`. Download this
-file from the release build's image-inventory annotation, then upgrade using
-the **same Buildbarn chart version you already run**:
-
-```bash
-helm upgrade <buildbarn-release> oci://ghcr.io/hermetiq/buildbarn \
-  --namespace <namespace> --version <installed-chart-version> \
-  --reuse-values --values buildbarn-image-values.yaml
-```
-
-`--reuse-values` is only valid here because the chart version does not change.
-It cannot be used to change chart version: Helm then replaces the new chart's
-defaults with the values computed for the old release, every key the new chart
-introduced is missing, and the render fails. Upgrade the chart with your
-complete values files, then apply the image override with this command against
-the new version.
-
-This changes the cache-proxy image pin and rolls the frontend pods when the
-sidecar is enabled. It does not enable the sidecar or require publishing another
-Buildbarn chart version. Chart source defaults are updated for the next chart
-release; previously published chart packages stay unchanged. Keep the override
-file with your deployment values, and update tag and digest together on future
-application releases. See [image integrity](../../docs/image-integrity.md) for
-signature verification.
-
 ### Upgrade and uninstall
 
 An upgrade is the install command with the new chart version and your complete
@@ -4373,6 +4057,35 @@ lists what Helm leaves behind. In `mode: pvc` the storage
 PersistentVolumeClaims are among them: `helm uninstall` keeps every claim the
 `storage` StatefulSet created, and deleting them discards the cache.
 
+### Moving off grpc-cache-proxy
+
+Chart 1.3.0 removed the optional `grpc-cache-proxy` sidecar on the frontend, set
+under `frontend.grpcCacheProxy` and `images.grpcCacheProxy`. If you never turned
+it on, there is nothing to do. If you did, the upgrade stops until you remove
+those settings or set `frontend.grpcCacheProxy.enabled: false`.
+
+Before you upgrade:
+
+1. **Get cache data from Bazel instead.** The sidecar sent cache hits and misses
+   to Hermetiq. Hermetiq 1.2.2 and later read them from the execution log that
+   Bazel can upload with each build. Upgrade Hermetiq first, then add the Bazel
+   flag; see
+   [Cache-event analytics](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/README.md#cache-event-analytics).
+   Builds without the flag show no cache hits or misses.
+2. **Replace its sign-in.** With `enforceAuth: true`, the sidecar was what
+   required a token. Set up [`frontend.jwks`](#frontend-authentication-and-writes)
+   or [`frontend.remoteAuthentication`](#authentication-with-your-own-service) in
+   the same upgrade. Without one, anyone who can reach the frontend can use the
+   cache.
+3. **Update your network policies.** Clients reached the sidecar on port
+   `50081`. They now reach the frontend on `8980`, or on
+   `frontend.remoteAuthentication.port`.
+
+With `frontend.jwks`, clients can reach the old Pods' port `8980`, which needs no
+token, until the rollout has replaced those Pods. If that matters, close the
+public route during the upgrade. `frontend.remoteAuthentication` on port `50081`
+avoids this.
+
 ## Troubleshooting
 
 Start with the Pod status and logs; see
@@ -4397,7 +4110,8 @@ failures this README describes, by symptom.
 | Browser pages that show commands, directories, files, and logs time out | A NetworkPolicy on the frontend pods does not admit the Browser pods | [Locking down the rest](#locking-down-the-rest) |
 | Uploads stall while one storage shard is unavailable | Single-copy clients can fail a whole lookup batch when it touches that shard. For replicated clients, check peer reachability and keepalive. | [High availability for storage](#high-availability-for-storage) |
 | Hermetiq shows builds but no remote-execution action data | `publisher.trustedCalCidrs` in the Hermetiq chart does not cover the worker pods | [Co-installing with the Hermetiq chart](#co-installing-with-the-hermetiq-chart) |
-| Hermetiq's cache views are empty | The grpc-cache-proxy sidecar is off, or its shard count differs from `app.streamPartitionCount` | [Hermetiq grpc-cache-proxy sidecar](#hermetiq-grpc-cache-proxy-sidecar) |
+| Hermetiq's cache views are empty | The builds upload no execution log, or Hermetiq is older than 1.2.2 | [Moving off grpc-cache-proxy](#moving-off-grpc-cache-proxy) |
+| An upgrade stops with `frontend.grpcCacheProxy was removed` | Your values still turn on the removed sidecar | [Moving off grpc-cache-proxy](#moving-off-grpc-cache-proxy) |
 
 To report a problem, see
 [Getting help](https://github.com/Hermetiq/hermetiq-k8s#getting-help) for what
@@ -4433,6 +4147,4 @@ see the packaged `LICENSE` file. The Buildbarn images it deploys from
 project. Its default storage, scheduler, worker and runner installer images are
 built from Hermetiq's Apache-2.0 forks,
 [bb-storage](https://github.com/Hermetiq/bb-storage) and
-[bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution). The optional Hermetiq grpc-cache-proxy sidecar image is proprietary
-software distributed under the
-[Hermetiq Software License Agreement](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md).
+[bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution).

@@ -11,8 +11,6 @@ tests:
     set:
       namespaceOverride: buildbarn
       frontend.internalService.enabled: true
-      frontend.grpcCacheProxy.enabled: true
-      frontend.grpcCacheProxy.enforceAuth: true
     asserts:
       - hasDocuments:
           count: 1

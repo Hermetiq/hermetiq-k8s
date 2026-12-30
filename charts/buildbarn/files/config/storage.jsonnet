@@ -406,8 +406,8 @@ local common = import 'common.libsonnet';
 {{- range $i, $_ := until (int .Values.storage.replicas) }}
       "{{ $i }}": {
         address: '{{ include "buildbarn.storageName" $ }}-{{ $i }}.{{ include "buildbarn.storageName" $ }}.{{ include "buildbarn.namespace" $ }}:8981',
-        {{- with (default (dict) $.Values.storage.grpcClient).keepalive }}
-        keepalive: {{ toJson . }},
+        {{- with include "buildbarn.storageKeepalive" $ }}
+        keepalive: {{ . }},
         {{- end }}
         {{- if $.Values.security.grpcMtls.enabled }}
         {{ include "buildbarn.mtlsClientTls" $ | indent 8 | trim }}
@@ -428,8 +428,8 @@ local common = import 'common.libsonnet';
     {{ include "buildbarn.mtlsServerTls" . | indent 4 | trim }}
     {{- end }}
     {{ include "buildbarn.authenticationPolicy" (dict "root" $ "config" .Values.storage.grpcServers.authenticationPolicy "path" "storage.grpcServers.authenticationPolicy") | indent 4 | trim }}
-    {{- with (default (dict) .Values.storage.grpcServers).keepaliveEnforcementPolicy }}
-    keepaliveEnforcementPolicy: {{ toJson . }},
+    {{- with include "buildbarn.storageKeepalivePolicy" . }}
+    keepaliveEnforcementPolicy: {{ . }},
     {{- end }}
   }],
 }

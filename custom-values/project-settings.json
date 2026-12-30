@@ -19,7 +19,6 @@
       "description": "Build analytics",
       "storeSuccessfulActionsFromBepEnabled": false,
       "completedActionLogEnabled": true,
-      "cacheEventsEnabled": true,
       "outputFilesEnabled": false,
       "mcpEnabled": true
     }

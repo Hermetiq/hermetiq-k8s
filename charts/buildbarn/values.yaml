@@ -199,13 +199,13 @@ images:
   # without those features; see "Images" in the README.
   storage:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-storage
-    tag: v1.2.1-beta.2
+    tag: v1.2.2
     digest: "" # sha256:7b03c85199d2094129d6714b75d28dba4db8f3177cfdb9832434436b756b6928
     pullPolicy: IfNotPresent
   scheduler:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-scheduler
-    tag: v1.2.1-beta.2
-    digest: "" # sha256:7369f305d0d154655e5dd6e87f5a35f450806862fbbb52ae84cfb8ce52320a8f
+    tag: v1.2.2
+    digest: "" # sha256:dfcc503c6b3167d842b07bed7b9e9cef9862d75b4ab806c213a8f6c5742b6d2a
     pullPolicy: IfNotPresent
   # Default worker and runner-installer images published into the
   # buildbarn-worker-config ConfigMap (workerImage / runnerInstallerImage) so
@@ -213,13 +213,13 @@ images:
   # stay lockstep-aligned with the chart's storage and scheduler protocol.
   worker:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-worker
-    tag: v1.2.1-beta.2
-    digest: "" # sha256:6747b8965622c3d35a8dcdc1eb89d6912cca20dcdbc16d7d588050c7786018ce
+    tag: v1.2.2
+    digest: "" # sha256:ddd59c205ea84b37a9597493bc05f570a364b9bdef79abe46d4a3c469aae371b
     pullPolicy: IfNotPresent
   runnerInstaller:
     repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-installer
-    tag: v1.2.1-beta.2
-    digest: "" # sha256:0a6c9683f6b96130a99d9658788e1714ae8c250513297e5a4a846c6236e44209
+    tag: v1.2.2
+    digest: "" # sha256:2e3694cae4aed8c936370bbfa114a55f88d54d5d0d5baa90915d017366f22fe5
     pullPolicy: IfNotPresent
   browser:
     repository: ghcr.io/buildbarn/bb-browser
@@ -238,13 +238,6 @@ images:
     repository: quay.io/oauth2-proxy/oauth2-proxy
     tag: v7.15.6
     digest: "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
-    pullPolicy: IfNotPresent
-  # Hermetiq grpc-cache-proxy sidecar for the frontend (frontend.grpcCacheProxy).
-  # Released public image; no imagePullSecret is required.
-  grpcCacheProxy:
-    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/grpc-cache-proxy
-    tag: v1.2.1
-    digest: "" # sha256:3d0ea7ec33cb45ab776b2afe0f3e53ae2c6acc0509bee7f4eff4178cc8a49088
     pullPolicy: IfNotPresent
   # bb-portal build-event dashboard (portal.enabled). One image: the Go binary
   # serves the embedded web UI, the gRPC-Web APIs, and the BES gRPC endpoint.
@@ -363,9 +356,9 @@ security:
 # Go reads its CPU limit from the container's cgroup but not its memory limit,
 # so without GOMEMLIMIT the garbage collector lets the heap grow until the
 # container is OOMKilled. The chart sets GOMEMLIMIT to this percentage of each
-# Go container's resources.limits.memory: storage, frontend and its
-# grpc-cache-proxy sidecar, scheduler and its handover coordinator, browser
-# and its oauth2-proxy, remote asset and portal. A GOMEMLIMIT in a
+# Go container's resources.limits.memory: storage, frontend, scheduler and its
+# handover coordinator, browser and its oauth2-proxy, remote asset and portal.
+# A GOMEMLIMIT in a
 # component's env wins; containers without a memory limit get none. 0 turns
 # this off. Worker pools are set in their RbeWorker manifests.
 goMemLimitPercent: 90
@@ -457,13 +450,14 @@ storage:
       denyMessage: ""
       custom: ""
     # How often clients may send keepalive pings to the storage port (:8981),
-    # rendered as keepaliveEnforcementPolicy. Unset, the server allows one ping
+    # rendered as keepaliveEnforcementPolicy. Unset, it is the policy below
+    # while storage.replication is on. Otherwise the server allows one ping
     # every 5 minutes and none without an active RPC, and closes connections
     # that ping more often. Set it before storage.grpcClient.keepalive, in an
     # earlier upgrade, so no client pings a server that still rejects it.
     # Changing it restarts every storage shard. Durations are in seconds. Keep
     # minTime below the client's keepalive time, such as half of it: the
-    # server counts a ping that arrives even slightly early. Recommended:
+    # server counts a ping that arrives even slightly early.
     #   keepaliveEnforcementPolicy:
     #     minTime: 5s
     #     permitWithoutStream: true
@@ -480,6 +474,11 @@ storage:
     # .keepaliveEnforcementPolicy whose minTime is below time; the chart
     # refuses a combination the server would reject. grpc-go raises a time
     # below 10s to 10s. Changing it rolls storage pods when replication is on.
+    #
+    # Unset, it is the setting below while storage.replication is on and this
+    # release runs the storage pods. false turns it off, for the upgrade that
+    # first turns replication on: clients that ping a storage pod still on the
+    # old policy lose their connections.
     #   keepalive:
     #     time: 10s
     #     timeout: 5s
@@ -497,19 +496,24 @@ storage:
   #     worker: {replicationFactor: 2}
   sharding:
     extraConfig: {}
-  # Experimental: this may change in a future release.
-  # Selected clients try to write each item to two pods. They can read a surviving
-  # copy and write to one pod while its peer is down. Use compatible storage,
-  # scheduler, worker and runnerInstaller builds, also in RbeWorkers that set
-  # spec.images. Allow roughly twice the disk for the same retention.
-  # Set grpcClient.keepalive so clients detect a silent node.
+  # Two copies of every item, so that builds keep running while a storage pod
+  # or its node is down. Clients write each item to two pods, read whichever
+  # copy survives, and write to one pod while its peer is down. Allow roughly
+  # twice the disk for the same retention. RbeWorkers that set spec.images need
+  # worker and runnerInstaller builds that support it.
   #
-  # Enabling it rolls storage and lowers persistent stores' minimum checkpoint
-  # interval to 60s. Readiness waits at least 40s and checks responding peers
-  # for outstanding hints. Preserving older items through a roll requires
+  # Turning it on rolls storage and lowers persistent stores' minimum checkpoint
+  # interval to 60s. Readiness waits at least 40s per pod, so allow for the whole
+  # ring in helm's --timeout. Preserving older items through a roll requires
   # recoverable blocks, indexes and state.
   replication:
-    enabled: false
+    # auto: on, unless these values can't run it: fewer than two storage pods,
+    #   stock Buildbarn images, storage.sharding.extraConfig, configOverrides of
+    #   a file it is written to, security.grpcMtls (not tested together), or
+    #   storage in a separate release. The install notes give the reason.
+    # true: on, and the render fails when it can't run.
+    # false: one copy of every item.
+    enabled: auto
     # Components that use replicated routing. Remote Asset, the portal and
     # Browser's direct Action Cache reads use single-copy routing.
     components: [frontend, scheduler, worker]
@@ -1087,23 +1091,20 @@ frontend:
   replicas: 2
   # Keep replacement pods ready for this long before retiring an old replica.
   minReadySeconds: 5
-  # Includes the backend preStop hook, active RPCs, cache-event drain and OTEL
-  # cleanup. Raise this together with rpcGracePeriodSeconds for longer actions
-  # or Execute calls that can spend a long time queued at the scheduler.
+  # Covers the preStop delay and the calls still running. Raise it for longer
+  # actions, or Execute calls that can spend a long time queued at the
+  # scheduler.
   terminationGracePeriodSeconds: 1860
   # A failed liveness probe restarts only the unhealthy container. Bound that
-  # recovery separately from the long graceful rollout budget, for both the
-  # frontend and its optional proxy. Active calls may fail during this restart.
+  # recovery separately from the long graceful rollout budget. Active calls may
+  # fail during this restart.
   livenessTerminationGracePeriodSeconds: 30
   shutdown:
     # Native Kubernetes preStop sleep requires PodLifecycleSleepAction (enabled
     # by default since Kubernetes 1.30; stable in 1.34). No shell is required.
+    # The frontend keeps accepting calls this long, while its endpoint is
+    # withdrawn, then finishes the active ones and exits.
     drainDelaySeconds: 5
-    # Proxy RPCs get at most this much time after the endpoint propagation
-    # delay. The backend stops accepting new RPCs 5 seconds after the proxy does,
-    # and exits once the active ones have finished.
-    rpcGracePeriodSeconds: 1800
-    eventDrainTimeoutSeconds: 5
   # Set to true/false to override serviceAccount.automountServiceAccountToken.
   automountServiceAccountToken: null
   # Mounts secrets.mtlsClientCert into the frontend pod. Use together with
@@ -1201,14 +1202,13 @@ frontend:
   # authenticated client do everything. Set them to `custom` to check the
   # metadata your service returns, and leave `internal` out of the write and
   # execute ones. See the README's
-  # "Authentication with your own service". Can't be combined with jwks or
-  # grpcCacheProxy.
+  # "Authentication with your own service". Can't be combined with jwks.
   remoteAuthentication:
     enabled: false
     # Container port that frontend-grpc sends clients to. The Service port stays
     # 8980. Match what the running Pods already serve, so that clients keep
-    # working during the rollout: the proxy's port when moving from
-    # grpcCacheProxy, otherwise 8980.
+    # working during the rollout: 50081 (its default port) when they still run
+    # the removed grpc-cache-proxy sidecar, otherwise 8980.
     port: 50081
     # Request headers sent to the service.
     headers:
@@ -1343,117 +1343,15 @@ frontend:
   tracingAttributes:
     actionCacheDigests:
       enabled: true
-  # Optional ClusterIP Service for trusted in-cluster clients that need to
-  # bypass the grpc-cache-proxy. This Service always targets the Buildbarn
-  # frontend container, even when grpcCacheProxy.enabled=true: on port 8980, or
-  # 8979 when remoteAuthentication.enabled=true or jwks.allowAnonymous=false.
-  # It performs no authentication and does not emit grpc-cache-proxy events;
-  # do not attach an external route to it. bb-browser reads CAS through it;
-  # when it is disabled bb-browser dials frontend-grpc:8980 instead.
+  # Optional ClusterIP Service for trusted in-cluster clients. It targets the
+  # frontend container on port 8980, or 8979 when
+  # remoteAuthentication.enabled=true or jwks.allowAnonymous=false. It performs
+  # no authentication; do not attach an external route to it. bb-browser reads
+  # CAS through it; when it is disabled bb-browser dials frontend-grpc:8980
+  # instead.
   internalService:
     enabled: true
     name: frontend-internal
-  # Optional Hermetiq grpc-cache-proxy sidecar that captures cache hit/miss
-  # events from frontend gRPC traffic and publishes them to NATS. When enabled,
-  # the frontend-grpc Service targetPort switches from the frontend container
-  # (8980) to this sidecar, so externally routed traffic (Contour, Gateway,
-  # Ingress) flows through it with no route changes; the sidecar forwards to
-  # the frontend on 127.0.0.1:8980. bb-portal and bb-remote-asset read the
-  # storage shards directly. bb-browser reads CAS through the frontend, which
-  # reassembles multi-chunk CDC blobs. With frontend.internalService.enabled
-  # (the default) it dials that Service on :8980 and bypasses this proxy. With
-  # internalService disabled it dials frontend-grpc:8980, so its reads go
-  # through the proxy like any other client's. bb-browser has no proxy
-  # credentials: enforceAuth=true with internalService disabled fails the
-  # render while browser.replicas is above 0.
-  grpcCacheProxy:
-    enabled: false
-    # gRPC listen port of the sidecar (GRPC_PORT). Becomes the frontend-grpc
-    # Service targetPort; the Service port stays 8980.
-    port: 50081
-    # NATS server cache events are published to (e.g.
-    # nats://nats.nats-system.svc:4222). Leave empty to run the sidecar as a
-    # plain pass-through proxy with cache-event capture switched off entirely.
-    # NOTE: only unauthenticated NATS endpoints are supported — the proxy has no
-    # values for NATS credentials, nkeys, or TLS.
-    natsUrl: ""
-    cacheEvents:
-      # Subject prefix for published cache events. Required when natsUrl is
-      # set, and MUST equal the Hermetiq chart's cache.subjectPrefix in its
-      # NATS stream config (packaged default: cache). It also names the
-      # tracking policy bucket the sidecar reads (<prefix>_tracking_policy).
-      subjectPrefix: ""
-      # MUST equal the bep-nats stream partition count (the hermetiq chart's
-      # app.streamPartitionCount / STREAM_PARTITION_COUNT). Events published to
-      # a shard nothing consumes are silently discarded.
-      numShards: 1
-      # Which Action Cache lookups are captured (CACHE_HIT_TRACKING_MODE). A
-      # project's Action Cache Hit Tracker setting applies in every mode.
-      #   "on"     - every lookup
-      #   "header" - only invocations that send the opt-in header, e.g.
-      #              --remote_cache_header=x-hermetiq-track-cache-hits=1
-      #   "off"    - none
-      # Quote the value: YAML reads a bare on/off as a boolean.
-      trackingMode: "on"
-    # Applied to both the sidecar's server and its upstream connection to the
-    # frontend, and floored at config.maximumMessageSizeBytes: a smaller limit
-    # here would reject Buildbarn responses with ResourceExhausted. A very large
-    # config.maximumMessageSizeBytes may therefore warrant raising resources
-    # below, since the proxy buffers a message while forwarding it.
-    maxMessageSizeBytes: 67108864
-    # Reject unauthenticated requests. Requires stytch.apiHost and
-    # stytch.existingSecret so the proxy can validate tokens. When false the
-    # sidecar is NOT an authorization boundary — it forwards every request and
-    # Buildbarn's own authorizers decide.
-    enforceAuth: false
-    debug: false
-    stytch:
-      # Stytch API host used to validate tokens (e.g. https://login.example.com).
-      apiHost: ""
-      # Pre-created Secret with Stytch credentials, exposed via envFrom. Only
-      # mounted when enforceAuth=true, since the proxy reads STYTCH_* only then.
-      # Set to "" to skip.
-      existingSecret: stytch-secret
-    otel:
-      # OTLP endpoint for the sidecar's OTEL_* env vars. Set this explicitly for
-      # a non-standard collector, or to override the chart-level tracing
-      # endpoint. Leave empty to derive it, in this order:
-      #   1. tracing.enabled + tracing.nodeLocal.enabled
-      #        -> <scheme>://$(K8S_LOCAL_NODE_IP):<tracing.nodeLocal.port>
-      #   2. tracing.enabled + tracing.endpoint -> <scheme>://<tracing.endpoint>
-      #   3. otherwise                          -> http://<hosts.otel>:4317
-      # <scheme> is https when tracing.tls.enabled, otherwise http. hosts.otel is
-      # required in case 3, since the sidecar's exporter is always configured and
-      # would otherwise fall back to the OTEL SDK default of localhost:4317.
-      # NOTE: hosts.otel defaults to a Hermetiq-operated host. On-prem installs
-      # should point it at their own in-cluster collector.
-      endpoint: ""
-      protocol: grpc
-      serviceName: grpc-cache-proxy
-      interval: 15s
-    # Native Kubernetes gRPC probes (k8s >= 1.24) against the sidecar's
-    # grpc.health.v1 service — no probe binary is needed in the image. Once the
-    # Service targetPort moves here these report the PROXY's health, not the
-    # frontend's; the frontend keeps its own HTTP probes on :9980.
-    probes:
-      enabled: true
-      initialDelaySeconds: 5
-      periodSeconds: 10
-      timeoutSeconds: 3
-      failureThreshold: 3
-    # Extra environment variables, name -> value (tpl-rendered). Use for the
-    # proxy's tuning knobs, e.g. CACHE_EVENT_BATCH_SIZE and CACHE_EVENT_FLUSH_INTERVAL.
-    # Set shutdown budgets through frontend.shutdown; SHUTDOWN_DRAIN_DELAY,
-    # SHUTDOWN_TIMEOUT and CACHE_EVENT_DRAIN_TIMEOUT are reserved by the chart.
-    env: {}
-    resources:
-      requests:
-        cpu: 600m
-        memory: 1Gi
-      limits:
-        # Matches the frontend it fronts: headroom to burst on the cache path.
-        cpu: "2"
-        memory: 2Gi
   resources:
     requests:
       cpu: 300m
@@ -1478,11 +1376,11 @@ frontend:
     maxUnavailable: 1
 
 scheduler:
-  # Keep 1 unless handover.enabled is true. With handover, one Pod leads and the
+  # Unset: 2 with handover, else 1. With handover, one Pod leads and the
   # others forward every request to it and stand by to take over its queue.
   # Without handover each Pod runs its own queue, and the Service splits
-  # clients and workers between them.
-  replicas: 1
+  # clients and workers between them, so keep 1.
+  replicas: null
   # Set to true/false to override serviceAccount.automountServiceAccountToken.
   automountServiceAccountToken: null
   # Authentication on each of the scheduler's four listening ports.
@@ -1563,7 +1461,9 @@ scheduler:
   # Cache (ISCC). Requires storage.persistence.iscc.enabled=true, and only has an
   # effect when platform queues declare multiple size classes.
   sizeClassAnalysis:
-    enabled: false
+    # auto: on when a queue in predeclaredPlatformQueues has more than one size
+    # class and storage.persistence.iscc is enabled. true and false force it.
+    enabled: auto
     failureCacheDuration: 86400s
     historySize: 32
     pageRank:
@@ -1571,7 +1471,7 @@ scheduler:
       smallerSizeClassExecutionTimeoutMultiplier: 1.5
       minimumExecutionTimeout: 10s
       maximumConvergenceError: 0.002
-    # Background learning, off by default. When the analyzer expects an action
+    # Background learning, on by default. When the analyzer expects an action
     # to fail or be too slow on a smaller size class, it runs the action on the
     # largest class first. With background learning on, after that run succeeds
     # it runs the action once more on the smaller class to get a timing for it.
@@ -1579,12 +1479,12 @@ scheduler:
     # Without these runs the analyzer never learns that such an action fits a
     # smaller class, and keeps sending it to the largest.
     #
-    # maximumQueuedBackgroundLearningOperations turns it on: it is how many of
-    # these runs may wait in line per size class. More than that are dropped,
-    # and the action is tried again the next time it runs. 0 is off; the
-    # scheduler's documentation recommends 1000.
+    # maximumQueuedBackgroundLearningOperations is how many of these runs may
+    # wait in line per size class. More than that are dropped, and the action is
+    # tried again the next time it runs. The default is what the scheduler's
+    # documentation recommends. 0 turns background learning off.
     #
-    # Before you turn it on:
+    # What to expect from it:
     # - A worker reports each background run as one more action of the build
     #   that ran the action first, with that build's queue time. Tools that
     #   read completed actions, Hermetiq included, then show a queue wait for
@@ -1602,7 +1502,7 @@ scheduler:
     # Both apply to every predeclared queue with more than one size class while
     # enabled is true. A queue can set either one itself; see
     # predeclaredPlatformQueues.
-    maximumQueuedBackgroundLearningOperations: 0
+    maximumQueuedBackgroundLearningOperations: 1000
     backgroundLearningOperationPriority: 0
   # Predeclared platform queues. REQUIRED to serve MULTIPLE size classes for a
   # platform: the scheduler keeps a persistent queue per class so the
@@ -1648,17 +1548,21 @@ scheduler:
   # reload on or off is itself a scheduler setting, so that upgrade rolls the
   # scheduler once.
   configurationReloadInterval: auto
-  # Experimental: this may change in a future release.
-  # Optional zero-downtime blue/green handover for scheduler rollouts (Phase 1).
-  # Disabled by default; requires a compatible fork scheduler image and a
-  # matching coordinator image. Keep opt-in images/settings in environment
-  # overrides. The first upgrade from an upstream scheduler must run idle.
-  # When enabled, the scheduler Deployment uses a RollingUpdate (maxSurge: 1,
-  # maxUnavailable: 0) with a Lease-backed coordinator sidecar and streams its
-  # in-memory build queue state to the replacement pod before retiring and
-  # relaying in-flight Execute / WaitExecution streams.
+  # Upgrade the scheduler, or drain its node, without losing its queue. The
+  # Deployment rolls one Pod at a time (maxSurge: 1, maxUnavailable: 0), and a
+  # Lease-backed coordinator sidecar has the old Pod stream its in-memory queue
+  # to the new one, then relay the Execute and WaitExecution streams still open
+  # on it. The upgrade that turns it on can't save the queue of a scheduler
+  # running without it: apply that one while no builds run. A crash or a lost
+  # node still loses the queue.
   handover:
-    enabled: false
+    # auto: on, unless these values can't run it: upstream's scheduler image or
+    #   cdcCompatibleFork false, configOverrides of scheduler.jsonnet,
+    #   scheduler.automountServiceAccountToken false, or security.grpcMtls
+    #   (which needs peerServerName on the scheduler's certificate).
+    # true: on, and the render fails when it can't run.
+    # false: a restart loses the queue.
+    enabled: auto
     # This chart emits CDC contentAddressableStorage, including for handover
     # and reload. The default images.scheduler implements both CDC and these
     # features. Set false if you pin a fork image that doesn't: the render then
@@ -1709,13 +1613,14 @@ scheduler:
   # commonAnnotations and podAnnotations; this value wins on a shared key.
   # Changing them rolls the workload.
   podAnnotations: {}
-  # Prefer a different node for each scheduler Pod. Enable it with handover and
-  # more than one replica, so that draining the leader's node leaves a Pod to
-  # hand over to. Changing it rolls the workload.
+  # Prefer a different node for each scheduler Pod, so that draining the
+  # leader's node leaves a Pod to hand over to. auto: on with handover and more
+  # than one replica. Changing it rolls the workload.
   podAntiAffinity:
-    enabled: false
+    enabled: auto
+  # auto: on with handover and more than one replica.
   podDisruptionBudget:
-    enabled: false
+    enabled: auto
     maxUnavailable: 1
   # Optional NetworkPolicy admitting only the scheduler's callers:
   #   - this release's frontend on client gRPC :8982
@@ -2089,7 +1994,7 @@ keda:
     #   - name: execution-streams # open Execute and WaitExecution calls
     #     threshold: "150"
     # CPU and memory use Kubernetes Metrics Server and the aggregate requests
-    # of every container in the pod (including grpc-cache-proxy when enabled).
+    # of every container in the pod.
     # Keep memory scaling opt-in: a disk-backed frontend read cache contributes
     # active filesystem pages to the reported working set, so cache warming can
     # otherwise cause replicas to scale up even when request load is low.
