@@ -76,6 +76,7 @@ How this README is organized:
 - [ClickHouse analytics (preview)](#clickhouse-analytics-preview): the schema and the hourly load of finished builds into a ClickHouse server you run or the chart deploys through the ClickHouse Operator
   - [Deploy ClickHouse with the operator](#deploy-clickhouse-with-the-operator)
   - [Loading finished builds](#loading-finished-builds)
+  - [Partition retention with ClickHouse](#partition-retention-with-clickhouse)
   - [Parity, shadow reads, and serving queries](#parity-shadow-reads-and-serving-queries)
 - [Routing](#routing): providers, TLS, gateway policies for Envoy Gateway,
   kgateway and other implementations, timeouts
