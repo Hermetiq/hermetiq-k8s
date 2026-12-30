@@ -202,6 +202,13 @@ operator image support it, the operator can reach BuildQueueState on 8984,
 and KEDA's backend scrapes the operator before enabling individual pools.
 Check `bb_worker_operator_busy_pods` after opt-in. Keep the worker grace period.
 
+If short build bursts churn frontend read caches, check that the selected
+Buildbarn chart exposes `keda.frontend.prometheusTriggers` before using
+`custom-values/buildbarn-values-frontend-autoscaling.yaml` after site values.
+Verify the namespace, pod and method labels, a scrape interval of at most
+30 seconds and all enabled metrics on `frontend-keda`. Tune the example
+targets to the workload. See "Frontend autoscaling" in the Buildbarn README.
+
 ## 7. Verify
 
 ```bash

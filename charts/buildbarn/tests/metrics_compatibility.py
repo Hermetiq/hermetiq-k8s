@@ -341,6 +341,44 @@ def storage_shard_alert_tests():
     }
 
 
+def frontend_autoscaling_tests():
+    # Exercise the shipped queries, including cross-namespace traffic and a
+    # scrape skew on another pod that must not cancel active requests.
+    overlay = REPO / "custom-values/buildbarn-values-frontend-autoscaling.yaml"
+    rendered = subprocess.check_output([
+        "helm", "template", "test", str(CHART), "--namespace", "rbe-test",
+        "-f", str(overlay), "--show-only", "templates/scaledobject-frontend.yaml",
+    ])
+    triggers = yaml.safe_load(rendered)["spec"]["triggers"]
+    queries = {t["name"]: t["metadata"]["query"] for t in triggers if t["type"] == "prometheus"}
+    expected = {"open-requests": 5, "request-rate": 3, "execution-streams": 80}
+    assert queries.keys() == expected.keys()
+    series = []
+
+    def calls(method, started, handled, pod="a", namespace="rbe-test", service="frontend"):
+        labels = dict(namespace=namespace, pod=pod, kubernetes_service=service, grpc_method=method)
+        series.append({"series": selector("grpc_server_started_total", labels), "values": started})
+        series.append({"series": selector("grpc_server_handled_total", dict(labels, grpc_code="OK")), "values": handled})
+
+    calls("Read", "5+30x8", "0+30x8")
+    calls("GetActionResult", "0+15x8", "0+15x8")
+    calls("Read", "0x8", "7x8", pod="b")
+    calls("Execute", "60+15x8", "0+15x8")
+    calls("WaitExecution", "20x8", "0x8")
+    calls("Read", "900+45x8", "0x8", namespace="other")
+    calls("Execute", "800x8", "0x8", service="scheduler")
+    return {
+        "name": "frontend-autoscaling",
+        "interval": "15s",
+        "input_series": series,
+        "promql_expr_test": [
+            # rate() extrapolation can differ by one floating-point unit across Prometheus versions.
+            {"expr": f"round({queries[name]}, 0.001)", "eval_time": "2m", "exp_samples": [{"labels": "{}", "value": value}]}
+            for name, value in expected.items()
+        ],
+    }
+
+
 def main():
     check_fixture_rates()
     tests = []
@@ -361,6 +399,7 @@ def main():
     tests.append(alert_tests())
     tests.append(non_storage_alert_tests())
     tests.append(storage_shard_alert_tests())
+    tests.append(frontend_autoscaling_tests())
     with tempfile.TemporaryDirectory(prefix="buildbarn-metrics-") as directory:
         directory = pathlib.Path(directory)
         (directory / "rules.yaml").write_text(yaml.safe_dump({"groups": RULES["spec"]["groups"]}, sort_keys=False))
@@ -368,7 +407,7 @@ def main():
         subprocess.run(["promtool", "test", "rules", "tests.yaml"], cwd=directory, check=True)
     expr_count = sum(len(t.get("promql_expr_test", [])) for t in tests)
     alert_count = sum(len(t.get("alert_rule_test", [])) for t in tests)
-    print(f"Validated {expr_count} recording-rule/dashboard queries and {alert_count} alert checks across legacy, CDC, and mixed fixtures")
+    print(f"Validated {expr_count} recording-rule/dashboard/autoscaling queries and {alert_count} alert checks across legacy, CDC, and mixed fixtures")
 
 
 if __name__ == "__main__":

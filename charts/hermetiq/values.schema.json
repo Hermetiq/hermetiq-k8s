@@ -879,6 +879,13 @@
         "namespaceDashboardUrl": {
           "type": "string"
         },
+        "namespaceBytestreamHostAliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "retentionDays": {
           "type": "integer"
         },

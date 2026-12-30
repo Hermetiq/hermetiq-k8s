@@ -839,6 +839,7 @@ column only when your deployment uses a different address:
 |---|---|
 | Buildbarn Browser link, `https://browser.<domainBase>` | `bootstrap.namespaceBrowserUrl` |
 | Grafana overview dashboard, `https://grafana.<domainBase>/d/hermetiq-demo` | `bootstrap.namespaceDashboardUrl` and `victoriaMetrics.dashboardUrl`; `hosts.grafana` changes the host for both |
+| Host Hermetiq accepts in Bazel's `bytestream://` links, `bb.<domainBase>` | `bootstrap.namespaceBytestreamHostAliases`; `dashboard.remoteCacheUrl` also changes it |
 | BEP token audience, `https://bep.<domainBase>` | `publisher.jwks.audience` |
 | MCP resource, `https://mcp.<domainBase>` | `api.mcpResourceUrl` |
 | Quickstart remote-cache URL, `grpcs://bb.<domainBase>` | `dashboard.remoteCacheUrl` |
@@ -951,6 +952,7 @@ project creation, clear both `bootstrap.projectName` and
 | `bootstrap.projectId` | `"0"` | ID of that project. Buildbarn configuration and the RBE access policy refer to it, so change it there too. Leave it empty to have a UUID generated. Rendering fails if it is set without `projectName`. |
 | `bootstrap.projectNamespace` | release namespace | Namespace Buildbarn runs in. Set it when Buildbarn is installed elsewhere. The bundled Grafana dashboards use it for their initial Buildbarn metrics filter. |
 | `bootstrap.namespaceBrowserUrl`, `bootstrap.namespaceDashboardUrl` | derived from `hosts.domainBase` | Buildbarn Browser and Grafana links stored with the namespace; see [Hosts](#hosts) |
+| `bootstrap.namespaceBytestreamHostAliases` | host in `dashboard.remoteCacheUrl`, else `bb.<domainBase>` | Public Buildbarn hosts Bazel uses as `--remote_cache`. Hermetiq reads trace profiles and other outputs only from hosts listed here. Used on first bootstrap, when Buildbarn runs in the `hermetiq` namespace. On an existing install, set **Admin > Managed Namespaces > Bytestream URI Host Aliases** instead. |
 
 These values only create the project. Configure its settings in the UI after
 installation. If you prefer to automate that configuration, such as the cache
