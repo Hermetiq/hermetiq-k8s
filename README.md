@@ -568,12 +568,10 @@ endpoints. Several settings depend on cluster configuration:
   Buildbarn workers through `publisher.trustedCalCidrs`; see
   [gRPC authentication](charts/hermetiq/README.md#grpc-authentication) in the
   Hermetiq reference.
-- **Action Cache Hit Tracker** decides whether the project's cache events are
-  recorded; turning it off stops recording within seconds. Recording needs the
-  grpc-cache-proxy sidecar on the Buildbarn frontend, and the cache views need
-  `app.cacheEventsEnabled=true` in the Hermetiq chart; see the
-  [sidecar section](charts/buildbarn/README.md#hermetiq-grpc-cache-proxy-sidecar)
-  of the Buildbarn reference.
+- **Execution Log Analysis** decides which builds' cache hits and misses are
+  recorded. Builds must upload an execution log; see
+  [cache-event analytics](charts/hermetiq/README.md#cache-event-analytics) in the
+  Hermetiq reference.
 - **Store compressed invocation logs in cloud object storage** needs workload
   identity for the subscriber and API pods (or, for S3-compatible stores,
   access keys from a Secret), egress from those pods to the storage endpoint, and a bucket lifecycle rule you own; see
@@ -705,6 +703,11 @@ scheduler, frontend and worker pods once, for their new images. Storage pods
 restart one at a time and keep their data. If your values pin image tags or
 digests from 1.2.1, remove them.
 
+If your values turn on `frontend.grpcCacheProxy`, the upgrade stops, because
+1.2.2 removed that sidecar. Read
+[Moving off grpc-cache-proxy](charts/buildbarn/README.md#moving-off-grpc-cache-proxy)
+first: it covers cache analytics, which need Hermetiq 1.2.2, and sign-in.
+
 It also turns on three features, unless your values set them:
 [two copies of every cached item](docs/buildbarn-storage-high-availability.md),
 [scheduler handover](docs/scheduler-handover.md) with a second scheduler pod,
@@ -800,8 +803,7 @@ unredacted Kubernetes Secrets.
 - **This repository.** The worker operator and runner network installer source,
   Helm charts, starter values, examples, tools, and runbooks are licensed under
   the [Apache License 2.0](LICENSE).
-- **Hermetiq container images.** The Hermetiq application, the
-  grpc-cache-proxy sidecar, and the prebuilt Buildbarn worker operator image
+- **Hermetiq container images.** The Hermetiq application and the prebuilt Buildbarn worker operator image
   are proprietary software distributed under the
   [Hermetiq Software License Agreement](charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md),
   packaged with the chart. Installing the

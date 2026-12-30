@@ -422,8 +422,6 @@ spec:
             - name: VM_BASE_URL
               value: {{ . | quote }}
             {{- end }}
-            - name: CACHE_EVENTS_ENABLED
-              value: {{ .Values.app.cacheEventsEnabled | default false | quote }}
             - name: VICTORIA_LOGS_ENABLED
               value: {{ .Values.app.victoriaLogsEnabled | default false | quote }}
             - name: COST_REPORT_TICKER_ENABLED

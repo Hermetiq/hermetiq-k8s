@@ -157,11 +157,8 @@ gcpWorkloadIdentity:
 
 app:
   # Number of partitioned BEP streams and subscriber Deployments. Pick this
-  # before a large rollout (e.g. 8-16 for high-volume 5-10 shard RBE clusters);
-  # must equal frontend.grpcCacheProxy.cacheEvents.numShards in buildbarn-values.yaml.
+  # before a large rollout (e.g. 8-16 for high-volume 5-10 shard RBE clusters).
   streamPartitionCount: 4
-  # Enable Action Cache Hit Tracker queries and MCP cache-event tools:
-  cacheEventsEnabled: true
   normalizeRepoUrls: true
   # Recommended for production scale: store build stdout/stderr (progress logs)
   # in Google Cloud Storage, Azure Blob, or an S3-compatible store (AWS S3, OCI

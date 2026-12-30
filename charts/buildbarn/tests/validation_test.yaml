@@ -33,31 +33,35 @@ tests:
       - failedTemplate:
           errorPattern: "storage.persistence.cas.blockDevice.metadata.size .* must be larger than storage.persistence.cas.blockDevice.metadata.keyLocationMapSizeMi"
 
-  - it: allows grpc-cache-proxy with no NATS URL (pass-through, events disabled)
+  - it: refuses values that still turn on the removed grpc-cache-proxy sidecar
     set:
       frontend.grpcCacheProxy.enabled: true
-      frontend.grpcCacheProxy.natsUrl: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "frontend.grpcCacheProxy was removed in chart 1.2.2.*enforceAuth=true.*frontend.jwks or frontend.remoteAuthentication"
+
+  - it: accepts leftover grpc-cache-proxy settings that are off
+    set:
+      images.grpcCacheProxy: {repository: example.com/grpc-cache-proxy, tag: v1.2.1}
+      frontend.grpcCacheProxy:
+        enabled: false
+        port: 50081
+        cacheEvents: {trackingMode: "on"}
     asserts:
       - notFailedTemplate: {}
 
-  - it: rejects grpc-cache-proxy without a cache-event subject prefix
+  - it: ignores the removed sidecar's settings in a storage-only release
     set:
+      deploymentMode: storage-only
       frontend.grpcCacheProxy.enabled: true
-      frontend.grpcCacheProxy.natsUrl: nats://n:4222
     asserts:
-      - failedTemplate:
-          errorPattern: "frontend.grpcCacheProxy.cacheEvents.subjectPrefix is required when frontend.grpcCacheProxy.natsUrl is set"
+      - notFailedTemplate: {}
 
-  - it: rejects grpc-cache-proxy enforceAuth without Stytch settings
+  - it: permits bb-browser to use frontend-grpc when the internal Service is off
     set:
-      frontend.grpcCacheProxy.enabled: true
-      frontend.grpcCacheProxy.natsUrl: nats://n:4222
-      frontend.grpcCacheProxy.cacheEvents.subjectPrefix: p
-      frontend.grpcCacheProxy.enforceAuth: true
-      frontend.grpcCacheProxy.stytch.existingSecret: ""
+      frontend.internalService.enabled: false
     asserts:
-      - failedTemplate:
-          errorPattern: "stytch.apiHost and frontend.grpcCacheProxy.stytch.existingSecret are required"
+      - notFailedTemplate: {}
 
   - it: rejects combining oauth2Proxy with the browser target-port override
     set:
@@ -66,35 +70,6 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "browser.service.targetPortOverride is mutually exclusive with browser.oauth2Proxy.enabled"
-
-  - it: rejects browser fallback through a proxy that requires credentials
-    set:
-      frontend.internalService.enabled: false
-      frontend.grpcCacheProxy.enabled: true
-      frontend.grpcCacheProxy.enforceAuth: true
-      frontend.grpcCacheProxy.stytch.apiHost: https://api.stytch.com
-      frontend.grpcCacheProxy.stytch.existingSecret: proxy-auth
-    asserts:
-      - failedTemplate:
-          errorPattern: "bb-browser reads CAS through the frontend without proxy credentials"
-
-  - it: permits browser fallback through an unauthenticated proxy
-    set:
-      frontend.internalService.enabled: false
-      frontend.grpcCacheProxy.enabled: true
-      frontend.grpcCacheProxy.enforceAuth: false
-    asserts:
-      - notFailedTemplate: {}
-
-  - it: permits an authenticated proxy when the browser has its internal Service
-    set:
-      frontend.internalService.enabled: true
-      frontend.grpcCacheProxy.enabled: true
-      frontend.grpcCacheProxy.enforceAuth: true
-      frontend.grpcCacheProxy.stytch.apiHost: https://api.stytch.com
-      frontend.grpcCacheProxy.stytch.existingSecret: proxy-auth
-    asserts:
-      - notFailedTemplate: {}
 
   - it: rejects frontend autoscaling to zero because its metric is pull-based
     set:
@@ -1124,17 +1099,6 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: 'clear images\.scheduler\.digest if pinned to upstream'
-
-  - it: allows disabling frontend internalService when enforceAuth=true and browser.replicas=0
-    set:
-      frontend.grpcCacheProxy.enabled: true
-      frontend.grpcCacheProxy.enforceAuth: true
-      frontend.grpcCacheProxy.stytch.apiHost: api.stytch.com
-      frontend.grpcCacheProxy.stytch.existingSecret: stytch-secret
-      frontend.internalService.enabled: false
-      browser.replicas: 0
-    asserts:
-      - notFailedTemplate: {}
 
   - it: rejects sharedCas CMS exceeding filesystem CAS PVC headroom
     set:

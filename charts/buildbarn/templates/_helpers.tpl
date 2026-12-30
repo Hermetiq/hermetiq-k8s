@@ -925,41 +925,10 @@ authenticate, clients own 8980, so these callers get a port of their own.
 {{- end -}}
 
 {{- define "buildbarn.frontendGrpcTargetPort" -}}
-{{- if .Values.frontend.grpcCacheProxy.enabled -}}
-{{- .Values.frontend.grpcCacheProxy.port -}}
-{{- else if .Values.frontend.remoteAuthentication.enabled -}}
+{{- if .Values.frontend.remoteAuthentication.enabled -}}
 {{- .Values.frontend.remoteAuthentication.port -}}
 {{- else -}}
 8980
-{{- end -}}
-{{- end -}}
-
-{{/*
-Message-size limit for the grpc-cache-proxy sidecar. Never below the frontend's
-own maximumMessageSizeBytes: the sidecar sits in front of it, so a smaller limit
-here would reject responses the frontend is happy to send, surfacing as
-ResourceExhausted from a component the operator isn't thinking about.
-*/}}
-{{- define "buildbarn.grpcCacheProxyMaxMessageSize" -}}
-{{- max (int .Values.frontend.grpcCacheProxy.maxMessageSizeBytes) (int .Values.config.maximumMessageSizeBytes) -}}
-{{- end -}}
-
-{{/*
-OTLP endpoint for the grpc-cache-proxy sidecar. The proxy initializes its OTEL
-exporter unconditionally, so omitting OTEL_EXPORTER_OTLP_ENDPOINT makes the SDK
-fall back to localhost:4317.
-*/}}
-{{- define "buildbarn.grpcCacheProxyOtelEndpoint" -}}
-{{- $proxy := .Values.frontend.grpcCacheProxy -}}
-{{- $scheme := ternary "https" "http" (and .Values.tracing.enabled .Values.tracing.tls.enabled) -}}
-{{- if $proxy.otel.endpoint -}}
-{{- $proxy.otel.endpoint -}}
-{{- else if and .Values.tracing.enabled .Values.tracing.nodeLocal.enabled -}}
-{{- printf "%s://$(K8S_LOCAL_NODE_IP):%v" $scheme .Values.tracing.nodeLocal.port -}}
-{{- else if and .Values.tracing.enabled .Values.tracing.endpoint -}}
-{{- printf "%s://%s" $scheme .Values.tracing.endpoint -}}
-{{- else -}}
-{{- printf "http://%s:4317" (required "hosts.otel is required when frontend.grpcCacheProxy is enabled and Buildbarn tracing is not providing an endpoint; set hosts.otel or frontend.grpcCacheProxy.otel.endpoint" .Values.hosts.otel) -}}
 {{- end -}}
 {{- end -}}
 

@@ -180,13 +180,6 @@ tests:
           content: {name: grpc-internal}
           any: true
 
-  - it: refuses the cache proxy, which would serve the same clients
-    template: templates/validate.yaml
-    set:
-      frontend.grpcCacheProxy.enabled: true
-    asserts:
-      - failedTemplate: {errorPattern: can't be combined with frontend.grpcCacheProxy.enabled}
-
   - it: refuses a second way to authenticate clients
     template: templates/validate.yaml
     set:

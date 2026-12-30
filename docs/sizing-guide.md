@@ -22,7 +22,6 @@ Answer these first. Each one drives specific values later in this guide.
 | How often is the same output needed again: every few hours, daily, weekly? | The cache refresh window (`oldBlocks`) |
 | How long should build data and build logs be kept? | PostgreSQL partitions, log storage |
 | Which node shapes and disks can you use, and how often are nodes replaced? | Network disks or local NVMe for storage |
-| Do you want Action Cache Hit Tracker (one record per cache hit)? | PostgreSQL write volume, NATS memory |
 
 Invocation counts often include `bazel query`, `bazel info` and IDE syncs. Note
 how many are real builds and tests, because those produce most of the data.
@@ -214,11 +213,11 @@ render instead of losing blobs.
   [Large-scale deployments](../charts/hermetiq/README.md#large-scale-deployments-and-high-throughput-ingest).
   With replicated (R3) streams, pick a count whose replicas divide evenly across
   your NATS servers: on 5 servers, 10 partitions give 30 replicas, 6 per server.
-  Set Buildbarn's `frontend.grpcCacheProxy.cacheEvents.numShards` to the same
-  number.
-- **NATS.** Run 3 or 5 servers. Each partition's cache-event stream reserves
-  128 MiB of JetStream memory, and the file store should buffer about 30 minutes
-  of events while PostgreSQL is busy.
+- **NATS.** Run 3 or 5 servers. The file store should buffer about 30 minutes of
+  events while PostgreSQL is busy. After an upgrade from Hermetiq 1.2.1 or
+  earlier,
+  [remove the old cache event streams](../charts/hermetiq/README.md#remove-the-old-cache-event-streams),
+  which reserve 128 MiB of JetStream memory per partition.
 - **PostgreSQL size.** A 16 vCPU, 64 GiB instance with 10,000 or more write IOPS
   handles more than 500,000 builds a day when build logs are in object storage.
   Set `max_connections` to cover every subscriber, publisher and API pool, about
@@ -253,9 +252,6 @@ render instead of losing blobs.
   of builds. It also shows how much of the disk is build logs
   (`public.progresses`), which is what moving them to object storage would
   save.
-- **Action Cache Hit Tracker.** It writes one record per cache hit. At thousands
-  of hits a second it becomes the largest table, so size PostgreSQL for it before
-  turning it on.
 
 ## Metrics store
 

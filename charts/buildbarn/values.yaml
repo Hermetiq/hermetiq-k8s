@@ -239,13 +239,6 @@ images:
     tag: v7.15.6
     digest: "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
     pullPolicy: IfNotPresent
-  # Hermetiq grpc-cache-proxy sidecar for the frontend (frontend.grpcCacheProxy).
-  # Released public image; no imagePullSecret is required.
-  grpcCacheProxy:
-    repository: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/grpc-cache-proxy
-    tag: v1.2.1
-    digest: "" # sha256:3d0ea7ec33cb45ab776b2afe0f3e53ae2c6acc0509bee7f4eff4178cc8a49088
-    pullPolicy: IfNotPresent
   # bb-portal build-event dashboard (portal.enabled). One image: the Go binary
   # serves the embedded web UI, the gRPC-Web APIs, and the BES gRPC endpoint.
   portal:
@@ -363,9 +356,9 @@ security:
 # Go reads its CPU limit from the container's cgroup but not its memory limit,
 # so without GOMEMLIMIT the garbage collector lets the heap grow until the
 # container is OOMKilled. The chart sets GOMEMLIMIT to this percentage of each
-# Go container's resources.limits.memory: storage, frontend and its
-# grpc-cache-proxy sidecar, scheduler and its handover coordinator, browser
-# and its oauth2-proxy, remote asset and portal. A GOMEMLIMIT in a
+# Go container's resources.limits.memory: storage, frontend, scheduler and its
+# handover coordinator, browser and its oauth2-proxy, remote asset and portal.
+# A GOMEMLIMIT in a
 # component's env wins; containers without a memory limit get none. 0 turns
 # this off. Worker pools are set in their RbeWorker manifests.
 goMemLimitPercent: 90
@@ -1098,23 +1091,20 @@ frontend:
   replicas: 2
   # Keep replacement pods ready for this long before retiring an old replica.
   minReadySeconds: 5
-  # Includes the backend preStop hook, active RPCs, cache-event drain and OTEL
-  # cleanup. Raise this together with rpcGracePeriodSeconds for longer actions
-  # or Execute calls that can spend a long time queued at the scheduler.
+  # Covers the preStop delay and the calls still running. Raise it for longer
+  # actions, or Execute calls that can spend a long time queued at the
+  # scheduler.
   terminationGracePeriodSeconds: 1860
   # A failed liveness probe restarts only the unhealthy container. Bound that
-  # recovery separately from the long graceful rollout budget, for both the
-  # frontend and its optional proxy. Active calls may fail during this restart.
+  # recovery separately from the long graceful rollout budget. Active calls may
+  # fail during this restart.
   livenessTerminationGracePeriodSeconds: 30
   shutdown:
     # Native Kubernetes preStop sleep requires PodLifecycleSleepAction (enabled
     # by default since Kubernetes 1.30; stable in 1.34). No shell is required.
+    # The frontend keeps accepting calls this long, while its endpoint is
+    # withdrawn, then finishes the active ones and exits.
     drainDelaySeconds: 5
-    # Proxy RPCs get at most this much time after the endpoint propagation
-    # delay. The backend stops accepting new RPCs 5 seconds after the proxy does,
-    # and exits once the active ones have finished.
-    rpcGracePeriodSeconds: 1800
-    eventDrainTimeoutSeconds: 5
   # Set to true/false to override serviceAccount.automountServiceAccountToken.
   automountServiceAccountToken: null
   # Mounts secrets.mtlsClientCert into the frontend pod. Use together with
@@ -1212,14 +1202,13 @@ frontend:
   # authenticated client do everything. Set them to `custom` to check the
   # metadata your service returns, and leave `internal` out of the write and
   # execute ones. See the README's
-  # "Authentication with your own service". Can't be combined with jwks or
-  # grpcCacheProxy.
+  # "Authentication with your own service". Can't be combined with jwks.
   remoteAuthentication:
     enabled: false
     # Container port that frontend-grpc sends clients to. The Service port stays
     # 8980. Match what the running Pods already serve, so that clients keep
-    # working during the rollout: the proxy's port when moving from
-    # grpcCacheProxy, otherwise 8980.
+    # working during the rollout: 50081 (its default port) when they still run
+    # the removed grpc-cache-proxy sidecar, otherwise 8980.
     port: 50081
     # Request headers sent to the service.
     headers:
@@ -1354,117 +1343,15 @@ frontend:
   tracingAttributes:
     actionCacheDigests:
       enabled: true
-  # Optional ClusterIP Service for trusted in-cluster clients that need to
-  # bypass the grpc-cache-proxy. This Service always targets the Buildbarn
-  # frontend container, even when grpcCacheProxy.enabled=true: on port 8980, or
-  # 8979 when remoteAuthentication.enabled=true or jwks.allowAnonymous=false.
-  # It performs no authentication and does not emit grpc-cache-proxy events;
-  # do not attach an external route to it. bb-browser reads CAS through it;
-  # when it is disabled bb-browser dials frontend-grpc:8980 instead.
+  # Optional ClusterIP Service for trusted in-cluster clients. It targets the
+  # frontend container on port 8980, or 8979 when
+  # remoteAuthentication.enabled=true or jwks.allowAnonymous=false. It performs
+  # no authentication; do not attach an external route to it. bb-browser reads
+  # CAS through it; when it is disabled bb-browser dials frontend-grpc:8980
+  # instead.
   internalService:
     enabled: true
     name: frontend-internal
-  # Optional Hermetiq grpc-cache-proxy sidecar that captures cache hit/miss
-  # events from frontend gRPC traffic and publishes them to NATS. When enabled,
-  # the frontend-grpc Service targetPort switches from the frontend container
-  # (8980) to this sidecar, so externally routed traffic (Contour, Gateway,
-  # Ingress) flows through it with no route changes; the sidecar forwards to
-  # the frontend on 127.0.0.1:8980. bb-portal and bb-remote-asset read the
-  # storage shards directly. bb-browser reads CAS through the frontend, which
-  # reassembles multi-chunk CDC blobs. With frontend.internalService.enabled
-  # (the default) it dials that Service on :8980 and bypasses this proxy. With
-  # internalService disabled it dials frontend-grpc:8980, so its reads go
-  # through the proxy like any other client's. bb-browser has no proxy
-  # credentials: enforceAuth=true with internalService disabled fails the
-  # render while browser.replicas is above 0.
-  grpcCacheProxy:
-    enabled: false
-    # gRPC listen port of the sidecar (GRPC_PORT). Becomes the frontend-grpc
-    # Service targetPort; the Service port stays 8980.
-    port: 50081
-    # NATS server cache events are published to (e.g.
-    # nats://nats.nats-system.svc:4222). Leave empty to run the sidecar as a
-    # plain pass-through proxy with cache-event capture switched off entirely.
-    # NOTE: only unauthenticated NATS endpoints are supported — the proxy has no
-    # values for NATS credentials, nkeys, or TLS.
-    natsUrl: ""
-    cacheEvents:
-      # Subject prefix for published cache events. Required when natsUrl is
-      # set, and MUST equal the Hermetiq chart's cache.subjectPrefix in its
-      # NATS stream config (packaged default: cache). It also names the
-      # tracking policy bucket the sidecar reads (<prefix>_tracking_policy).
-      subjectPrefix: ""
-      # MUST equal the bep-nats stream partition count (the hermetiq chart's
-      # app.streamPartitionCount / STREAM_PARTITION_COUNT). Events published to
-      # a shard nothing consumes are silently discarded.
-      numShards: 1
-      # Which Action Cache lookups are captured (CACHE_HIT_TRACKING_MODE). A
-      # project's Action Cache Hit Tracker setting applies in every mode.
-      #   "on"     - every lookup
-      #   "header" - only invocations that send the opt-in header, e.g.
-      #              --remote_cache_header=x-hermetiq-track-cache-hits=1
-      #   "off"    - none
-      # Quote the value: YAML reads a bare on/off as a boolean.
-      trackingMode: "on"
-    # Applied to both the sidecar's server and its upstream connection to the
-    # frontend, and floored at config.maximumMessageSizeBytes: a smaller limit
-    # here would reject Buildbarn responses with ResourceExhausted. A very large
-    # config.maximumMessageSizeBytes may therefore warrant raising resources
-    # below, since the proxy buffers a message while forwarding it.
-    maxMessageSizeBytes: 67108864
-    # Reject unauthenticated requests. Requires stytch.apiHost and
-    # stytch.existingSecret so the proxy can validate tokens. When false the
-    # sidecar is NOT an authorization boundary — it forwards every request and
-    # Buildbarn's own authorizers decide.
-    enforceAuth: false
-    debug: false
-    stytch:
-      # Stytch API host used to validate tokens (e.g. https://login.example.com).
-      apiHost: ""
-      # Pre-created Secret with Stytch credentials, exposed via envFrom. Only
-      # mounted when enforceAuth=true, since the proxy reads STYTCH_* only then.
-      # Set to "" to skip.
-      existingSecret: stytch-secret
-    otel:
-      # OTLP endpoint for the sidecar's OTEL_* env vars. Set this explicitly for
-      # a non-standard collector, or to override the chart-level tracing
-      # endpoint. Leave empty to derive it, in this order:
-      #   1. tracing.enabled + tracing.nodeLocal.enabled
-      #        -> <scheme>://$(K8S_LOCAL_NODE_IP):<tracing.nodeLocal.port>
-      #   2. tracing.enabled + tracing.endpoint -> <scheme>://<tracing.endpoint>
-      #   3. otherwise                          -> http://<hosts.otel>:4317
-      # <scheme> is https when tracing.tls.enabled, otherwise http. hosts.otel is
-      # required in case 3, since the sidecar's exporter is always configured and
-      # would otherwise fall back to the OTEL SDK default of localhost:4317.
-      # NOTE: hosts.otel defaults to a Hermetiq-operated host. On-prem installs
-      # should point it at their own in-cluster collector.
-      endpoint: ""
-      protocol: grpc
-      serviceName: grpc-cache-proxy
-      interval: 15s
-    # Native Kubernetes gRPC probes (k8s >= 1.24) against the sidecar's
-    # grpc.health.v1 service — no probe binary is needed in the image. Once the
-    # Service targetPort moves here these report the PROXY's health, not the
-    # frontend's; the frontend keeps its own HTTP probes on :9980.
-    probes:
-      enabled: true
-      initialDelaySeconds: 5
-      periodSeconds: 10
-      timeoutSeconds: 3
-      failureThreshold: 3
-    # Extra environment variables, name -> value (tpl-rendered). Use for the
-    # proxy's tuning knobs, e.g. CACHE_EVENT_BATCH_SIZE and CACHE_EVENT_FLUSH_INTERVAL.
-    # Set shutdown budgets through frontend.shutdown; SHUTDOWN_DRAIN_DELAY,
-    # SHUTDOWN_TIMEOUT and CACHE_EVENT_DRAIN_TIMEOUT are reserved by the chart.
-    env: {}
-    resources:
-      requests:
-        cpu: 600m
-        memory: 1Gi
-      limits:
-        # Matches the frontend it fronts: headroom to burst on the cache path.
-        cpu: "2"
-        memory: 2Gi
   resources:
     requests:
       cpu: 300m
@@ -2107,7 +1994,7 @@ keda:
     #   - name: execution-streams # open Execute and WaitExecution calls
     #     threshold: "150"
     # CPU and memory use Kubernetes Metrics Server and the aggregate requests
-    # of every container in the pod (including grpc-cache-proxy when enabled).
+    # of every container in the pod.
     # Keep memory scaling opt-in: a disk-backed frontend read cache contributes
     # active filesystem pages to the reported working set, so cache warming can
     # otherwise cause replicas to scale up even when request load is low.

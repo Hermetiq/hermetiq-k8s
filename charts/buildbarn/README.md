@@ -111,12 +111,6 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
   - [Verifying it](#verifying-it)
 - [Remote Asset API](#remote-asset-api)
 - [bb-portal](#bb-portal)
-- [Hermetiq grpc-cache-proxy sidecar](#hermetiq-grpc-cache-proxy-sidecar)
-  - [How lookups are classified](#how-lookups-are-classified)
-  - [Which builds are captured](#which-builds-are-captured)
-  - [Project attribution](#project-attribution)
-  - [Hermetiq side](#hermetiq-side)
-  - [Verify the sidecar](#verify-the-sidecar)
 - [Testcontainers worker fleets](#testcontainers-worker-fleets)
   - [Node pool prerequisites](#node-pool-prerequisites)
 - [Action routing and catch-all workers](#action-routing-and-catch-all-workers)
@@ -151,12 +145,11 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 
 **Operate**
 
-- [Operations](#operations): workloads and logs, storage runbooks, sidecar
-  image updates, upgrades
+- [Operations](#operations): workloads and logs, storage runbooks, upgrades
   - [Inspect workloads and logs](#inspect-workloads-and-logs)
   - [Storage runbooks](#storage-runbooks)
-  - [Update the sidecar independently of the chart](#update-the-sidecar-independently-of-the-chart)
   - [Upgrade and uninstall](#upgrade-and-uninstall)
+  - [Moving off grpc-cache-proxy](#moving-off-grpc-cache-proxy)
 - [Troubleshooting](#troubleshooting)
 
 **Project**
@@ -180,7 +173,7 @@ For Buildbarn upstream background, see https://github.com/buildbarn.
 
 | Workload | Kind | Role | Service ports |
 |---|---|---|---|
-| `frontend` | Deployment, optional KEDA `ScaledObject` | Entry point for Bazel: Remote Execution, CAS, ByteStream, and Action Cache APIs. Forwards execution requests to the scheduler and cache traffic to the storage shards. Runs the optional grpc-cache-proxy sidecar. | `frontend-grpc` 8980 (gRPC); `frontend-internal` 8980 for in-cluster clients |
+| `frontend` | Deployment, optional KEDA `ScaledObject` | Entry point for Bazel: Remote Execution, CAS, ByteStream, and Action Cache APIs. Forwards execution requests to the scheduler and cache traffic to the storage shards. | `frontend-grpc` 8980 (gRPC); `frontend-internal` 8980 for in-cluster clients |
 | `scheduler-ubuntu22-04` | Deployment | Queues actions and assigns them to workers that match the requested platform properties. | `scheduler` 8982 (clients), 8983 (workers), 8984 (BuildQueueState), 7982 (web UI) |
 | `storage` | StatefulSet, one Pod per shard | The CAS, Action Cache, ISCC, and FSAC stores. | `storage`, headless: 8981 (gRPC) |
 | `browser` | Deployment | Buildbarn Browser UI, behind an optional oauth2-proxy sidecar. | `browser` 80 with oauth2-proxy, 7984 without |
@@ -359,7 +352,7 @@ Set `namespaceOverride` to render into a different namespace, and
     external IP.
   - An image pull Secret (`imagePullSecrets` or `global.imagePullSecrets`)
     only if you mirror the chart's images into a private registry. The default
-    images, including the Hermetiq `grpc-cache-proxy` sidecar, are public.
+    images are public.
   - The `oauth2-proxy-client` OIDC Secret (the same one the Hermetiq chart's
     prerequisites create) and your IdP's JWKS URL if enabling
     `browser.oauth2Proxy` and `frontend.jwks`.
@@ -383,7 +376,7 @@ links to the section that explains the block.
 | `config` | `maximumMessageSizeBytes` | The starter's 800 MiB limit applies. Size Pod memory for requests that large, or lower it. | [Jsonnet configuration](#jsonnet-configuration) |
 | `routing` | `provider`, to match your routing controller; with the `gateway` provider, also `gateway.policies` for your Gateway API implementation | The starter's `gateway` provider renders Envoy Gateway policy kinds, and the install fails on another controller. | [Routing and TLS](#routing-and-tls), [Gateway policies](#gateway-policies) |
 | `storage` | `resources`, the shard count and store sizes, and each store's `storageClassName` | A claim that names a StorageClass the cluster does not have stays `Pending`, and no shard starts. Claim templates cannot be changed in place afterwards. | [Storage](#storage), [Decide before the first install](#decide-before-the-first-install) |
-| `images` | Nothing, unless you mirror images or pin another grpc-cache-proxy release | The starter's pinned sidecar image applies. | [Image and configuration checks](#image-and-configuration-checks), [Update the sidecar independently of the chart](#update-the-sidecar-independently-of-the-chart) |
+| `images` | Nothing, unless you mirror images | The chart's pinned images apply. | [Image and configuration checks](#image-and-configuration-checks) |
 | `frontend` | `jwks.issuer`, `jwks.audience`, and `jwks.sync.url` for your identity provider | The frontend cannot validate your tokens, so uploads, Action Cache writes, and Execute are refused. Reads stay open. | [Frontend authentication and writes](#frontend-authentication-and-writes) |
 | `browser` | Keep `oauth2Proxy.enabled`, or point it at your own OAuth configuration | The starter relies on the `oauth2-proxy-config-web-ui` ConfigMap and `oauth2-proxy-client` Secret from the Hermetiq install. | [Browser SSO](#browser-sso) |
 | `scheduler` | `predeclaredPlatformQueues`, one entry for every pool that can scale to zero; `sizeClassAnalysis` | Actions for a pool at zero replicas fail with `No workers exist` instead of queueing. | [Scheduler](#scheduler) |
@@ -456,19 +449,13 @@ in `buildbarn-values.yaml` and `hermetiq-values.yaml`:
    the pool's `spec.config.generated.platformProperties` exactly (see
    [Scheduler](#scheduler)); otherwise actions for that pool fail with
    `No workers exist` instead of queueing and triggering KEDA.
-4. **`grpc-cache-proxy` NATS shard count.** When enabling
-   `frontend.grpcCacheProxy.enabled: true`, set
-   `frontend.grpcCacheProxy.cacheEvents.numShards` equal to
-   `app.streamPartitionCount` in `hermetiq-values.yaml` (the starter uses `4`),
-   and keep `cacheEvents.subjectPrefix` equal to `cache.subjectPrefix` in the
-   Hermetiq chart's packaged NATS stream config (`cache` by default).
-5. **Completed Action Logs (CAL) CIDR allowlist.** The starter `RbeWorker`
+4. **Completed Action Logs (CAL) CIDR allowlist.** The starter `RbeWorker`
    manifests stream Completed Action Logs to `bep-nats-pub:50091`
    (`completedActionLoggerAddress`). The Hermetiq chart ships
    `publisher.trustedCalCidrs` empty, which rejects every CAL stream, so set it
    in `hermetiq-values.yaml` to your cluster's Pod CIDR (and Node CIDR if any
    workers use `hostNetwork`).
-6. **Chart versions.** Run this chart with the Hermetiq and
+5. **Chart versions.** Run this chart with the Hermetiq and
    bb-worker-operator charts from the same
    [supported chart bundle](../../README.md#supported-chart-bundle). Hermetiq
    reads and validates the configuration this chart renders, and the operator
@@ -620,8 +607,7 @@ grpcurl -H "authorization: Bearer $JWT" -d @ \
 ```
 
 Expect `true` for `execEnabled` and `{"updateEnabled": true}` for the Action
-Cache. Use the Hermetiq project ID as the instance name so the grpc-cache-proxy
-sidecar, when enabled, attributes the lookups to that project.
+Cache.
 
 ### Next steps
 
@@ -1788,7 +1774,7 @@ configuration. Changing `extraConfig` rolls only the components that read
 
 ## Image and configuration checks
 
-**Values:** `images`, `upgradeChecks`. The starter pins `images.grpcCacheProxy`.
+**Values:** `images`, `upgradeChecks`.
 
 The chart checks image and configuration overrides against the Buildbarn
 release it deploys, and the live `storage` StatefulSet against the render. A
@@ -2029,10 +2015,10 @@ own instance name.
   on a port other than bb-browser's 7984, or `browser.replicas: 0`.
 - **Turning it on.** `remoteAuthentication.port` is where `frontend-grpc` sends
   clients, and old Pods must already serve it or they refuse clients until they
-  are replaced. Set it to `8980`, or to the proxy's port (default `50081`) when
-  you move from `grpcCacheProxy`. Never use `8980` in that move, because old Pods
-  serve it without a token. The option can't be combined with `grpcCacheProxy` or
-  `frontend.jwks`.
+  are replaced. Set it to `8980`, unless the old Pods still run the removed
+  [grpc-cache-proxy sidecar](#moving-off-grpc-cache-proxy). Then use the sidecar's
+  port (default `50081`), never `8980`, which those Pods serve without a token.
+  The option can't be combined with `frontend.jwks`.
 - **Turning it on or off** also moves the container port behind
   `frontend-internal`, so bb-browser can fail to load commands, files and logs
   until the frontend rollout finishes.
@@ -2461,8 +2447,7 @@ listed trigger reports a scaler error. Set the list to `[]` to return to
 the original all-call query.
 
 The CPU and memory triggers use Kubernetes Metrics Server and calculate
-utilization against the pod's resource requests. They cover the whole pod,
-including the optional `grpc-cache-proxy` sidecar. Memory scaling is disabled by
+utilization against the pod's resource requests. Memory scaling is disabled by
 default because `frontend.readCache` uses a disk-backed file whose active
 filesystem pages contribute to the reported container working set. Scaling on
 that value can create a feedback loop: KEDA adds a replica, its private cache
@@ -2494,8 +2479,8 @@ pods that still retain their CPU, memory and read-cache volumes. The Pod
 Disruption Budget protects eligible evictions; it does not constrain Deployment
 rollouts.
 
-The generated frontend gRPC server sets `stopGracefully: true`. With the cache
-proxy enabled, these defaults coordinate both regular containers:
+The generated frontend gRPC server sets `stopGracefully: true`, and these
+defaults leave time for active calls:
 
 ```yaml
 frontend:
@@ -2503,30 +2488,16 @@ frontend:
   livenessTerminationGracePeriodSeconds: 30
   shutdown:
     drainDelaySeconds: 5
-    rpcGracePeriodSeconds: 1800
-    eventDrainTimeoutSeconds: 5
 ```
 
-On termination, the proxy marks health not serving, waits 5 seconds for endpoint
-changes to propagate, then stops accepting new RPCs and gives active calls up to
-1800 seconds to finish. Cache events receive up to 5 more seconds to drain, and
-OTEL shutdown has its own 5-second timeout. The backend's native `preStop` sleep
-keeps it accepting RPCs for `drainDelaySeconds + 5` seconds (10 by default),
-longer than the proxy does. Then SIGTERM starts its own graceful gRPC shutdown,
-which waits for the proxy's active calls. Kubernetes enforces the final
-1860-second pod deadline. Without the proxy, the backend
-sleeps only `drainDelaySeconds` before graceful shutdown; active calls use the
-remaining pod grace period. The RPC and event drain settings apply only to the
-proxy.
+On termination, a native `preStop` sleep keeps the frontend accepting calls for
+`drainDelaySeconds` while its endpoint is withdrawn. SIGTERM then starts its
+graceful gRPC shutdown: it refuses new calls and waits for the active ones.
+Kubernetes enforces the final 1860-second pod deadline.
 
-This is a finite budget: queued Execute calls and actions lasting beyond the
-remaining RPC window can still be interrupted. Increase the RPC and pod budgets
-together for longer workloads. The chart rejects a proxy-enabled pod budget
-below `drainDelaySeconds + rpcGracePeriodSeconds + eventDrainTimeoutSeconds + 20`
-(1830 seconds with the defaults). Without the proxy, it requires the endpoint
-delay plus 15 seconds. Configure these values instead of the reserved proxy
-environment variables `SHUTDOWN_DRAIN_DELAY`, `SHUTDOWN_TIMEOUT` and
-`CACHE_EVENT_DRAIN_TIMEOUT`.
+This is a finite budget: queued Execute calls and actions that outlast it can
+still be interrupted. Raise `terminationGracePeriodSeconds` for longer
+workloads. The chart requires at least `drainDelaySeconds` plus 15 seconds.
 
 A pod without active calls stops within seconds. One with a long-running call,
 such as an `Execute` that waits for a slow action, can retain its resources for
@@ -2538,12 +2509,11 @@ period or `minReadySeconds`, whichever is larger, plus 60 seconds (1920 by
 default), allowing time for draining pods to release capacity. This deadline
 reports stalled rollout progress; it does not extend the termination deadline.
 
-A failed liveness probe restarts only the unhealthy container, independently of
-the other container. Both frontend and proxy liveness probes use the separate
+A failed liveness probe restarts the container on the separate
 `frontend.livenessTerminationGracePeriodSeconds: 30` budget, which includes the
-backend's hook and can force it to stop before that hook finishes. This preserves
-prompt recovery from an unhealthy process; active RPCs may fail during such a
-restart. Readiness probes only remove a pod from service and do not restart it.
+`preStop` hook. This preserves prompt recovery from an unhealthy process; active
+RPCs may fail during such a restart. Readiness probes only remove a pod from
+service and do not restart it.
 
 The hook runs in the kubelet and needs no shell in the distroless image. It
 requires Kubernetes 1.30 or newer with `PodLifecycleSleepAction` enabled; that
@@ -2551,8 +2521,8 @@ feature is enabled by default from 1.30 and stable from 1.34. The chart's docume
 Kubernetes 1.32 minimum remains applicable. See the Kubernetes
 [lifecycle hook](https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/)
 and [feature gate](https://kubernetes.io/docs/reference/command-line-tools-reference/feature-gates/)
-documentation. Shutdown ordering here applies to pod termination; it cannot
-protect a backend process that crashes or is killed independently of the proxy.
+documentation. This applies to pod termination; it cannot protect calls when the
+frontend process crashes.
 
 **Install the first upgrade while clients are idle.** Existing pods retain their
 old PodSpec and process configuration, so the upgrade that installs this fix
@@ -2799,9 +2769,8 @@ Go reads its CPU limit from the container's cgroup (Go 1.25 and later) but not
 its memory limit, so on its own its garbage collector lets the heap grow until
 Kubernetes OOMKills the container. The chart sets `GOMEMLIMIT` to
 `goMemLimitPercent` (90 by default) of each Go container's
-`resources.limits.memory`: storage, the frontend and its grpc-cache-proxy
-sidecar, the scheduler and its handover coordinator, the browser and its
-oauth2-proxy, remote asset and portal. With the defaults the frontend's 3Gi
+`resources.limits.memory`: storage, the frontend, the scheduler and its handover
+coordinator, the browser and its oauth2-proxy, remote asset and portal. With the defaults the frontend's 3Gi
 limit gives `GOMEMLIMIT=2764MiB`.
 
 - A `GOMEMLIMIT` in a component's `env` is used instead.
@@ -3137,259 +3106,9 @@ build --bes_results_url=https://portal.<domainBase>/bazel-invocations/
 The portal's blob browsing reads the storage shards directly (top-level
 `contentAddressableStorage` / `actionCache`, plus `initialSizeClassCache` and
 `fileSystemAccessCache` when those stores are enabled) rather than going through
-`frontend-grpc`, so portal traffic never passes the optional grpc-cache-proxy
-sidecar and cannot pollute cache-event analytics.
+`frontend-grpc`.
 `configOverrides."portal.jsonnet"` replaces the generated config wholesale if
 you need settings the values do not expose.
-
-## Hermetiq grpc-cache-proxy sidecar
-
-**Values:** `frontend.grpcCacheProxy`, `images.grpcCacheProxy`.
-
-> **Experimental.** Treat the sidecar as an advanced option. Install Hermetiq
-> and Buildbarn first, complete both charts' verification steps, and confirm
-> that builds run successfully against the remote cache before enabling it.
-> Enabling it moves the `frontend-grpc` Service's target port to the sidecar,
-> so treat it as a separate, deliberately verified change.
-
-`frontend.grpcCacheProxy` adds a Hermetiq sidecar that observes frontend gRPC
-traffic and publishes cache hit/miss events to NATS for Hermetiq analytics:
-
-```yaml
-frontend:
-  grpcCacheProxy:
-    enabled: true
-    natsUrl: nats://nats.nats-system.svc:4222
-    cacheEvents:
-      subjectPrefix: cache # the Hermetiq chart's cache.subjectPrefix
-      numShards: 9 # the Hermetiq chart's app.streamPartitionCount
-```
-
-When enabled, the `frontend-grpc` Service keeps port `8980` but its
-`targetPort` switches to the sidecar (`frontend.grpcCacheProxy.port`, default
-`50081`), so all routing providers pass external traffic through the proxy
-with no route changes; the sidecar forwards to the frontend container on
-`127.0.0.1:8980`. `stytch.existingSecret` (default `stytch-secret`) is exposed
-via `envFrom` for token validation — only when `enforceAuth` is true, since the
-proxy reads the `STYTCH_*` vars only then.
-
-The sidecar's exporter is always configured, so the chart always sets
-`OTEL_EXPORTER_OTLP_ENDPOINT` (otherwise the OTEL SDK would dial its default of
-`localhost:4317`). It resolves in this order:
-
-1. `frontend.grpcCacheProxy.otel.endpoint`, used verbatim if set.
-2. `tracing.enabled` and `tracing.nodeLocal.enabled` — the node-local agent at
-   `$(K8S_LOCAL_NODE_IP):<tracing.nodeLocal.port>`.
-3. `tracing.enabled` and `tracing.endpoint` — that endpoint.
-4. Otherwise `http://<hosts.otel>:4317`. `hosts.otel` is required here.
-
-Cases 2 and 3 use `https` when `tracing.tls.enabled` is set, `http` otherwise.
-Case 4 is always plaintext, and `hosts.otel` defaults to a Hermetiq-operated
-host — point it at your own in-cluster collector for on-prem installs, or set
-`frontend.grpcCacheProxy.otel.endpoint` explicitly. Note the sidecar mounts no
-client certificates, so `tracing.tls.clientCertificate` (mTLS) does not reach
-it; use `otel.endpoint` with a collector that does not require mTLS.
-
-`cacheEvents.numShards` **must** equal the bep-nats stream partition count on the
-Hermetiq side. Events published to a shard subject nothing consumes are silently
-discarded.
-
-`cacheEvents.subjectPrefix` **must** equal `cache.subjectPrefix` in the Hermetiq
-chart's NATS stream config, which is `cache` in the packaged file. A different
-prefix sends events to subjects nothing consumes. The prefix also names the
-tracking policy bucket the sidecar reads (see
-[Which builds are captured](#which-builds-are-captured)).
-
-`maxMessageSizeBytes` (default 64Mi) applies to both the sidecar's server and its
-connection to the frontend, and is floored at `config.maximumMessageSizeBytes` so
-the sidecar can never be a smaller bottleneck than the frontend behind it.
-
-Because the Service `targetPort` moves to the sidecar, gRPC health checks on that
-port (`frontend.grpcCacheProxy.probes`, native Kubernetes gRPC probes) report the
-*proxy's* health, not the frontend's. The frontend container keeps its own HTTP
-probes on `:9980`.
-
-`enforceAuth: false` makes the sidecar a pure forwarder — it is **not** an
-authorization boundary in that mode, and Buildbarn's own authorizers remain the
-only thing gating access.
-
-For trusted in-cluster clients that cannot authenticate to the proxy, keep
-`enforceAuth: true` on the externally routed `frontend-grpc` Service and enable
-the separate direct Service instead:
-
-```yaml
-frontend:
-  internalService:
-    enabled: true
-    name: frontend-internal
-```
-
-This creates the ClusterIP endpoint
-`frontend-internal.<namespace>.svc.cluster.local:8980`. It always targets the
-Buildbarn frontend container on port `8980`, while `frontend-grpc` continues to
-target the proxy sidecar. The internal Service bypasses proxy authentication and
-cache-event capture, so never attach an Ingress, Gateway route, or other external
-load balancer to it. Use a NetworkPolicy if only selected namespaces should be
-able to reach the direct frontend port, and admit the Browser pods
-(`app: browser`) in it: `bb-browser` reads CAS through this Service. The
-Service is enabled by default. With it disabled, `bb-browser` dials
-`frontend-grpc:8980` instead, its reads pass through the proxy sidecar, and
-`enforceAuth: true` then fails the render while `browser.replicas` is above 0,
-because `bb-browser` has no proxy credentials.
-
-Leave `natsUrl` empty to switch cache-event capture off entirely and run the
-sidecar as a plain pass-through proxy. Only unauthenticated NATS endpoints are
-supported: there are no values for NATS credentials, nkeys, or TLS.
-
-Tuning beyond the modelled values goes through `frontend.grpcCacheProxy.env`, e.g.
-`CACHE_EVENT_BATCH_SIZE`, `CACHE_EVENT_FLUSH_INTERVAL`, `SHUTDOWN_DRAIN_DELAY`,
-`SHUTDOWN_TIMEOUT`.
-
-### How lookups are classified
-
-The proxy never inspects stored data. It classifies each `GetActionResult`
-purely by the gRPC status the frontend returns:
-
-| Status from the frontend | Recorded as |
-| --- | --- |
-| `OK` | cache hit |
-| `NotFound` | cache miss |
-| anything else | no event; the lookup is skipped silently |
-
-Any frontend configuration that turns a cache lookup into some other error
-makes those lookups vanish from analytics rather than count as misses. The
-chart's generated Jsonnet already satisfies the requirements below; they matter
-when you replace `frontend.jsonnet` through `configOverrides`:
-
-- **Keep the frontend listening on `:8980`.** The sidecar forwards to
-  `127.0.0.1:8980`. Because the Service `targetPort` points at the sidecar,
-  changing `grpcServers[].listenAddresses` takes the whole frontend endpoint
-  down.
-- **Keep Action Cache reads open.** `actionCache.getAuthorizer` must allow the
-  traffic, which is why
-  [Frontend Authentication And Writes](#frontend-authentication-and-writes)
-  only tightens the put and execute authorizers. A denied read returns
-  `PermissionDenied` and produces no event, and the same applies to a request
-  rejected as `Unauthenticated` by `grpcServers[].authenticationPolicy`.
-- **Keep `completenessChecking` on the Action Cache.** It returns `NotFound`
-  when an `ActionResult` exists but its output blobs are gone from the CAS,
-  which is what Bazel experiences. Without it those lookups are recorded as
-  hits while Bazel treats them as misses, inflating the hit rate exactly when
-  CAS eviction pressure is worst.
-- **Short Action Cache deadlines hide lookups.** A `deadlineEnforcing` wrapper
-  returns `DeadlineExceeded` when storage is slow, and those lookups produce no
-  event. A dip in recorded lookups during a storage slowdown reflects the
-  timeout, not lost traffic.
-- **`actionResultExpiring` is safe.** Expired entries return `NotFound` and are
-  recorded as misses, matching what Bazel sees.
-
-### Which builds are captured
-
-Two settings decide whether a lookup becomes a cache event, and both must
-allow it:
-
-- **The project's Action Cache Hit Tracker setting** in Hermetiq Project
-  Settings. When it is off, the sidecar stops publishing that project's lookups,
-  and Hermetiq discards any that were already on their way.
-- **`cacheEvents.trackingMode`**, which sets `CACHE_HIT_TRACKING_MODE`:
-
-  | Value | Captured |
-  | --- | --- |
-  | `"on"` (default) | every lookup |
-  | `"header"` | only invocations that send the opt-in header |
-  | `"off"` | none |
-
-  Quote the value. YAML reads a bare `on` or `off` as a boolean, which the chart
-  rejects.
-
-In `header` mode, opt an invocation in with Bazel's `--remote_cache_header`:
-
-```bash
-bazel build //... --remote_cache_header=x-hermetiq-track-cache-hits=1
-```
-
-To opt in every build, add it to `.bazelrc`:
-
-```text
-build --remote_cache_header=x-hermetiq-track-cache-hits=1
-```
-
-An invocation's hits and misses are always captured together or not at all. A
-sample filtered by outcome would bias every hit rate computed from it.
-
-The sidecar learns each project's setting from the JetStream KV bucket
-`<cacheEvents.subjectPrefix>_tracking_policy` (with characters a bucket name
-cannot hold replaced by `_`). The Hermetiq publisher creates the bucket,
-updates a project within seconds of a settings change, and resyncs every
-project each minute. The sidecar keeps its own copy, so a lookup never waits on
-NATS for a policy decision. It never fails closed: until it has read the bucket,
-and for any project the bucket does not list, it captures as before, and
-Hermetiq still discards events for projects with the setting off. A setting
-change reaches builds already running, so a build in progress at the time is
-captured only in part.
-
-### Project attribution
-
-Attribution to a Hermetiq project comes from the request, not from Buildbarn.
-With `enforceAuth: false` the proxy reads the `x-hermetiq-project-id` header if
-present and otherwise falls back to Bazel's `--remote_instance_name`. Set
-`--remote_instance_name` to the Hermetiq project ID unless you send the header.
-Buildbarn accepts any instance name here because the chart's blobstore does not
-demultiplex on it, but with remote execution the name must still satisfy the
-scheduler's `instanceNamePrefix`, which is empty by default and matches
-everything. Lookups whose project cannot be resolved are counted as
-`unresolved` in the sidecar's log summary.
-
-The scheduler stanza that forwards
-`build.bazel.remote.execution.v2.requestmetadata-bin` to the scheduler belongs
-to remote execution attribution through the Completed Action Logger, not to the
-cache proxy. `GetActionResult` never reaches the scheduler, and the sidecar
-reads Bazel's request metadata directly off the incoming request.
-
-### Hermetiq side
-
-Enabling the sidecar collects the events; the Hermetiq chart consumes them. Set
-`app.cacheEventsEnabled: true` there, keep the sidecar's `cacheEvents.numShards`
-equal to the Hermetiq chart's `app.streamPartitionCount` and its
-`cacheEvents.subjectPrefix` equal to the Hermetiq chart's `cache.subjectPrefix`,
-and enable **Action Cache Hit Tracker** in the project's settings.
-
-### Verify the sidecar
-
-```bash
-kubectl -n hermetiq get pods -l app=frontend
-kubectl -n hermetiq logs -l app=frontend -c grpc-cache-proxy --tail=20
-```
-
-Each frontend pod should report `2/2` ready. The proxy logs a one-line
-publisher summary each minute rather than per request. `published` climbing
-after a build means events are reaching NATS. A high `unresolved` count means
-no Hermetiq project could be attributed, which normally means
-`--remote_instance_name` does not match a project ID. `dropped` counts events
-discarded because NATS was unreachable or slow; cache traffic itself is never
-blocked by the event path, so a nonzero `dropped` costs analytics, never
-builds. Then run a build and confirm the events appear in the Hermetiq
-dashboard's cache analytics or through the Hermetiq MCP server.
-
-The summary also reports the tracking policy:
-
-- `policy` is `loaded` once the sidecar has read the policy bucket, and
-  `unavailable` before that or while the bucket does not exist.
-- `policyAge` is the time since the Hermetiq publisher last resynced the
-  bucket, normally under a minute. A growing value means the publisher has
-  stopped updating it.
-- `policySkipped` counts lookups not published because their project has
-  Action Cache Hit Tracker off. `skipped` counts lookups left out by
-  `trackingMode`.
-
-The same signals are exported as the `hermetiq_cache_policy_loaded`,
-`hermetiq_cache_policy_age_seconds`, and
-`hermetiq_cache_events_policy_skipped_total` metrics. To see the setting the
-sidecar has for one project, use the NATS CLI:
-
-```bash
-nats kv get cache_tracking_policy project.<project-id>
-```
 
 ## Testcontainers worker fleets
 
@@ -4264,11 +3983,9 @@ either in the release through `extraObjects` or alongside it.
 - NetworkPolicy ports are pod ports. Through `frontend-internal` callers
   reach the frontend container on `8980`, or on `8979` with
   `frontend.remoteAuthentication.enabled` or
-  `frontend.jwks.allowAnonymous: false`. Through `frontend-grpc` with
-  `frontend.grpcCacheProxy.enabled` they reach the proxy sidecar on
-  `frontend.grpcCacheProxy.port` (default `50081`). With
-  `frontend.remoteAuthentication.enabled` they reach the frontend on
-  `frontend.remoteAuthentication.port` (default `50081`).
+  `frontend.jwks.allowAnonymous: false`. Through `frontend-grpc` they reach it
+  on `8980`, or on `frontend.remoteAuthentication.port` (default `50081`) with
+  `frontend.remoteAuthentication.enabled`.
 
 Once any ingress policy selects a pod, traffic that no policy allows is
 dropped, so list every caller before you enable one.
@@ -4310,35 +4027,6 @@ Storage changes are planned in the repository runbooks:
 | Change claim templates | [Recreate the Storage StatefulSet](../../docs/buildbarn-storage-operations.md#recreate-the-storage-statefulset) |
 | Force rebuilds without flushing the CAS | [Invalidate Poisoned Action Results](../../docs/buildbarn-storage-operations.md#invalidate-poisoned-action-results) |
 
-### Update the sidecar independently of the chart
-
-Hermetiq application releases publish `artifacts/buildbarn-image-values.yaml`
-in the application release build. It contains the verified
-`images.grpcCacheProxy.repository`, `tag` and SHA-256 `digest`. Download this
-file from the release build's image-inventory annotation, then upgrade using
-the **same Buildbarn chart version you already run**:
-
-```bash
-helm upgrade <buildbarn-release> oci://ghcr.io/hermetiq/buildbarn \
-  --namespace <namespace> --version <installed-chart-version> \
-  --reuse-values --values buildbarn-image-values.yaml
-```
-
-`--reuse-values` is only valid here because the chart version does not change.
-It cannot be used to change chart version: Helm then replaces the new chart's
-defaults with the values computed for the old release, every key the new chart
-introduced is missing, and the render fails. Upgrade the chart with your
-complete values files, then apply the image override with this command against
-the new version.
-
-This changes the cache-proxy image pin and rolls the frontend pods when the
-sidecar is enabled. It does not enable the sidecar or require publishing another
-Buildbarn chart version. Chart source defaults are updated for the next chart
-release; previously published chart packages stay unchanged. Keep the override
-file with your deployment values, and update tag and digest together on future
-application releases. See [image integrity](../../docs/image-integrity.md) for
-signature verification.
-
 ### Upgrade and uninstall
 
 An upgrade is the install command with the new chart version and your complete
@@ -4369,6 +4057,35 @@ lists what Helm leaves behind. In `mode: pvc` the storage
 PersistentVolumeClaims are among them: `helm uninstall` keeps every claim the
 `storage` StatefulSet created, and deleting them discards the cache.
 
+### Moving off grpc-cache-proxy
+
+Chart 1.2.2 removed the optional `grpc-cache-proxy` sidecar on the frontend, set
+under `frontend.grpcCacheProxy` and `images.grpcCacheProxy`. If you never turned
+it on, there is nothing to do. If you did, the upgrade stops until you remove
+those settings or set `frontend.grpcCacheProxy.enabled: false`.
+
+Before you upgrade:
+
+1. **Get cache data from Bazel instead.** The sidecar sent cache hits and misses
+   to Hermetiq. Hermetiq 1.2.2 and later read them from the execution log that
+   Bazel can upload with each build. Upgrade Hermetiq first, then add the Bazel
+   flag; see
+   [Cache-event analytics](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/README.md#cache-event-analytics).
+   Builds without the flag show no cache hits or misses.
+2. **Replace its sign-in.** With `enforceAuth: true`, the sidecar was what
+   required a token. Set up [`frontend.jwks`](#frontend-authentication-and-writes)
+   or [`frontend.remoteAuthentication`](#authentication-with-your-own-service) in
+   the same upgrade. Without one, anyone who can reach the frontend can use the
+   cache.
+3. **Update your network policies.** Clients reached the sidecar on port
+   `50081`. They now reach the frontend on `8980`, or on
+   `frontend.remoteAuthentication.port`.
+
+With `frontend.jwks`, clients can reach the old Pods' port `8980`, which needs no
+token, until the rollout has replaced those Pods. If that matters, close the
+public route during the upgrade. `frontend.remoteAuthentication` on port `50081`
+avoids this.
+
 ## Troubleshooting
 
 Start with the Pod status and logs; see
@@ -4393,7 +4110,8 @@ failures this README describes, by symptom.
 | Browser pages that show commands, directories, files, and logs time out | A NetworkPolicy on the frontend pods does not admit the Browser pods | [Locking down the rest](#locking-down-the-rest) |
 | Uploads stall while one storage shard is unavailable | Single-copy clients can fail a whole lookup batch when it touches that shard. For replicated clients, check peer reachability and keepalive. | [High availability for storage](#high-availability-for-storage) |
 | Hermetiq shows builds but no remote-execution action data | `publisher.trustedCalCidrs` in the Hermetiq chart does not cover the worker pods | [Co-installing with the Hermetiq chart](#co-installing-with-the-hermetiq-chart) |
-| Hermetiq's cache views are empty | The grpc-cache-proxy sidecar is off, or its shard count differs from `app.streamPartitionCount` | [Hermetiq grpc-cache-proxy sidecar](#hermetiq-grpc-cache-proxy-sidecar) |
+| Hermetiq's cache views are empty | The builds upload no execution log, or Hermetiq is older than 1.2.2 | [Moving off grpc-cache-proxy](#moving-off-grpc-cache-proxy) |
+| An upgrade stops with `frontend.grpcCacheProxy was removed` | Your values still turn on the removed sidecar | [Moving off grpc-cache-proxy](#moving-off-grpc-cache-proxy) |
 
 To report a problem, see
 [Getting help](https://github.com/Hermetiq/hermetiq-k8s#getting-help) for what
@@ -4429,6 +4147,4 @@ see the packaged `LICENSE` file. The Buildbarn images it deploys from
 project. Its default storage, scheduler, worker and runner installer images are
 built from Hermetiq's Apache-2.0 forks,
 [bb-storage](https://github.com/Hermetiq/bb-storage) and
-[bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution). The optional Hermetiq grpc-cache-proxy sidecar image is proprietary
-software distributed under the
-[Hermetiq Software License Agreement](https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md).
+[bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution).

@@ -211,8 +211,7 @@ victoriaMetrics:
   projectLabel: namespace
   baseUrl: http://vmselect-vmks.<namespace>.svc.cluster.local:8481/select/0/prometheus
 app:
-  streamPartitionCount: 4      # Must match buildbarn frontend.grpcCacheProxy.cacheEvents.numShards (8-16 for large scale)
-  cacheEventsEnabled: true
+  streamPartitionCount: 4      # 8-16 for large scale
   normalizeRepoUrls: true
 # The chart requires authorization. Administrators come from an issuer-qualified
 # group, not an email list (app.adminEmails grants no admin authority):
@@ -284,12 +283,6 @@ storage:
     #   so the mmap'd KLM stays resident in OS page cache.
 
 frontend:
-  grpcCacheProxy:
-    enabled: true
-    natsUrl: nats://nats.<namespace>.svc:4222
-    cacheEvents:
-      subjectPrefix: cache
-      numShards: 4             # Must match app.streamPartitionCount in hermetiq-values.yaml
   jwks:
     enabled: true
     issuer: https://<your-tenant>.<region>.auth0.com/

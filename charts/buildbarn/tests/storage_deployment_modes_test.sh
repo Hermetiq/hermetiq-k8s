@@ -54,7 +54,7 @@ green_values = {
     "createNamespace": True,
     "remoteAsset": {"enabled": True}, "portal": {"enabled": True},
     "scheduler": {"handover": {"enabled": True}, "actionRouter": {"mode": "invalid"}},
-    "frontend": {"grpcCacheProxy": {"cacheEvents": {"trackingMode": "invalid"}}},
+    "frontend": {"terminationGracePeriodSeconds": 1},
     "images": {"worker": {"tag": "20260908T142432Z-77f7642"}},
     "config": {"blobstore": {"deadlineEnforcing": {"timeout": "unused"}},
                "contentAddressableStorage": {"cdcParameterCache": {"cacheSize": 0}}},

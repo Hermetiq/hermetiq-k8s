@@ -63,16 +63,6 @@ tests:
       - notExists:
           path: spec.template.spec.containers[?(@.name == "frontend")].env
 
-  - it: sets it for the grpc-cache-proxy sidecar
-    template: templates/deployment-frontend.yaml
-    set:
-      frontend.grpcCacheProxy.enabled: true
-      frontend.grpcCacheProxy.natsUrl: nats://nats:4222
-    asserts:
-      - contains:
-          path: spec.template.spec.containers[?(@.name == "grpc-cache-proxy")].env
-          content: {name: GOMEMLIMIT, value: "1843MiB"}
-
   - it: leaves an explicit GOMEMLIMIT in oauth2-proxy's env list alone
     template: templates/deployment-browser.yaml
     set:

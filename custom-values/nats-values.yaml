@@ -14,8 +14,9 @@ config:
         storageClassName: premium-rwo
     memoryStore:
       enabled: true
-      # CACHE_EVENTS reserves 128 MiB per partition in memoryStore. Raise maxSize
-      # to 4Gi-8Gi (and container memory to 8Gi-16Gi) when app.streamPartitionCount >= 8.
+      # Hermetiq 1.2.1 and earlier reserve 128 MiB per partition here for
+      # CACHE_EVENTS. With app.streamPartitionCount >= 8, raise maxSize to
+      # 4Gi-8Gi for them, and container memory to 8Gi-16Gi.
       maxSize: 1Gi
   merge:
     max_payload: << 16MB >>

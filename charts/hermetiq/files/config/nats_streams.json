@@ -18,15 +18,6 @@
   "raw": {
     "consumer": { "maxDeliver": 8, "ackWait": "120s", "maxAckPending": 4000, "maxWaiting": 1024, "maxRequestBatch": 500, "maxRequestExpires": "2s", "batchSize": 500, "fetchMaxWait": "2s" }
   },
-  "cache": {
-    "enabled": true,
-    "streamName": "CACHE_EVENTS",
-    "dlqStreamName": "CACHE_DLQ_STREAM",
-    "subjectPrefix": "cache",
-    "stream": { "maxAge": "5m", "maxBytes": 134217728, "storage": "memory", "replicas": 1, "duplicates": "30s" },
-    "dlq": { "maxAge": "24h" },
-    "consumer": { "maxDeliver": 5, "ackWait": "60s", "maxAckPending": 4000, "maxWaiting": 1024, "maxRequestBatch": 1000, "maxRequestExpires": "1s", "batchSize": 1000, "fetchMaxWait": "1s" }
-  },
   "cacheEnrich": {
     "streamName": "CACHE_ENRICH",
     "dlqStreamName": "CACHE_ENRICH_DLQ_STREAM",
