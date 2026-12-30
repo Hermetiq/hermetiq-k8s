@@ -122,7 +122,9 @@ A key stops working when it expires, when it is revoked, or when its owner is
 suspended or loses the Builder role. Build events refuse it within 15 seconds,
 and the cache and remote execution within about 75 seconds.
 
-A project admin can turn off keys for one project in **Project Settings**.
+A project admin can turn off keys for one project in **Project Settings**. For a
+project declared in `bootstrap.projectSettings`, set `"apiKeysEnabled": false`
+in its file instead.
 `apiKeys.enabled: false` turns them off everywhere.
 
 ## What a key can do

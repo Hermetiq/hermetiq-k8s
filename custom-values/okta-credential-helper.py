@@ -328,22 +328,38 @@ def login_browser():
     print(f"Okta sign-in saved to {path}", file=sys.stderr)
 
 
+def environment_api_key():
+    api_key = os.environ.get("HERMETIQ_API_KEY", "").strip()
+    # Never fall back from a bad key: the job would use another credential.
+    if api_key and not API_KEY.fullmatch(api_key):
+        raise HelperError("HERMETIQ_API_KEY isn't a complete Hermetiq API key; copy the whole key, which starts with hmq_")
+    return api_key
+
+
+def print_api_key(api_key):
+    json.dump({"headers": {"x-hermetiq-api-key": [api_key]}}, sys.stdout)
+    sys.stdout.write("\n")
+
+
 def get():
+    raw = sys.stdin.buffer.read()
+    if not raw.strip():
+        # A script that uploads to Hermetiq may give no URI. Only a key answers that.
+        api_key = environment_api_key()
+        if api_key:
+            print_api_key(api_key)
+            return
     try:
-        request = json.load(sys.stdin)
+        request = json.loads(raw)
     except (ValueError, TypeError):
         raise HelperError("Bazel sent invalid credential-helper JSON") from None
     uri_value = request.get("uri") if isinstance(request, dict) else None
     uri = urlparse(uri_value) if isinstance(uri_value, str) else None
     if uri is None or uri.scheme not in ("grpcs", "https") or uri.hostname not in ALLOWED_HOSTS:
         raise HelperError("This helper only provides credentials for the hosts in ALLOWED_HOSTS")
-    api_key = os.environ.get("HERMETIQ_API_KEY", "").strip()
+    api_key = environment_api_key()
     if api_key:
-        # Never fall back from a bad key: the job would use another credential.
-        if not API_KEY.fullmatch(api_key):
-            raise HelperError("HERMETIQ_API_KEY isn't a complete Hermetiq API key; copy the whole key, which starts with hmq_")
-        json.dump({"headers": {"x-hermetiq-api-key": [api_key]}}, sys.stdout)
-        sys.stdout.write("\n")
+        print_api_key(api_key)
         return
     path = credential_path()
     with credential_lock(path):

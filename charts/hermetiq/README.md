@@ -1080,6 +1080,7 @@ certificate, bucket and Secret key with your installation's values:
 | `cacheEventsEnabled` | Has no effect from Hermetiq 1.3.0. Still accepted, so existing files keep working |
 | `outputFilesEnabled` | Enable output files; default `false` |
 | `mcpEnabled` | Enable MCP access; default `true` |
+| `apiKeysEnabled` | Accept API keys for this project, where `apiKeys.enabled` is on; default `true`. Needs Hermetiq 1.3.0 |
 | `artifactStorage` | Artifact storage configuration; see the fields below |
 | `casClient` | CAS client configuration; see Client fields below |
 | `bytestreamClient` | ByteStream client configuration; see Client fields below |
