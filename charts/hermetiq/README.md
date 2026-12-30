@@ -1249,6 +1249,12 @@ queries for table names, sizes and current retention.
   it. Past a shorter table's retention, that build's page and the charts that
   read the table have no data from it. Keeping a table longer than
   `invocations` only stores rows whose build is gone.
+- **First cleanup:** it drops everything past the new limit in one transaction,
+  and writes to that table wait until it finishes. Builds keep running and their
+  events wait in NATS. Going from 30 to 7 days on `progresses`, which has hourly
+  partitions, paused live build logs for about 30 seconds in our test. On a busy
+  install, shorten it in steps, such as 21, 14, then 7, one maintenance run
+  apart.
 - **Undo:** removing a table from the list does not change its retention. Set
   it to the number of days you want instead. `helm rollback` runs no
   pre-upgrade hook, so it does not restore the old retention either.
