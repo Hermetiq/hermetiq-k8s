@@ -1,4 +1,4 @@
-Hermetiq 1.3.0 adds API keys for builds, and explains cache misses by the files and flags that caused them. Cache data now comes from a log that Bazel writes itself, so nothing has to sit between Bazel and the cache. You can also keep large tables for less time than the rest.
+Hermetiq 1.3.0 adds API keys for builds, and traces cache misses back to the files and flags that changed. Cache data now comes from a log that Bazel writes itself, so nothing has to sit between Bazel and the cache. You can also keep large tables for less time than the rest.
 
 | Chart | Version | Application version |
 |---|---:|---:|
@@ -16,9 +16,9 @@ A build can now use a Hermetiq API key instead of a token from your identity pro
 
 API keys are off by default. They also need Buildbarn chart 1.3.0 or later. See [API keys for builds](https://github.com/Hermetiq/hermetiq-k8s/blob/hermetiq-v1.3.0/docs/api-keys.md).
 
-### See what caused the cache misses
+### See where the cache misses started
 
-Hermetiq compares a build with an earlier one and traces its cache misses back to where they started: a source file, an external repository, an environment variable or a flag. You see the causes on the build's Cache tab, in Change Impact and in Compare Builds. The Cache tab now opens with the misses and suggests what to do about them.
+Hermetiq compares a build with an earlier one and traces its cache misses back to where they started: a source file, an external repository, an environment variable or a flag. The ranked list is on the build's Cache tab and in Change Impact, and Compare Builds shows it for any two builds. The Cache tab now opens with the misses and suggests what to do about them.
 
 ### Cache data without a proxy
 

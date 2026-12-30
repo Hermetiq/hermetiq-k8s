@@ -94,47 +94,58 @@ analytics indexes are built in a background Job after the upgrade. See
 
 ### Hermetiq chart
 
-Understand slow builds, cache misses, flaky tests, and remote execution costs
-with Bazel analytics running in your own cluster.
+**Your build got slow. Hermetiq knows why.** It takes apart every Bazel build you
+send it, down to the action, the worker and the header file that set off a
+thousand rebuilds. It all runs in your own cluster.
 
 **Try it in the cloud:** [Sign up for Hermetiq Cloud](https://dashboard.hermetiq.io/)
 to explore Hermetiq and Managed Buildbarn before deploying the Helm stack.
 
-- **Find the action behind a slow build.** Connect completed remote actions to
-  their invocations, with queue, input-fetch, execution, and upload timings
-  broken down by worker and platform.
-- **Investigate with AI.** The built-in MCP server lets assistants explore build
-  analytics, diagnose Buildbarn health, inspect Kubernetes deployments, and
-  analyze remote execution costs through OpenCost.
-- **Keep ingestion moving through CI peaks.** Partitioned NATS JetStream streams
-  distribute load while preserving each build's event order. Publisher
-  autoscaling and a dead-letter queue help handle spikes and isolate bad events.
-- **Automate routine data maintenance.** Helm hooks run schema migrations;
-  scheduled jobs maintain partitions, retention, and trend views. Optional
-  object storage keeps build logs out of the database.
-- **Connect your existing identity provider.** Shared OIDC configuration powers
-  dashboard SSO and authenticated Bazel uploads, with group-based admin access
-  and shared sessions for Grafana and Buildbarn Browser.
-- **Bring the analytics stack online together.** One Helm release wires the API,
-  dashboard, ingestion pipeline, and MCP server, with tailored Bazel setup
-  instructions and bundled Grafana dashboards. A 30-day trial is issued on first
-  boot when you provide a contact email.
+- **Hunt cache misses down to the source.** A hit rate tells you it hurts.
+  Hermetiq tells you where. Add one Bazel flag, and it tears through the
+  [compact execution log](charts/hermetiq/README.md#cache-event-analytics) of
+  every build, diffs it against the last good one, and chases generated files
+  back to where the change began: a source file, an external repository, an
+  environment variable or a flag. Thousands of misses collapse into a short
+  ranked list, with the actions and run time behind each entry.
+- **Put any two builds head to head.** Diff their execution logs and their Bazel
+  options side by side. "It was cached on my machine" is now a question with an
+  answer.
+- **Corner the action that's holding everyone up.** Follow every remote action
+  through queueing, input fetching, execution and upload, by worker and platform,
+  then see which ones sit on the critical path.
+- **Make every change answer for its build.** Change Impact holds the work CI
+  re-ran against what the change can actually reach in the build graph. An
+  expensive change and a cold cache can't pass for each other anymore.
+- **Put slow and flaky tests on notice.** Rank them by cost, track their timing
+  and failures over time, and slice by your own Bazel tags.
+- **Send in the owl.**
+  [Barn Owl](charts/hermetiq/README.md#barn-owl-ai-assistant), the optional AI
+  agent, investigates slow builds, failures and worker pools, and shows the
+  evidence behind its answers. Prefer your own assistant? The built-in MCP server
+  arms it with the same build, Buildbarn and cost data.
+- **Shrug off CI rush hour.** Partitioned NATS JetStream streams spread the load
+  and keep each build's events in order. The publisher scales with traffic, and a
+  dead-letter queue pulls bad events out of the way.
+- **Lock it down your way.** Your OIDC provider covers the dashboard, Grafana,
+  Buildbarn Browser and Bazel uploads, with group-based admin access. For CI
+  systems that can't get a token, turn on [API keys](docs/api-keys.md) for build
+  events, the remote cache and remote execution.
+- **Own your data.** Choose
+  [how long PostgreSQL keeps each large table](charts/hermetiq/README.md#retention-per-table),
+  keep build logs, execution logs and Change Impact data in your own bucket, and
+  send long-range trends to BigQuery or
+  [ClickHouse](charts/hermetiq/README.md#clickhouse-analytics-preview) (preview).
+- **One Helm release, the whole arsenal.** API, dashboard, ingestion, MCP server
+  and Grafana dashboards come up together, database migrations included, and each
+  project gets the exact Bazel settings to use. Provide a contact email to get a
+  30-day trial on first boot.
 
 ### Buildbarn chart
 
-Hermetiq's **Buildbarn Helm chart** gives Bazel a shared remote cache and
-execution backend, with storage and worker pools sized for your workloads.
+Give Bazel a shared remote cache and execution backend that keeps working while
+you upgrade it, lose a pod or drain a node.
 
-- **Deploy a coordinated build backend.** One chart configures the frontend,
-  scheduler, sharded storage, and Browser from a shared Jsonnet model, keeping
-  authentication, tracing, and service addresses aligned.
-- **Compile at full speed with persistent workers** (experimental). Stop paying
-  for a cold compiler on every remote action. Java, Kotlin and Scala compilers stay
-  warm from one action to the next, and from one build of a project to the next.
-  With warm compilers,
-  [Dagger's Kotlin tests](examples/dagger-persistent-workers.md) built in 3 minutes
-  instead of 28. One Bazel flag turns it on, and only actions that can benefit go to
-  the [persistent worker pools](charts/buildbarn/docs/persistent-workers.md).
 - **Lose a storage pod, not your builds.**
   [Storage high availability](docs/buildbarn-storage-high-availability.md) keeps two
   copies of every cached item by default, in different zones where possible. In tests, builds
@@ -145,9 +156,27 @@ execution backend, with storage and worker pools sized for your workloads.
   running actions to the new Pod. On a cluster with about 200 actions in flight, it
   took 2 to 4 seconds, and every action finished without a retry. A standby takes
   over when a node is drained, and queues and routing can change without a restart.
-- **Run upstream Buildbarn's images, or ours.** The chart defaults to Hermetiq's
-  signed builds of Buildbarn, which these three features need.
-  [Upstream's images](charts/buildbarn/README.md#images) run everything else.
+- **Compile at full speed with persistent workers** (experimental). Stop paying
+  for a cold compiler on every remote action. Java, Kotlin and Scala compilers stay
+  warm from one action to the next, and from one build of a project to the next.
+  With warm compilers,
+  [Dagger's Kotlin tests](examples/dagger-persistent-workers.md) built in 3 minutes
+  instead of 28. One Bazel flag turns it on, and only actions that can benefit go to
+  the [persistent worker pools](charts/buildbarn/docs/persistent-workers.md).
+- **Let the scheduler pick the worker size.** With small and large workers in one
+  queue, it learns from earlier runs where each action fits. A small action
+  doesn't tie up a large worker, and one that fails on a small worker is retried
+  on the largest.
+  [Background learning](docs/iscc-size-classes.md#background-learning) keeps
+  testing smaller sizes without making a build wait.
+- **Decide who can read, write and execute.** Verify your identity provider's
+  tokens, accept Hermetiq [API keys](docs/api-keys.md), or
+  [ask a service of your own](charts/buildbarn/README.md#authentication-with-your-own-service),
+  with separate rules for reading the cache, writing to it and running actions.
+- **Scale frontends for the work they carry.** Cache traffic and long-running
+  execution streams can
+  [scale separately](charts/buildbarn/README.md#frontend-autoscaling), and warm
+  frontend caches can stay up between builds.
 - **Run Docker-dependent tests remotely.** Optional Docker-in-Docker and Sysbox
   fleets support Testcontainers suites, with image preloading and registry
   mirrors to reduce startup overhead.
@@ -155,24 +184,39 @@ execution backend, with storage and worker pools sized for your workloads.
   local SSDs, or raw NVMe. Optional sizing checks catch invalid storage
   configurations before deployment.
 - **Catch cache problems early.** Cache-hit completeness checks verify that
-  outputs are available. Configurable expiry, storage health metrics, and
-  retention alerts help expose problems that disk-usage graphs miss.
-- **See execution in context.** The Completed Action Logger feeds remote-action
-  details into Hermetiq, and worker and storage metrics are scoped by namespace
-  so each team can track its own performance and cache health.
+  outputs are available. Storage health metrics and retention alerts expose
+  problems that disk-usage graphs miss.
+- **See every remote action in Hermetiq.** Workers report each action they
+  complete, and metrics are scoped by namespace, so each team can follow its own
+  performance and cache health.
+- **Run our images, or upstream's.** The chart defaults to Hermetiq's signed
+  builds of Buildbarn, which storage high availability, scheduler handover and
+  persistent workers need. [Upstream's images](charts/buildbarn/README.md#images)
+  run everything else.
 
 ### BB Worker Operator chart
 
-Define and manage Buildbarn worker pools as Kubernetes resources.
+Describe a worker pool in one Kubernetes resource, and let the operator run it,
+scale it and replace its workers. The [operator source](operators/bb-worker-operator/)
+is in this repository under Apache-2.0.
 
-- **Declare workers alongside your workloads.** Each `RbeWorker` describes a
-  pool; the operator maintains its worker Deployment, configuration, and KEDA
-  `ScaledObject` when autoscaling is enabled.
-- **Match capacity to the queue.** With KEDA, pools can scale from zero based on
-  queued work, keep a scheduled minimum with cron triggers, and use separate
-  small and large workers for size-class routing.
-- **Tailor each pool.** Configure runner images, resources, storage, and Pod
-  scheduling for different build environments and dedicated worker nodes.
+- **One resource per pool.** Each `RbeWorker` sets the runner image, resources,
+  storage and scheduling for one kind of build environment. The operator creates
+  the Deployment, the Buildbarn configuration and the KEDA `ScaledObject`.
+- **Pay for workers when there is work.** Pools can scale from zero as actions
+  queue up, keep a minimum during working hours, and mix small and large workers.
+  They [keep their size](charts/bb-worker-operator/README.md#when-metrics-stop-arriving)
+  when metrics stop arriving.
+- **Scale down without cutting off actions.** Opt-in
+  [scale-down protection](charts/bb-worker-operator/README.md#protect-busy-pods-during-scale-down)
+  removes idle workers first and keeps enough replicas for the busy ones.
+- **Replace a bad worker safely.** Ask for one pod to be
+  [drained and replaced](charts/bb-worker-operator/README.md#drain-and-replace-a-worker),
+  from Hermetiq's RBE Ops page or with `kubectl`. The operator stops new work,
+  lets running actions finish, and checks that the new worker is ready.
+- **Keep actions off the network.** One setting
+  [limits a pool's actions to localhost](charts/bb-worker-operator/README.md#action-networking-localhost-only),
+  so a test that quietly depends on the internet fails instead of passing by luck.
 - **Share pools, or reserve them for one tenant.** One setting makes a pool
   private. Another gives it
   [persistent workers](charts/bb-worker-operator/README.md#persistent-workers)
