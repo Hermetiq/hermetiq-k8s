@@ -75,18 +75,25 @@ For a worker operator release, use the inventory from the
 the runner network installer index digest for Linux amd64 and arm64. The
 `bb-worker-operator-vX.Y.Z` tag publishes the Helm chart separately.
 
+Starting with operator chart 1.2.0, prepare the chart and controller versions
+on `develop` with an empty source `image.digest`. After merging to `main`,
+tag the image first. Wait for the image build to sign and verify both images,
+then tag the chart on the same commit. The chart publisher resolves the
+controller tag, verifies that digest with `image-signing.pub` and pins it in
+the OCI package. A missing image or invalid signature stops publication.
+For a source install, set `image.digest` from the verified inventory.
+
 Every newly published chart includes a public `image-digests.yaml` inventory
 and pins its packaged default values to those digests. This covers optional
 default images too; upstream images and mirrors in the inventory are not
 automatically signed by Hermetiq's application release jobs.
 
-To prepare source pins after the application release has published, install
+To prepare Hermetiq source pins after the application release has published, install
 `crane` and Python's `PyYAML`, set the intended image tags in `values.yaml`, and
 run from this repository:
 
 ```sh
 python3 .buildkite/scripts/chart-image-digests.py --pin charts/hermetiq
-python3 .buildkite/scripts/chart-image-digests.py --pin charts/bb-worker-operator
 ```
 
 The command resolves every default image before editing values, preserves

@@ -76,20 +76,20 @@ Inspect this release's packaged documentation and defaults before editing the
 operator values:
 
 ```bash
-helm show readme oci://ghcr.io/hermetiq/bb-worker-operator --version 1.1.0
-helm show values oci://ghcr.io/hermetiq/bb-worker-operator --version 1.1.0
+helm show readme oci://ghcr.io/hermetiq/bb-worker-operator --version 1.2.0
+helm show values oci://ghcr.io/hermetiq/bb-worker-operator --version 1.2.0
 ```
 
 For a namespace-scoped install, set `rbac.mode=namespace` and
 `metrics.secure=false` in the values file. Have a cluster administrator apply
-the CRDs from the matching release tag. The pinned release below contains
-only `RbeWorker`. For [manual replacement](#drain-and-replace-a-worker),
-apply both CRDs from a chart that supports it.
+both CRDs from the matching release tag before installing or upgrading.
 
 ```bash
-kubectl apply --server-side -f \
-  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.1.0/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
-kubectl wait --for=condition=Established crd/rbeworkers.bb.hermetiq.com --timeout=60s
+crds=https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.2.0/charts/bb-worker-operator/crds
+kubectl apply --server-side -f "$crds/bb.hermetiq.com_rbeworkers.yaml" \
+  -f "$crds/bb.hermetiq.com_rbeworkerreplacements.yaml"
+kubectl wait --for=condition=Established --timeout=60s \
+  crd/rbeworkers.bb.hermetiq.com crd/rbeworkerreplacements.bb.hermetiq.com
 ```
 
 Then install the controller in the namespace:
@@ -97,23 +97,22 @@ Then install the controller in the namespace:
 ```bash
 helm upgrade --install --namespace hermetiq bb-worker-operator \
   oci://ghcr.io/hermetiq/bb-worker-operator \
-  --version 1.1.0 \
+  --version 1.2.0 \
   --skip-crds \
   --values bb-worker-operator-values.yaml
 ```
 
 See [RBAC Scope](#rbac-scope) for the remaining namespace-mode requirements.
 If the Helm installer can create cluster-scoped resources, the separate CRD
-step is optional: omit `--skip-crds` and Helm installs the CRD on the first
-install. For later upgrades, apply the updated CRD separately before upgrading
+step is optional: omit `--skip-crds` and Helm installs both CRDs on the first
+install. For later upgrades, apply both CRDs separately before upgrading
 the chart.
 
-Keep the CRD and controller image on the same release. Leave `image.tag` empty
-so the image follows the chart's `appVersion`: the CRD is what accepts a field
-and the controller is what acts on it, so a controller older than the CRD
-silently ignores fields it does not know.
+Keep both CRDs and the controller image on the same release. Leave
+`image.tag` empty so the image follows the chart's `appVersion`. An older
+controller can silently ignore fields that a newer CRD accepts.
 
-The default image is pinned to its SHA-256 manifest digest, and `image.digest`
+The published OCI chart pins the default image by SHA-256 digest. `image.digest`
 takes precedence over `image.tag`. If you override `image.tag`, also set
 `image.digest` to that image's digest, or clear it with
 `--set-string image.digest=`. See
@@ -122,7 +121,8 @@ takes precedence over `image.tag`. If you override `image.tag`, also set
 ## Verify
 
 ```bash
-kubectl wait --for=condition=Established crd/rbeworkers.bb.hermetiq.com --timeout=60s
+kubectl wait --for=condition=Established --timeout=60s \
+  crd/rbeworkers.bb.hermetiq.com crd/rbeworkerreplacements.bb.hermetiq.com
 kubectl -n hermetiq rollout status deployment/bb-worker-operator --timeout=120s
 kubectl -n hermetiq get rbeworkers
 ```
@@ -139,7 +139,7 @@ When `podDisruptionBudget.enabled=true`, the chart sets
 `unhealthyPodEvictionPolicy: AlwaysAllow`. Node drains can evict an unready
 operator Pod even when its healthy Pod budget is exhausted.
 
-Once the CRD is established and the operator Deployment is ready, continue with
+Once both CRDs are established and the operator Deployment is ready, continue with
 [installing Buildbarn and its worker pools](../../README.md#install-buildbarn-and-worker-pools).
 
 ## CRD Lifecycle
@@ -161,15 +161,6 @@ kubectl wait --for=condition=Established --timeout=60s \
   crd/rbeworkers.bb.hermetiq.com crd/rbeworkerreplacements.bb.hermetiq.com
 ```
 
-The following example applies only the `RbeWorker` CRD from release 1.1.0,
-which predates worker replacement.
-
-```bash
-kubectl apply --server-side -f \
-  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.1.0/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
-kubectl wait --for=condition=Established crd/rbeworkers.bb.hermetiq.com --timeout=60s
-```
-
 On a **first install**, Helm installs the packaged CRDs before the controller if you omit
 `--skip-crds` and the installer has cluster-wide permissions. The
 namespace-scoped path in [Install](#install) instead has a cluster administrator
@@ -182,11 +173,11 @@ If Helm created the CRD on the first install, `kubectl` can stop with a
 conflict against the `helm` field manager on `.spec.versions`. The new schema
 is meant to replace the old one, so run the same command again with
 `--force-conflicts` added.
-Keep the chart and CRD at the same version, and leave `image.tag` empty so the
+Keep the chart and CRDs at the same version, and leave `image.tag` empty so the
 controller follows the chart's `appVersion`. A newer CRD may accept fields
 that an older controller cannot act on.
 
-On **uninstall**, Helm leaves the CRD in place. Deleting that CRD also deletes
+On **uninstall**, Helm leaves both CRDs in place. Deleting the `RbeWorker` CRD deletes
 all `RbeWorker` objects in the cluster, so remove it only when you intend to
 retire the API and those worker pools.
 
@@ -221,15 +212,17 @@ kubectl -n hermetiq scale deployment/bb-worker-operator --replicas=0
 # 2. Delete the old CRD. This deletes existing RbeWorker objects too.
 kubectl delete crd rbeworkers.bb.hermetiq.com --wait=true --ignore-not-found
 
-# 3. Apply the CRD from the release you are installing, and wait for it.
-kubectl apply --server-side -f \
-  https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.1.0/charts/bb-worker-operator/crds/bb.hermetiq.com_rbeworkers.yaml
-kubectl wait --for=condition=Established crd/rbeworkers.bb.hermetiq.com --timeout=60s
+# 3. Apply both CRDs from the release you are installing, and wait for them.
+crds=https://raw.githubusercontent.com/Hermetiq/hermetiq-k8s/bb-worker-operator-v1.2.0/charts/bb-worker-operator/crds
+kubectl apply --server-side -f "$crds/bb.hermetiq.com_rbeworkers.yaml" \
+  -f "$crds/bb.hermetiq.com_rbeworkerreplacements.yaml"
+kubectl wait --for=condition=Established --timeout=60s \
+  crd/rbeworkers.bb.hermetiq.com crd/rbeworkerreplacements.bb.hermetiq.com
 
 # 4. Upgrade or restart the controller on the same release.
 helm upgrade --install --namespace hermetiq bb-worker-operator \
   oci://ghcr.io/hermetiq/bb-worker-operator \
-  --version 1.1.0 \
+  --version 1.2.0 \
   --skip-crds \
   --values bb-worker-operator-values.yaml
 ```
@@ -265,6 +258,13 @@ tracing, and diagnostics. The Buildbarn chart renders it as
 The generated configuration is written for the Buildbarn release in the same
 [supported chart bundle](https://github.com/Hermetiq/hermetiq-k8s#supported-chart-bundle),
 so run the operator with that Buildbarn chart.
+
+The default worker-local CAS index grows from 200 MiB to 1 GiB in 1.2.0.
+The blocks file defaults to 16 GiB. Check the volume and node capacity
+before upgrading. A persistent cache can start cold after an index resize.
+Use `spec.config.generated.casCache` to override `keyLocationMapSizeBytes`,
+`keyLocationMapMaximumGetAttempts` (16), `keyLocationMapMaximumPutAttempts`
+(64) or `blocksSizeBytes` per pool.
 
 ### Worker images
 
@@ -419,7 +419,7 @@ spec:
       commonConfigMapName: buildbarn-worker-config
       # Keep the pool's other generated settings here.
   images:
-    runnerInstaller: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-network-installer:v1.1.1-<upstream tag>
+    runnerInstaller: us-docker.pkg.dev/hermetiq-cloud/hermetiq-public/bb-runner-network-installer:v1.2.0-20261113T075319Z-f22e022
     # Keep the pool's existing runner image.
 ```
 
@@ -605,10 +605,8 @@ scaleDownProtection:
   # tlsSecretName: operator-scheduler-client
 ```
 
-Apply [both CRDs](#crd-lifecycle) and use an operator image that supports
-replacement before configuring the endpoint. The pinned v1.1.1 image
-predates it. For an unreleased build, set `image.tag` and the matching
-`image.digest`, or clear the digest. Allow the operator to reach TCP 8984.
+Apply [both CRDs](#crd-lifecycle) and upgrade to operator v1.2.0 or later
+before configuring the endpoint. Allow the operator to reach TCP 8984.
 For mutual TLS, supply a Secret in the operator namespace containing
 `ca.crt`, `tls.crt` and `tls.key`. The scheduler certificate must cover the
 configured host. Without a Secret the connection uses plaintext.
@@ -891,10 +889,7 @@ by default.
 
 #### Enable the operator
 
-Apply the [updated CRD](#crd-lifecycle) and use an operator image built with
-this feature. The pinned v1.1.1 image predates the new flags. When testing
-an unreleased image, set `image.tag` and its matching `image.digest`, or
-clear the digest to use the tag.
+Apply [both CRDs](#crd-lifecycle) and upgrade to operator v1.2.0 or later.
 
 Merge these operator chart values into your release. The example uses the
 scheduler in the operator's namespace and VictoriaMetrics.
@@ -1227,7 +1222,7 @@ see the result without changing anything, render against the cluster first:
 
 ```bash
 helm template bb-worker-operator oci://ghcr.io/hermetiq/bb-worker-operator \
-  --version 1.1.0 --namespace hermetiq --dry-run=server \
+  --version 1.2.0 --namespace hermetiq --dry-run=server \
   --values bb-worker-operator-values.yaml > /dev/null
 ```
 
@@ -1341,8 +1336,9 @@ the ClusterRole created by `rbac.metricsReader.create`. Use
 
 ## Local chart development
 
-OCI releases are the supported customer path. From the repository root,
-contributors can render the checked-out chart, including its CRD, with:
+The source chart uses the image tag unless you supply `image.digest`.
+Run these commands from the repository root to render both CRDs and the
+controller.
 
 ```bash
 helm lint ./charts/bb-worker-operator

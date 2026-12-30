@@ -186,7 +186,7 @@ Define and manage Buildbarn worker pools as Kubernetes resources.
 |---|---|
 | [`charts/hermetiq/`](charts/hermetiq/) | Hermetiq API, MCP server, BEP ingestion, dashboard, and database maintenance |
 | [`charts/buildbarn/`](charts/buildbarn/) | Buildbarn cache, remote execution, Browser, portal, storage, and routing |
-| [`charts/bb-worker-operator/`](charts/bb-worker-operator/) | Helm chart for the `RbeWorker` CRD and controller |
+| [`charts/bb-worker-operator/`](charts/bb-worker-operator/) | Helm chart for the controller and both worker CRDs |
 | [`operators/bb-worker-operator/`](operators/bb-worker-operator/) | Go controller, API types, runner network installer, and [development instructions](operators/bb-worker-operator/README.md#development) |
 | [`custom-values/`](custom-values/) | Starter overrides for the supported stack and its dependencies |
 | [`custom-values/rbeworkers/`](custom-values/rbeworkers/) | Sample `RbeWorker` pools to apply after Buildbarn |
@@ -260,7 +260,7 @@ defaults to cluster RBAC; for a namespace-scoped operator installation, set
 [Hermetiq RBAC settings](charts/hermetiq/README.md#serviceaccount-tokens-and-rbac)
 and [operator RBAC settings](charts/bb-worker-operator/README.md#rbac-scope).
 For a namespace-scoped operator installation, a cluster administrator must
-install its CRD separately.
+install both operator CRDs separately.
 
 Verify the basics before starting:
 
@@ -281,7 +281,7 @@ This guide uses the following chart bundle:
 |---|--------------:|--------------------:|
 | Hermetiq |       `1.2.1` |             `1.2.1` |
 | Buildbarn |       `1.2.1` |     `v1.2.1-beta.2` |
-| BB Worker Operator |       `1.1.0` |            `v1.1.1` |
+| BB Worker Operator |       `1.2.0` |            `v1.2.0` |
 
 Buildbarn `v1.2.1-beta.2` is built from Hermetiq's forks of
 [bb-remote-execution](https://github.com/Hermetiq/bb-remote-execution) and
@@ -492,7 +492,7 @@ installation command.
 ### Install the worker operator
 
 Follow the [worker operator install instructions](charts/bb-worker-operator/README.md#install),
-including its CRD and [RBAC scope](charts/bb-worker-operator/README.md#rbac-scope)
+including both CRDs and the [RBAC scope](charts/bb-worker-operator/README.md#rbac-scope)
 steps.
 
 ### Install Buildbarn and worker pools
@@ -664,7 +664,7 @@ When a new chart version is released:
    store's `size`, `storageClassName` or `backend` requires recreating the
    storage StatefulSet; see the
    [storage operations runbook](docs/buildbarn-storage-operations.md#recreate-the-storage-statefulset).
-4. Apply the BB Worker Operator CRD first, then upgrade the operator, Hermetiq,
+4. Apply both BB Worker Operator CRDs first, then upgrade the operator, Hermetiq,
    and Buildbarn using a tested version combination.
 5. Reuse the same custom values files, passed with `--values`, and verify
    every rollout before continuing. Do not use `--reuse-values` to change
@@ -695,6 +695,10 @@ install a key first; see [Licensing](docs/licensing.md). Upgrading Buildbarn to
 1.2.1 restarts every Buildbarn component once, for its new images and Go memory
 limits. Storage pods restart one at a time and keep their data. If your values
 pin image tags or digests from 1.2.0, remove them.
+
+**From BB Worker Operator 1.1.0 to 1.2.0.** [Apply both CRDs](charts/bb-worker-operator/README.md#crd-lifecycle)
+before upgrading. The default local CAS index grows from 200 MiB to 1 GiB.
+Check worker storage capacity and plan for generated-config pools to roll.
 
 Example defaults comparison:
 
