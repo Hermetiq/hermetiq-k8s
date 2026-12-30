@@ -76,7 +76,14 @@ cosign_key=""
 trap 'rm -rf "${chart_tmp}"; [ -z "${cosign_key}" ] || rm -f "${cosign_key}"' EXIT
 cp -R "${DIR}" "${chart_tmp}/${CHART}"
 echo "+++ :docker: resolve ${CHART} default image digests"
-/usr/bin/python3 .buildkite/scripts/chart-image-digests.py --pin "${chart_tmp}/${CHART}"
+# The operator image is released from the same main commit before the chart.
+# Verify the exact digest going into the package, even if the image tag exists
+# while the signing job is still running.
+pin_args=(--pin)
+if [[ "${CHART}" == bb-worker-operator ]]; then
+  pin_args+=(--verify-key image-signing.pub)
+fi
+/usr/bin/python3 .buildkite/scripts/chart-image-digests.py "${pin_args[@]}" "${chart_tmp}/${CHART}"
 
 # --- read publish secrets from Secret Manager --------------------------------
 echo "+++ :gcloud: read publish secrets"
