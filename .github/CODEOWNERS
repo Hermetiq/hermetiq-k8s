@@ -2,4 +2,4 @@
 # develop require a code-owner review, one of them must approve before a pull
 # request can merge.
 # Owners must have write access to the repository to count.
-*   @hermetiq/hermetiq-contractors
+*   @hermetiq/hermetiq-team
