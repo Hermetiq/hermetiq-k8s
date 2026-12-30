@@ -7,13 +7,13 @@ icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
 version: 1.3.0
-appVersion: "v1.2.2"
+appVersion: "v1.3.0"
 annotations:
   artifacthub.io/displayName: Buildbarn Helm Chart
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
     - kind: changed
-      description: "The storage, scheduler, worker and runner installer images default to Hermetiq's signed v1.2.2 release. Upgrading restarts the storage, scheduler, frontend and worker pods once"
+      description: "The storage, scheduler, worker and runner installer images default to Hermetiq's signed v1.3.0 release. Upgrading restarts the storage, scheduler, frontend and worker pods once"
     - kind: changed
       description: "Storage now keeps two copies of every item by default, so builds continue while a storage pod is down (storage.replication.enabled, now auto). The same disks keep items for about half as long, and upgrading restarts storage one pod at a time, each taking at least 40 seconds. It stays off with upstream Buildbarn images, one storage pod, storage in a separate release, in-cluster mTLS or conflicting overrides. An upgrade stops if an RbeWorker pins upstream's bb-worker image. Set false to keep one copy"
     - kind: changed
@@ -25,9 +25,11 @@ annotations:
     - kind: added
       description: "Buck2 actions that ask for a persistent worker now run in one, on pools with persistent workers turned on. Before v1.2.2 they ran as ordinary actions"
     - kind: fixed
-      description: "Scheduler handover no longer loses the state of running builds if the new scheduler loses its connection to the old one during the switch. Workers that are shutting down also get no new actions after a handover, once both schedulers run v1.2.2"
+      description: "Scheduler handover no longer loses the state of running builds if the new scheduler loses its connection to the old one during the switch. Workers that are shutting down also get no new actions after a handover, once both schedulers run v1.2.2 or later"
     - kind: fixed
       description: "On Linux, stopping a persistent worker also stops child processes that left its process group, and their memory counts toward the persistent worker memory limit. Input paths sent to a persistent worker are now relative to the action's working directory, as Bazel's worker protocol defines"
+    - kind: fixed
+      description: "A worker no longer hangs if something creates a directory inside a build directory that has just been deleted"
     - kind: added
       description: "Frontend autoscaling can now treat open execution streams separately from cache traffic. Use keda.frontend.prometheusTriggers to select signals and scaleDownStabilizationWindowSeconds to keep warm caches between builds. Existing scaling defaults are unchanged."
     - kind: fixed
