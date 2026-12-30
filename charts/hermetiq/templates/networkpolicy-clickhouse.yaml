@@ -1,0 +1,39 @@
+{{- /* Lets this release's pods (the schema Jobs, olap-ship, olap-parity and
+     the API) reach the ClickHouse server clickhouseCluster deploys over HTTP.
+     NetworkPolicies add up: the operator's own policy
+     (clickhouse.spec.networkPolicy) admits its traffic, and anything else,
+     such as metrics scraping on 9363, needs a policy of your own. */}}
+{{- $cluster := .Values.clickhouseCluster | default dict }}
+{{- if $cluster.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ printf "%s-clickhouse-clients" (include "hermetiq-core.clickhouseClusterName" .) }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "hermetiq-core.labels" . | nindent 4 }}
+    {{- include "hermetiq-core.componentLabel" (dict "component" "clickhouse") | nindent 4 }}
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- include "hermetiq-core.commonAnnotations" $ | nindent 4 }}
+  {{- end }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ printf "%s-clickhouse" (include "hermetiq-core.clickhouseClusterName" .) }}
+      clickhouse.com/role: clickhouse-server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ include "hermetiq-core.namespace" . }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ .Chart.Name }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - protocol: TCP
+          port: 8123
+{{- end }}

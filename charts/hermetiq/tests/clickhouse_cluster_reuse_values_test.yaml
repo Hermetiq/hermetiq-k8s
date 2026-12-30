@@ -1,0 +1,16 @@
+suite: clickhouseCluster missing from reused values
+templates:
+  - templates/validate.yaml
+values:
+  - ../ci-values/ci.yaml
+tests:
+  - it: refuses values without clickhouseCluster, as --reuse-values leaves them
+    set:
+      clickhouseCluster: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "clickhouseCluster.enabled is not set.*--reset-then-reuse-values"
+
+  - it: accepts the chart's default
+    asserts:
+      - notFailedTemplate: {}

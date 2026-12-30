@@ -494,6 +494,47 @@
         }
       }
     },
+    "clickhouseCluster": {
+      "type": "object",
+      "description": "Preview: the ClickHouse server for olap.clickhouse, deployed with ClickHouse's clickhouse-cluster-helm chart. clickhouse and keeper pass through to that chart; validate.yaml checks the settings olap.clickhouse depends on.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "clickhouse": {
+          "type": "object",
+          "properties": {
+            "meta": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              }
+            },
+            "spec": {
+              "type": "object"
+            }
+          }
+        },
+        "keeper": {
+          "type": "object",
+          "properties": {
+            "meta": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              }
+            },
+            "spec": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
     "redis": {
       "type": "object",
       "properties": {
