@@ -232,6 +232,9 @@ render instead of losing blobs.
   When that reaches a few thousand, raise `max_locks_per_transaction` to 256–512.
   The interval cannot change after the first install; see
   [Partition policy](../charts/hermetiq/README.md#partition-policy).
+- **Retention.** Disk use grows with the days each table keeps. To shrink only
+  the largest tables, on any upgrade, set
+  [`bootstrap.retentionPerTable`](../charts/hermetiq/README.md#retention-per-table).
 - **Build logs.** Store them in object storage (Google Cloud Storage, Azure Blob,
   or S3-compatible). In PostgreSQL they are most of the write load at high
   volume, and they are kept for `bootstrap.retentionDays` like the rest of the

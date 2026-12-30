@@ -15,6 +15,8 @@ annotations:
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
     - kind: added
+      description: "bootstrap.retentionPerTable sets how many days PostgreSQL keeps single analytics tables, such as targets or remote_actions, on install and on every upgrade. Needs application images 1.2.2 or later"
+    - kind: added
       description: "Preview: optionally deploy the ClickHouse server for ClickHouse analytics through the ClickHouse Operator (clickhouseCluster), and connect Hermetiq to it. Upgrades with --reuse-values stop with an error unless clickhouseCluster.enabled is set; use --reset-then-reuse-values"
     - kind: added
       description: "With RBE Ops and fleet reads enabled, the existing API service account can submit and read worker replacement requests by default. Review shared account access or set rbe.workerReplacement.enabled=false before upgrading."

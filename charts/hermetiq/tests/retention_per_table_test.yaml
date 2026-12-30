@@ -1,0 +1,242 @@
+suite: Retention per table
+templates:
+  - templates/job-schema-bootstrap.yaml
+  - templates/validate.yaml
+values:
+  - ../ci-values/ci.yaml
+set:
+  images.bepNats.bootstrapTag: v1.2.2
+tests:
+  - it: passes no override by default, so older images keep working
+    set:
+      images.bepNats.bootstrapTag: v1.2.1
+    template: templates/job-schema-bootstrap.yaml
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: --retention-table
+
+  - it: renders when an upgrade reuses values from before the setting existed
+    set:
+      images.bepNats.bootstrapTag: v1.2.1
+      bootstrap.retentionPerTable: null
+    template: templates/job-schema-bootstrap.yaml
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: --retention-table
+
+  - it: passes each listed table to the bootstrap Job
+    set:
+      bootstrap.retentionPerTable:
+        targets: 7
+        target_ledger: 7
+        remote_actions: 15
+    template: templates/job-schema-bootstrap.yaml
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '--retention-days=30 \\\n\s*--retention-table=remote_actions=15 \\\n\s*--retention-table=target_ledger=7 \\\n\s*--retention-table=targets=7 \\\n\s*--premake=30 \\\n'
+
+  - it: refuses an image without the flag
+    set:
+      images.bepNats.bootstrapTag: v1.2.1
+      bootstrap.retentionPerTable.targets: 7
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable needs application images 1.2.2 or later (dbadmin migrate-bootstrap --retention-table); images.bepNats.bootstrapTag=v1.2.1 is older"
+
+  - it: refuses less than the API's PostgreSQL window while it reads BigQuery
+    set:
+      olap.bigquery.enabled: true
+      olap.bigquery.project: acme-analytics
+      olap.bigquery.dataset: hermetiq
+      olap.bigquery.location: us-central1
+      olap.cdc.publicationPrefix: hqtest
+      bootstrap.retentionPerTable:
+        targets: 6
+        target_ledger: 6
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable.target_ledger must be at least 7 days with BigQuery or ClickHouse analytics: the API still reads the newest 6 days from PostgreSQL and does not start with less"
+
+  - it: allows short build logs while the API reads BigQuery
+    set:
+      olap.bigquery.enabled: true
+      olap.bigquery.project: acme-analytics
+      olap.bigquery.dataset: hermetiq
+      olap.bigquery.location: us-central1
+      olap.cdc.publicationPrefix: hqtest
+      bootstrap.retentionPerTable:
+        progresses: 2
+        targets: 7
+        target_ledger: 7
+    template: templates/job-schema-bootstrap.yaml
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: --retention-table=progresses=2
+
+  - it: refuses targets without target_ledger
+    set:
+      bootstrap.retentionPerTable:
+        targets: 7
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable must list targets, target_ledger together, with the same number of days: Hermetiq reads them as one, and would show partly deleted data as complete"
+
+  - it: refuses targets and target_ledger with different days
+    set:
+      bootstrap.retentionPerTable:
+        targets: 7
+        target_ledger: 15
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable must list targets, target_ledger together, with the same number of days: Hermetiq reads them as one, and would show partly deleted data as complete"
+
+  - it: refuses tests alone, which would hide the failures of older builds
+    set:
+      bootstrap.retentionPerTable:
+        tests: 7
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable must list tests, test_summaries, test_ledger, test_tags together, with the same number of days: Hermetiq reads them as one, and would show partly deleted data as complete"
+
+  - it: refuses test results without their tags
+    set:
+      bootstrap.retentionPerTable:
+        tests: 7
+        test_summaries: 7
+        test_ledger: 7
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable must list tests, test_summaries, test_ledger, test_tags together, with the same number of days: Hermetiq reads them as one, and would show partly deleted data as complete"
+
+  - it: refuses part of the cache rollups
+    set:
+      bootstrap.retentionPerTable:
+        cache_invocation_rollups: 7
+        cache_mnemonic_rollups: 7
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable must list cache_event_rollups, cache_invocation_rollups, cache_mnemonic_rollups together, with the same number of days: Hermetiq reads them as one, and would show partly deleted data as complete"
+
+  - it: refuses change impact tables shorter than invocations
+    set:
+      bootstrap.retentionPerTable:
+        target_graph_impacts: 7
+        target_graph_test_findings: 7
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable must list invocations, target_graph_impacts, target_graph_test_findings, olap_shipped together, with the same number of days: Hermetiq reads them as one, and would show partly deleted data as complete"
+
+  - it: refuses invocations that outlast olap_shipped
+    set:
+      bootstrap.retentionPerTable:
+        invocations: 45
+        target_graph_impacts: 45
+        target_graph_test_findings: 45
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable must list invocations, target_graph_impacts, target_graph_test_findings, olap_shipped together, with the same number of days: Hermetiq reads them as one, and would show partly deleted data as complete"
+
+  - it: refuses the internal table action_processed_messages
+    set:
+      bootstrap.retentionPerTable:
+        action_processed_messages: 7
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable.action_processed_messages cannot be set: Hermetiq uses this table to track its own work, not to store build data"
+
+  - it: refuses the internal table cache_processed_batches
+    set:
+      bootstrap.retentionPerTable:
+        cache_processed_batches: 7
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable.cache_processed_batches cannot be set: Hermetiq uses this table to track its own work, not to store build data"
+
+  - it: refuses the internal table invocation_liveness
+    set:
+      bootstrap.retentionPerTable:
+        invocation_liveness: 7
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable.invocation_liveness cannot be set: Hermetiq uses this table to track its own work, not to store build data"
+
+  - it: refuses the internal table target_trend_folded
+    set:
+      bootstrap.retentionPerTable:
+        target_trend_folded: 7
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable.target_trend_folded cannot be set: Hermetiq uses this table to track its own work, not to store build data"
+
+  - it: refuses the internal table test_tags_resolved
+    set:
+      bootstrap.retentionPerTable:
+        test_tags_resolved: 7
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable.test_tags_resolved cannot be set: Hermetiq uses this table to track its own work, not to store build data"
+
+  - it: refuses the internal table test_trend_folded
+    set:
+      bootstrap.retentionPerTable:
+        test_trend_folded: 7
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable.test_trend_folded cannot be set: Hermetiq uses this table to track its own work, not to store build data"
+
+  - it: refuses less than the PostgreSQL window before ClickHouse serves reads
+    set:
+      images.bepNats.apiTag: v1.2.2
+      olap.clickhouse:
+        enabled: true
+        serveReads: false
+        url: http://clickhouse.analytics:8123
+        password:
+          existingSecret: clickhouse-writer
+      bootstrap.retentionPerTable:
+        cache_events: 3
+    asserts:
+      - template: templates/validate.yaml
+        failedTemplate:
+          errorMessage: "bootstrap.retentionPerTable.cache_events must be at least 7 days with BigQuery or ClickHouse analytics: the API still reads the newest 6 days from PostgreSQL and does not start with less"
+
+  - it: accepts every group listed whole
+    set:
+      bootstrap.retentionPerTable:
+        targets: 7
+        target_ledger: 7
+        tests: 10
+        test_summaries: 10
+        test_ledger: 10
+        test_tags: 10
+        cache_event_rollups: 14
+        cache_invocation_rollups: 14
+        cache_mnemonic_rollups: 14
+        invocations: 45
+        target_graph_impacts: 45
+        target_graph_test_findings: 45
+        olap_shipped: 45
+    template: templates/job-schema-bootstrap.yaml
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: --retention-table=olap_shipped=45
