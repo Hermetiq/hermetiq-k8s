@@ -6,32 +6,18 @@ home: https://www.hermetiq.com
 icon: https://www.hermetiq.com/logo.png
 sources:
   - https://github.com/Hermetiq/hermetiq-k8s
-version: 1.2.1
-appVersion: "v1.2.1-beta.2"
+version: 1.2.2
+appVersion: "v1.2.2"
 annotations:
   artifacthub.io/displayName: Buildbarn Helm Chart
   artifacthub.io/license: Apache-2.0
   artifacthub.io/changes: |
+    - kind: changed
+      description: "The storage, scheduler, worker and runner installer images default to Hermetiq's signed v1.2.2 release, with fixes for persistent workers and scheduler handover. Upgrading restarts the storage, scheduler, frontend and worker pods once"
     - kind: added
       description: "Frontend autoscaling can now treat open execution streams separately from cache traffic. Use keda.frontend.prometheusTriggers to select signals and scaleDownStabilizationWindowSeconds to keep warm caches between builds. Existing scaling defaults are unchanged."
-    - kind: changed
-      description: "The storage, scheduler, worker and runner installer images default to Hermetiq's signed v1.2.1-beta.2 release. If you alert on the eviction metrics of remote authenticators or authorizers, their label values are now RemoteAuthenticator and RemoteAuthorizer"
-    - kind: added
-      description: "Experimental: persistentWorkers.pools gives a container image, or any other platform, a persistent worker pool of its own, so its compiles run in the image they ask for. Other platforms keep using the shared pool. It needs bb-scheduler v1.2.1-beta.2 or later"
-    - kind: added
-      description: "scheduler.sizeClassAnalysis.maximumQueuedBackgroundLearningOperations, off by default, lets the scheduler run an action again on a smaller size class to learn whether it fits there. These runs use slots on the smaller class and count toward its autoscaling. backgroundLearningOperationPriority sets their priority, and each predeclared queue can override both"
-    - kind: changed
-      description: "scheduler.configurationReloadInterval defaults to auto, which is 30s with Hermetiq's scheduler image, so adding a queue or changing the action router no longer restarts the scheduler. It stays off with upstream's image. Set it to \"\" to turn it off"
-    - kind: changed
-      description: "scheduler.handover.coordinator.image defaults to Hermetiq's public bb-scheduler-coordinator image, v1.2.1, so scheduler handover no longer needs an image from Hermetiq support. If you override its tag, set or clear its digest too"
-    - kind: fixed
-      description: "Every Go container gets a GOMEMLIMIT of 90% of its memory limit, so that it is less likely to be OOMKilled. goMemLimitPercent changes the percentage and 0 turns it off; a GOMEMLIMIT in a component's env wins. This restarts every Buildbarn component once"
     - kind: fixed
       description: "With gateway.policies=kgateway, a remote execution or cache call that sends no data for 5 minutes, such as a long action, is no longer cut off. Routes with a 0s request timeout now get no stream idle timeout, as on Envoy Gateway"
-    - kind: security
-      description: "browser.oauth2Proxy defaults to oauth2-proxy v7.15.6, which fixes authentication bypasses in settings the chart doesn't use by default, such as skip-auth routes and trusted IPs"
-    - kind: security
-      description: "The optional frontend.grpcCacheProxy sidecar defaults to grpc-cache-proxy v1.2.1, with patched dependencies. It also stops accepting a service account token as soon as the token expires"
     - kind: added
       description: "frontend.remoteAuthentication, off by default, authenticates clients through a gRPC service you run, using Buildbarn's remote authentication policy. Your service sees the request headers you list, and Buildbarn's authorizers use the metadata it returns"
     - kind: fixed
