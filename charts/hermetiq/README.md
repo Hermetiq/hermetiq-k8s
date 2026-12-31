@@ -2945,10 +2945,10 @@ apiKeys:
   enabled: true
 ```
 
-Use a chart and application images that support the Builder default. Version
-1.3.0 rejects it. Keep publisher enforcement enabled so project and credential
-scopes still apply. Builder grants no administrative permissions. Assign
-`admin` separately for project administration.
+The Builder default needs application images 1.3.1 or later, and the chart
+refuses older API and publisher image tags. Keep publisher enforcement enabled
+so project and credential scopes still apply. Builder grants no administrative
+permissions. Assign `admin` separately for project administration.
 
 If you only want to skip the publisher's permission checks, the following
 override is available from chart `1.0.1`. It does not grant the Builder role
@@ -3011,6 +3011,8 @@ membership, and **Add member** to assign a role to an existing principal.
 and the role-permission reference. Installation-managed grants remain in the
 Helm `authorization` values. The default role and group grants do not create
 direct memberships. Removing a direct membership leaves those grants in place.
+Removing it, or lowering it to Viewer, deletes that person's API keys and other
+build credentials for the project, even if they stay a Builder another way.
 
 For personal API keys, Hermetiq checks the Builder default, direct roles and
 SCIM-backed grants. A Builder role obtained only through JWT groups can publish

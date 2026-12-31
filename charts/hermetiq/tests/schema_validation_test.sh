@@ -109,7 +109,8 @@ expect_schema_failure 'publisher.jwks.refreshInterval="eventually"' \
   "refreshInterval.*(pattern|match)"
 expect_schema_failure 'publisher.jwks.principalKind="machine"' \
   "principalKind.*(one of|enum)"
-expect_schema_success --set-json 'authorization.defaultAccess="builder"'
+expect_schema_success --set-json 'authorization.defaultAccess="builder"' \
+  --set-json 'images.bepNats.apiTag="v1.3.1"' --set-json 'images.bepNats.pubTag="v1.3.1"'
 expect_schema_failure 'authorization.defaultAccess="admin"' \
   "defaultAccess.*(one of|enum)"
 expect_schema_failure 'authorization.groupBindings=[{"projectId":"p","issuer":"https://issuer.example","group":"engineers","roles":["owner"]}]' \

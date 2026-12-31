@@ -117,13 +117,14 @@ personal keys because Hermetiq cannot check that group when a key is used.
 To let **every authenticated user** create their own keys for **every project**
 that allows them, set `authorization.defaultAccess: builder` alongside
 `apiKeys.enabled: true`. This also grants publishing, cache writes and ConfigSet
-editing. Viewer remains the default. The Builder setting requires a compatible
-chart and application images. Version 1.3.0 rejects it. Service accounts still
-need explicit grants.
+editing. Viewer remains the default. The Builder setting needs application
+images 1.3.1 or later. Service accounts still need explicit grants.
 
-Removing a direct role or group membership leaves the default role in place.
-To stop a specific user from using keys while the Builder default applies,
-revoke their keys and suspend their access.
+Removing someone's direct role, or lowering it to Viewer, deletes their keys for
+that project. If the default is `builder`, they stay a Builder and can create new
+keys. Removing them from a group doesn't delete keys, and with a Builder default
+those keys keep working. To stop a specific user from using keys while the
+Builder default applies, suspend their access and revoke their keys.
 
 Turning on API keys also adds service accounts to each project's Users page.
 Their keys keep working when the person who created them leaves.

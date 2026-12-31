@@ -188,8 +188,7 @@ Check the effective `authorization.defaultAccess` after applying identity
 overlays. The chart defaults to `viewer`. Only set `builder` if every authenticated
 human should have Builder in every project. With `apiKeys.enabled: true`, this
 allows personal keys wherever the project permits them. Keep publisher
-enforcement enabled. Verify the chart and application images support the
-Builder default before using it (1.3.0 rejects it).
+enforcement enabled. The Builder default needs application images 1.3.1 or later.
 
 Minimum values to set explicitly in `hermetiq-values.yaml`:
 

@@ -410,6 +410,11 @@
 {{- end -}}
 {{- include "hermetiq-core.validateOauth2Admission" . -}}
 {{- include "hermetiq-core.validateAuthorizationImages" . -}}
+{{- if eq .Values.authorization.defaultAccess "builder" -}}
+  {{- range $field := list "apiTag" "pubTag" -}}
+    {{- include "hermetiq-core.validateOlapImage" (dict "tag" (index $.Values.images.bepNats $field) "field" (printf "images.bepNats.%s" $field) "feature" "authorization.defaultAccess=builder" "minimum" "1.3.1" "reason" " (older ones stop at startup)") -}}
+  {{- end -}}
+{{- end -}}
 
 {{- range $workload := list "api" "publisher" "subscriber" "bootstrap" -}}
   {{- if hasKey ((index $.Values $workload).env | default dict) "RPC_GOOGLE_ID_TOKEN_TARGETS" -}}
