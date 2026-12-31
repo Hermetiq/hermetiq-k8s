@@ -14,6 +14,24 @@ tests:
           path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "ENFORCE_PUB_AUTHZ")].value
           value: "true"
 
+  - it: shares the opt-in Builder default with the API and publisher while enforcing scoped credentials
+    set:
+      authorization.defaultAccess: builder
+      apiKeys.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "PROJECT_AUTHORIZATION_CONFIG")].value
+          value: '{"defaultAccess":"builder","groupBindings":[],"instanceBindings":[],"mode":"enforced","serviceAccounts":[]}'
+        template: templates/deployment-api.yaml
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "PROJECT_AUTHORIZATION_CONFIG")].value
+          value: '{"defaultAccess":"builder","groupBindings":[],"instanceBindings":[],"mode":"enforced","serviceAccounts":[]}'
+        template: templates/deployment-publisher.yaml
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "ENFORCE_PUB_AUTHZ")].value
+          value: "true"
+        template: templates/deployment-publisher.yaml
+
   - it: rejects the removed publisher enforcement switch
     template: templates/validate.yaml
     set:

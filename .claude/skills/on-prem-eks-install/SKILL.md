@@ -177,6 +177,13 @@ moving on.
 
 ## 6. Hermetiq, the worker operator, Buildbarn and workers
 
+Check the effective `authorization.defaultAccess` after applying identity
+overlays. The chart defaults to `viewer`. Only set `builder` if every authenticated
+human should have Builder in every project. With `apiKeys.enabled: true`, this
+allows personal keys wherever the project permits them. Keep publisher
+enforcement enabled. Verify the chart and application images support the
+Builder default before using it (1.3.0 rejects it).
+
 Run the Hermetiq chart's pre-flight checks, then install, in this order:
 
 1. Hermetiq, with the identity overlay and `gateway-kgateway.yaml` last.

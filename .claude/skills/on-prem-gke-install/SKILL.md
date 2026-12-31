@@ -184,6 +184,13 @@ to omit this grant. For API-only access, configure the GKE Workload Identity bin
 for `<release>-rbe-api` before setting `rbe.workerReplacement.dedicatedServiceAccount: true`.
 See “Drain and replace a worker” in the Hermetiq chart README.
 
+Check the effective `authorization.defaultAccess` after applying identity
+overlays. The chart defaults to `viewer`. Only set `builder` if every authenticated
+human should have Builder in every project. With `apiKeys.enabled: true`, this
+allows personal keys wherever the project permits them. Keep publisher
+enforcement enabled. Verify the chart and application images support the
+Builder default before using it (1.3.0 rejects it).
+
 Minimum values to set explicitly in `hermetiq-values.yaml`:
 
 ```yaml

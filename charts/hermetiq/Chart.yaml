@@ -15,6 +15,8 @@ annotations:
       url: https://github.com/Hermetiq/hermetiq-k8s/blob/main/charts/hermetiq/SOFTWARE-LICENSE-AGREEMENT.md
   artifacthub.io/changes: |
     - kind: added
+      description: "Set authorization.defaultAccess to builder to let all authenticated users publish builds and create personal API keys where enabled. Viewer remains the default. Service accounts still need explicit grants."
+    - kind: added
       description: "apiKeys.enabled, off by default, lets projects use Hermetiq API keys for build events, the remote cache and remote execution, next to your identity provider's tokens. Needs application images 1.3.0 or later and Buildbarn chart 1.3.0 or later; see docs/api-keys.md"
     - kind: added
       description: "bootstrap.retentionPerTable sets how many days PostgreSQL keeps single analytics tables, such as targets or remote_actions, on install and on every upgrade. Needs application images 1.3.0 or later"

@@ -110,10 +110,20 @@ With bb_clientd, forward the key's header: see
 
 ## Who can have a key
 
-People need the Builder role in the project, given directly or through a
-directory (SCIM) group. Someone who is a Builder only through a group in their
-login token can't have a key, because Hermetiq isn't told when they leave the
-group. Give them a direct role, or use a service account's key.
+People need Builder or higher in the project. Grant the role directly or
+through a directory (SCIM) group. A group in a login token alone cannot grant
+personal keys because Hermetiq cannot check that group when a key is used.
+
+To let **every authenticated user** create their own keys for **every project**
+that allows them, set `authorization.defaultAccess: builder` alongside
+`apiKeys.enabled: true`. This also grants publishing, cache writes and ConfigSet
+editing. Viewer remains the default. The Builder setting requires a compatible
+chart and application images. Version 1.3.0 rejects it. Service accounts still
+need explicit grants.
+
+Removing a direct role or group membership leaves the default role in place.
+To stop a specific user from using keys while the Builder default applies,
+revoke their keys and suspend their access.
 
 Turning on API keys also adds service accounts to each project's Users page.
 Their keys keep working when the person who created them leaves.

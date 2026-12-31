@@ -2925,9 +2925,34 @@ publisher share the `authorization` policy through `PROJECT_AUTHORIZATION_CONFIG
 Configure grants and access defaults through the typed `authorization` values;
 workload environment maps cannot replace that policy.
 
-For on-prem installations where all authenticated users may publish BEP to all
-projects, set this override in your installation values (supported from chart
-`1.0.1`):
+`authorization.defaultAccess` sets the baseline for authenticated humans across
+**all projects**, including future projects. Service accounts still need explicit
+project roles.
+
+| Value | Access |
+| --- | --- |
+| `viewer` (default) | Read builds and the cache, and run remote execution. |
+| `builder` | All Viewer permissions plus publishing builds, writing the cache, editing ConfigSets and issuing build credentials. |
+| `none` | Access requires a separate grant. |
+
+To let everyone who signs in create their own [API keys](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/api-keys.md)
+in projects that allow keys, set both options in your installation values.
+
+```yaml
+authorization:
+  defaultAccess: builder
+apiKeys:
+  enabled: true
+```
+
+Use a chart and application images that support the Builder default. Version
+1.3.0 rejects it. Keep publisher enforcement enabled so project and credential
+scopes still apply. Builder grants no administrative permissions. Assign
+`admin` separately for project administration.
+
+If you only want to skip the publisher's permission checks, the following
+override is available from chart `1.0.1`. It does not grant the Builder role
+or allow users to create keys.
 
 ```yaml
 publisher:
@@ -2954,8 +2979,8 @@ default images support it. The chart keeps the policy enforced rather than
 switching the publisher to legacy authorization, which would also relax its
 query/project RPCs.
 
-Before installing, prepare memberships and issuer-qualified group and
-service-account grants. For example:
+For narrower access, keep Viewer as the baseline and grant Builder on a
+specific project to an issuer-qualified group and a service account.
 
 ```yaml
 authorization:
@@ -2976,28 +3001,20 @@ authorization:
       projectId: my-project
 ```
 
-`defaultAccess: viewer` is the default and grants automatic Viewer access to all
-projects for authenticated humans. Select `none` when access must come from
-explicit membership or group grants. Service accounts receive their explicit
-project roles instead of the human baseline. Roles are `viewer` (read builds and
-the cache, run remote execution), `builder` (also publish builds, write the cache, edit ConfigSets and
-issue build credentials) and `admin` (everything, including project
-administration); each includes the one before it. The API and publisher cache
-access decisions for 30 seconds, so membership changes and
-suspensions take effect within that window.
+The API and publisher cache access decisions for 30 seconds, so membership
+changes and suspensions take effect within that window.
 
 In the dashboard, **Users** shows direct project memberships in a table. Project
 administrators can use **Manage** to change a member's role or remove their direct
 membership, and **Add member** to assign a role to an existing principal.
 **Project Settings → Access** contains group bindings, effective access details,
 and the role-permission reference. Installation-managed grants remain in the
-Helm `authorization` values. A person admitted through a group or the default
-Viewer policy does not automatically appear as a direct member; removing a
-direct membership does not revoke access from those other sources.
+Helm `authorization` values. The default role and group grants do not create
+direct memberships. Removing a direct membership leaves those grants in place.
 
-Issuing Hermetiq build credentials requires direct membership or SCIM-backed
-grants. A Builder role obtained only through JWT groups can publish builds with
-an issuer-provided credential helper, but cannot issue Hermetiq build credentials.
+For personal API keys, Hermetiq checks the Builder default, direct roles and
+SCIM-backed grants. A Builder role obtained only through JWT groups can publish
+builds with an issuer-provided credential helper but cannot issue a key.
 
 Use the project's actual saved managed namespace and instance mapping; an empty
 `instancePrefix` is an explicit mapping choice, not an inferred default. Defining
@@ -3153,7 +3170,7 @@ The SCIM `userName` must equal the issuer's stable JWT subject (or configured st
 ID claim), never an email alias; `userIdPrefix` must match the JWT trust profile.
 Only the configured immutable group IDs are accepted. Each principal is limited to 128 SCIM group IDs and 6 KiB of serialized group IDs; an oversized mutation fails atomically with HTTP 413. `source: scim` bindings use
 current directory membership, while JWT bindings continue to use signed claims.
-Removing a group grant cannot remove access still provided by `defaultAccess: viewer`.
+Removing a group grant leaves the role provided by `authorization.defaultAccess` in place.
 
 The API reads its provisioning token at startup. To rotate it, update the Secret,
 change the nonsecret `api.scim.rolloutVersion` marker, complete the API rollout,

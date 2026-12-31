@@ -1644,9 +1644,9 @@ apiKeys:
 # Project authorization policy for API and publisher. Enforcement is enabled
 # by default; publisher.env.ENFORCE_PUB_AUTHZ controls publisher enforcement only.
 authorization:
-  # Authenticated humans may retain automatic Viewer access to every project.
-  # Service accounts receive only their explicit projectRoles.
-  # Roles: viewer, builder, admin (each includes the previous one).
+  # Baseline role for authenticated humans in every project: viewer, builder or none.
+  # Builder allows publishing, cache writes and personal API keys where enabled.
+  # Service accounts still need explicit projectRoles. Admin requires a separate grant.
   defaultAccess: viewer
   # Optional explicit installation-admin group trust; omit to retain the
   # legacy verified admin group. Once set, only these issuer/source pairs apply.
