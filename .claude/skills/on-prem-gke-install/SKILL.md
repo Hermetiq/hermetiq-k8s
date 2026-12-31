@@ -32,6 +32,11 @@ will otherwise cost 30+ minutes of debugging each.
 
 ## 1. Clone the right repo and branch
 
+If the user is keeping an existing remote cache, follow
+[Bring your own remote cache](../../../docs/bring-your-own-remote-cache.md)
+for the Hermetiq install and verification. Skip the Buildbarn, worker
+operator, worker pool and KEDA steps below.
+
 Charts and install docs are usually **unreleased PR branches** during
 testing, not the `main` branch or an `oci://` release. Use a `git worktree`
 per PR so this doesn't disturb other work on the same clone's `main`:
@@ -47,7 +52,7 @@ path; `<pr-worktree>` below means the worktree directory created here.
 
 For a released install, follow the repository README and use the pinned OCI
 charts at `oci://ghcr.io/hermetiq/`, at the versions in its "Supported chart
-bundle" table; the three charts are only supported together. Clone
+bundle" table. For the full stack, use the three versions together. Clone
 hermetiq-k8s at the Hermetiq chart's release tag from that table (for example
 `hermetiq-v1.2.1`, the first with this skill and `buildbarn-values-ha.yaml`)
 so the docs and starter values match. For an unreleased PR, use all three chart
