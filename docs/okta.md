@@ -176,9 +176,10 @@ path, so keep the helper inside the workspace.
   carry no valid token. Keep `api.mcpAuthDisabled` at `false`, as the example
   values do. Setting it to `true` does not turn MCP off; it lets every Pod
   that can reach the API use MCP as an administrator, without a token.
-- **CI.** These tokens belong to people. Give CI a service account's API key in
-  `HERMETIQ_API_KEY`, which this helper sends when it is set: see
-  [API keys](api-keys.md). Or give CI its own signing keys, as described in the
+- **CI.** These tokens belong to people. For a service account's
+  [API key](api-keys.md#create-and-use-a-key), use the current helper from
+  Quickstart with a private credential file. The standalone Okta script
+  cannot read that file. Or give CI its own signing keys, as described in the
   Hermetiq chart README's
   [Independent publisher signing keys](../charts/hermetiq/README.md#independent-publisher-signing-keys-and-rotation).
 

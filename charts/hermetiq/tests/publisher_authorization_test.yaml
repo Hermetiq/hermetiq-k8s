@@ -14,6 +14,46 @@ tests:
           path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "ENFORCE_PUB_AUTHZ")].value
           value: "true"
 
+  - it: shares the opt-in Builder default with the API and publisher while enforcing scoped credentials
+    set:
+      authorization.defaultAccess: builder
+      apiKeys.enabled: true
+      images.bepNats.apiTag: v1.3.1
+      images.bepNats.pubTag: v1.3.1
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "PROJECT_AUTHORIZATION_CONFIG")].value
+          value: '{"defaultAccess":"builder","groupBindings":[],"instanceBindings":[],"mode":"enforced","serviceAccounts":[]}'
+        template: templates/deployment-api.yaml
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "PROJECT_AUTHORIZATION_CONFIG")].value
+          value: '{"defaultAccess":"builder","groupBindings":[],"instanceBindings":[],"mode":"enforced","serviceAccounts":[]}'
+        template: templates/deployment-publisher.yaml
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "bep-nats")].env[?(@.name == "ENFORCE_PUB_AUTHZ")].value
+          value: "true"
+        template: templates/deployment-publisher.yaml
+
+  - it: refuses a Builder default with an API image that stops at startup
+    template: templates/validate.yaml
+    set:
+      authorization.defaultAccess: builder
+      images.bepNats.apiTag: v1.3.0
+      images.bepNats.pubTag: v1.3.1
+    asserts:
+      - failedTemplate:
+          errorMessage: authorization.defaultAccess=builder needs application images 1.3.1 or later (older ones stop at startup); images.bepNats.apiTag=v1.3.0 is older
+
+  - it: refuses a Builder default with a publisher image that stops at startup
+    template: templates/validate.yaml
+    set:
+      authorization.defaultAccess: builder
+      images.bepNats.apiTag: v1.3.1
+      images.bepNats.pubTag: v1.3.0
+    asserts:
+      - failedTemplate:
+          errorMessage: authorization.defaultAccess=builder needs application images 1.3.1 or later (older ones stop at startup); images.bepNats.pubTag=v1.3.0 is older
+
   - it: rejects the removed publisher enforcement switch
     template: templates/validate.yaml
     set:

@@ -189,6 +189,12 @@ to omit this grant. For API-only access, configure the GKE Workload Identity bin
 for `<release>-rbe-api` before setting `rbe.workerReplacement.dedicatedServiceAccount: true`.
 See “Drain and replace a worker” in the Hermetiq chart README.
 
+Check the effective `authorization.defaultAccess` after applying identity
+overlays. The chart defaults to `viewer`. Only set `builder` if every authenticated
+human should have Builder in every project. With `apiKeys.enabled: true`, this
+allows personal keys wherever the project permits them. Keep publisher
+enforcement enabled. The Builder default needs application images 1.3.1 or later.
+
 Minimum values to set explicitly in `hermetiq-values.yaml`:
 
 ```yaml
@@ -438,6 +444,18 @@ Verify the namespace, pod and method labels, a scrape interval of at most
 targets to the workload. See "Frontend autoscaling" in the Buildbarn README.
 
 ## 7. Run the RBE examples
+
+Check Quickstart for the selected project. With API keys enabled, a project
+admin can install and commit the secret-free helper once. An eligible Builder
+can create and copy a personal key once in Step 1. On older dashboards use
+**Users**. Set up service accounts for CI on **Users**. Follow
+`docs/api-keys.md` for storage and helper version checks. Never ask for a
+key or put it in Bazel's environment. Use **Organization setup** for the
+configured sign-in alternative.
+
+Follow `docs/bazel-client-settings.md` for Step 2's Python metadata script
+and grouped `hermetiq.bazelrc` or existing `.bazelrc`. Check the Buildbarn
+endpoint. Build reporting and remote caching alone do not exercise workers.
 
 Start with `examples/README.md` in `hermetiq-k8s`, then check every linked
 example and record pass/fail/why for

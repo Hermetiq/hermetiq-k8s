@@ -25,12 +25,34 @@ upload produces.
 
 ## Sample .bazelrc
 
-The dashboard's Quickstart page writes a `build:hermetiq` block for a project,
-with its real hosts and project ID. It also offers two files to commit next to
-it: the credential helper, `tools/hermetiq-credential-helper`, and the
-workspace status script, `tools/set-build-metadata.py`. Use Quickstart where
-you can. The samples below show the same settings for teams that keep their
-own `.bazelrc`.
+Open the project's **Quickstart** in the dashboard. Step 1 covers credentials.
+Where [API keys](api-keys.md#create-and-use-a-key) are enabled, the project
+admin can install the secret-free helper at `tools/hermetiq-credential-helper`
+once for the team. Otherwise follow your organization's sign-in instructions.
+
+In the updated Quickstart, **Step 2** works with either sign-in method.
+
+1. Download the Python 3.9+ metadata script to `tools/set-build-metadata.py`,
+   run `chmod +x tools/set-build-metadata.py` and commit it. Check for an
+   existing workspace status command before adding the generated block.
+2. **Use Buildbarn remote cache** is selected when the installation has a
+   cache endpoint. Clear it for build reporting only, for example if you
+   already use a different cache. Without a cache endpoint, Quickstart offers
+   reporting only.
+3. Keep **Use hermetiq.bazelrc** to save the file at the workspace root.
+   The default groups the settings under `--config=hermetiq`. Run a build
+   from the workspace root with the command Quickstart shows.
+
+```bash
+bazel --bazelrc=hermetiq.bazelrc build --config=hermetiq //...
+```
+
+Bazel still reads its default rc files first. To keep the settings in an
+existing file, select **Add to .bazelrc**, choose **Copy block** and append it
+to the workspace's `.bazelrc`. Omit `--bazelrc=hermetiq.bazelrc` in that case.
+If you ungroup the flags, omit `--config=hermetiq` with either file.
+
+The examples below show how to maintain the settings by hand.
 
 Replace `<project-id>` with the project ID and `<your-domain>` with the
 `hosts.domainBase` of the Hermetiq and Buildbarn charts. The samples assume
@@ -47,13 +69,15 @@ build:hermetiq --bes_backend=grpcs://bep.<your-domain>
 build:hermetiq --bes_results_url=https://dashboard.<your-domain>/build/
 build:hermetiq --bes_upload_mode=wait_for_upload_complete
 build:hermetiq --bes_timeout=600s
+build:hermetiq --show_progress_rate_limit=5
 build:hermetiq --credential_helper="bep.<your-domain>=%workspace%/tools/hermetiq-credential-helper"
 build:hermetiq --credential_helper="bb.<your-domain>=%workspace%/tools/hermetiq-credential-helper"
 
 # Build metadata: repository, branch, commit, role and build user
-build:hermetiq --workspace_status_command=tools/set-build-metadata.py
+build:hermetiq --workspace_status_command=$(pwd)/tools/set-build-metadata.py
 
 # Trace profiles with per-action detail
+build:hermetiq --generate_json_trace_profile
 build:hermetiq --experimental_profile_include_primary_output
 build:hermetiq --experimental_profile_include_target_label
 build:hermetiq --noslim_profile
@@ -70,10 +94,10 @@ build:hermetiq --grpc_keepalive_time=60s
 try-import %workspace%/user.bazelrc
 ```
 
-Bazel runs the workspace status command from the workspace root, so give its
-path relative to the root. Bazel does not expand `%workspace%` in that flag.
-Bazel keeps only the last `--workspace_status_command`; if the workspace
-already has one, combine the two scripts rather than replacing yours. See
+Bazel runs the workspace status command from the workspace root. The shell
+expands `$(pwd)` there. Bazel does not expand `%workspace%` in that flag.
+Bazel keeps only the last `--workspace_status_command`. If the workspace
+already has one, combine the two scripts before enabling this line. See
 [Build metadata](#build-metadata) for what the script reports and how to send
 the same keys without it.
 
@@ -90,14 +114,27 @@ fetch:ci --bes_backend=
 run:ci --bes_backend=
 ```
 
-Run the job's Bazel commands with `--config=ci`. The default credential helper
-reads the job's client ID and secret from the `HERMETIQ_M2M_CLIENT_ID` and
-`HERMETIQ_M2M_CLIENT_SECRET` environment variables; set them from the CI
-system's secret store. For Microsoft Entra ID, see
-[Developers and CI](entra-id.md#developers-and-ci). The workspace status
-script reads the Buildkite and GitHub Actions job variables itself, so it
-fills in the repository, branch, commit, CI job link and build URL on those
-systems.
+Run the job's Bazel commands with `--config=ci` when using the extra block
+above. For [API keys](api-keys.md#create-and-use-a-key), use a service
+account from **Users** and pass the path to its key in
+`HERMETIQ_CREDENTIAL_FILE`. Keep secrets out of Bazel's environment. For
+Microsoft Entra ID, see [Developers and CI](entra-id.md#developers-and-ci).
+The workspace status script reads the Buildkite and GitHub Actions job
+variables to report repository, branch, commit, CI job link and build URL.
+
+To group several invocations into one CI build, generate one UUID per job
+attempt and pass it as `--build_request_id` to each build and test. Reruns
+need a fresh UUID. This example uses Quickstart's default configuration and
+runs in one shell with `uuidgen` installed.
+
+```bash
+BUILD_ID=$(uuidgen) || exit 1
+bazel --bazelrc=hermetiq.bazelrc build --config=hermetiq //... --build_request_id="${BUILD_ID}"
+bazel --bazelrc=hermetiq.bazelrc test --config=hermetiq //... --build_request_id="${BUILD_ID}"
+```
+
+If your project groups builds by [build URL](#build-metadata), that setting
+determines how the dashboard groups invocations.
 
 [CI jobs](#ci-jobs) explains the upload mode, the timeout, the commands left
 out above, and what to do about exit codes 38 and 45.

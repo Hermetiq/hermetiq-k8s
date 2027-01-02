@@ -182,6 +182,12 @@ moving on.
 
 ## 6. Hermetiq, the worker operator, Buildbarn and workers
 
+Check the effective `authorization.defaultAccess` after applying identity
+overlays. The chart defaults to `viewer`. Only set `builder` if every authenticated
+human should have Builder in every project. With `apiKeys.enabled: true`, this
+allows personal keys wherever the project permits them. Keep publisher
+enforcement enabled. The Builder default needs application images 1.3.1 or later.
+
 Run the Hermetiq chart's pre-flight checks, then install, in this order:
 
 1. Hermetiq, with the identity overlay and `gateway-kgateway.yaml` last.
@@ -232,9 +238,19 @@ kubectl get hpa -A                       # targets show numbers, not <unknown>
 Before anyone changes DNS, rerun the step 4 `curl` against every load
 balancer address: each should now redirect (`302`) to the identity provider.
 
-Then sign in to the dashboard, download the credential helper from its
-getting-started page, and run a small remote build. Check that the build appears in the
-dashboard, that its log streams, and that the action ran on a worker Pod.
+Open the project's Quickstart. Where keys are enabled, have a project admin
+install and commit the secret-free helper once. An eligible Builder can then
+create and copy a personal key once in Step 1. On older dashboards use
+**Users**. Keep service account setup for CI on **Users**. Follow
+`docs/api-keys.md` for storage and helper version checks. Never ask for a
+key or put it in Bazel's environment. Use **Organization setup** for the
+configured sign-in alternative.
+
+Follow `docs/bazel-client-settings.md` for Step 2's Python metadata script
+and grouped `hermetiq.bazelrc` or existing `.bazelrc`. Check that the Buildbarn
+endpoint matches the installed frontend. Reporting alone will not exercise
+workers. Run a small build with remote execution configured and check that it
+appears in the dashboard, its log streams and an action ran on a worker Pod.
 
 ## 8. When something fails
 
