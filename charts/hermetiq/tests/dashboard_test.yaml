@@ -4,6 +4,23 @@ templates:
 values:
   - ../ci-values/ci.yaml
 tests:
+  - it: renews short-lived Cloudflare ID tokens and keeps dashboard sign-out local
+    values:
+      - ../../../custom-values/hermetiq-values-cloudflare.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "oauth2-proxy")].env[?(@.name == "OAUTH2_PROXY_SCOPE")].value
+          value: openid email profile offline_access
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "oauth2-proxy")].env[?(@.name == "OAUTH2_PROXY_COOKIE_REFRESH")].value
+          value: 4m
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "oauth2-proxy")].env[?(@.name == "OAUTH2_PROXY_SKIP_PROVIDER_BUTTON")].value
+          value: "false"
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "web-ui")].env[?(@.name == "REACT_APP_OAUTH2_LOGOUT_REDIRECT_URL")].value
+          value: /oauth2/sign_in
+
   - it: disables dashboard cost integration by default
     asserts:
       - equal:

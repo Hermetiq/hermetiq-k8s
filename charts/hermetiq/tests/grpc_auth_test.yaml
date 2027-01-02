@@ -6,6 +6,25 @@ templates:
 values:
   - ../ci-values/ci.yaml
 tests:
+  - it: verifies Cloudflare ID tokens with the web client's audience and issuer-specific keys
+    template: templates/deployment-api.yaml
+    values:
+      - ../../../custom-values/hermetiq-values-cloudflare.yaml
+    set:
+      api.jwt.audience: ""
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "GRPC_AUTH_ISSUER")].value
+          value: https://<team>.cloudflareaccess.com/cdn-cgi/access/sso/oidc/<client-id>
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "GRPC_AUTH_JWKS_URL")].value
+          value: https://<team>.cloudflareaccess.com/cdn-cgi/access/sso/oidc/<client-id>/jwks
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "api")].env[?(@.name == "GRPC_AUTH_AUDIENCE_CLIENT_ID")].valueFrom.secretKeyRef
+          value:
+            name: oauth2-proxy-client
+            key: OAUTH2_PROXY_CLIENT_ID
+
   - it: renders a complete chart-managed JWKS contract on both cores
     asserts:
       - equal:

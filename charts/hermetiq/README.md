@@ -112,6 +112,7 @@ How this README is organized:
 - [Authentication and SSO](#authentication-and-sso): OIDC, gRPC and MCP
   authentication, project access, CAL trust, sign-in
   - [OIDC provider](#oidc-provider)
+    - [Cloudflare Access](#cloudflare-access)
   - [gRPC authentication](#grpc-authentication)
   - [Independent publisher signing keys and rotation](#independent-publisher-signing-keys-and-rotation)
   - [Project access policy](#project-access-policy)
@@ -2806,6 +2807,47 @@ The issuer cannot supply the token audiences or the Buildbarn trust boundary.
 [gRPC authentication](#grpc-authentication) and
 [Completed Action Logger trust](#completed-action-logger-trust) cover those.
 
+#### Cloudflare Access
+
+For browser sign-in, create a [generic OIDC SaaS application in Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/saas-apps/generic-oidc-saas/).
+Use a confidential web client with authorization code, PKCE (`S256`) and
+refresh tokens enabled. Set an Access policy for the people who may sign in.
+Register the exact HTTPS callbacks for the UIs you expose, for example
+`https://dashboard.example.com/oauth2/callback`,
+`https://grafana.example.com/oauth2/callback` and
+`https://browser.example.com/oauth2/callback`.
+
+1. Copy [the Cloudflare values](https://github.com/Hermetiq/hermetiq-k8s/blob/main/custom-values/hermetiq-values-cloudflare.yaml)
+   and pass `-f hermetiq-values-cloudflare.yaml` after `-f hermetiq-values.yaml`.
+   Copy `issuer` and `jwks_uri` from the application's discovery document
+   to `oidc.issuerUrl` and `oidc.jwksUrl` respectively. Set
+   `emailDomains` to the permitted email domains.
+2. Put the web client ID, client secret and a generated cookie secret in
+   [the shared OAuth Secret](#dashboard-sign-in). With a single issuer, leave
+   `api.jwt.audience` empty so the API reads the web client ID from the Secret.
+   With [JWT profiles](#browser-authorization-and-independent-jwt-profiles),
+   use that ID as the browser audience and `sub` as the user ID.
+3. The example clears the starter's sample group grants. Preserve any real
+   grants on upgrades. If the ID token lacks groups, sign in once and use
+   verified subjects from this issuer in the [administrator roster](#optional-helm-managed-administrator-roster).
+   An email address alone doesn't identify an OIDC subject. Check [project access](#project-access-policy)
+   separately for users who need to create personal keys.
+4. For Bazel and CI, follow [API keys for builds](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/api-keys.md)
+   on both charts. For optional [MCP](#mcp-authentication), check the client's
+   registration and redirect requirements separately. A fixed public PKCE
+   client also needs a compatible signed access token for the MCP audience.
+   Keep MCP authentication enabled.
+
+**Verify renewal.** The dashboard API checks the ID token. It can expire in
+five minutes even when the access token lasts an hour. The example requests
+`offline_access` and refreshes on the next request after four minutes. Adjust
+the interval to your token lifetime. Start a fresh session, reload Build
+History after the original ID token expires and verify that builds load
+without a login prompt. If they don't, check for refresh-token issuance and
+a new ID token on renewal. Extending the cookie alone won't help.
+Sign out and check that the dashboard shows a sign-in button. This leaves
+the Cloudflare session and other applications signed in.
+
 ### gRPC authentication
 
 The API and the publisher run the same application process, `bep-nats`, and
@@ -3437,7 +3479,7 @@ Secret and share one sign-in session.
 | `oidcGroupsClaim` | empty | Claim oauth2-proxy reads groups from; falls back to `api.jwt.groupsClaim`, then `groups`. Set it explicitly with multiple JWT profiles. |
 | `whitelistDomains` | `[]` | Extra domains allowed as redirect targets (`OAUTH2_PROXY_WHITELIST_DOMAINS`). `.<hosts.domainBase>` is added automatically, so redirects to the dashboard, Browser, and Grafana work without configuration. |
 | `backendLogoutUrl` | empty | IdP logout URL to chain after oauth2-proxy clears its cookie |
-| `cookieExpire`, `cookieRefresh` | oauth2-proxy defaults | Session lifetime and refresh interval. Keep the refresh below the IdP's access-token lifetime for silent refresh. |
+| `cookieExpire`, `cookieRefresh` | oauth2-proxy defaults | Cookie lifetime and refresh interval. For silent renewal, request a refresh token and refresh before either the ID token or access token expires. The provider must renew the dashboard's ID token. |
 | `cookieDomains` | `[]` | Share a session across subdomains, for example `[".example.com"]` |
 | `env` | `{}` | Any other oauth2-proxy variable |
 
@@ -4054,10 +4096,11 @@ subscriber Deployments with the `rollout restart` command in
 [workload identity](#workload-identity).
 
 The identity or key needs `s3:ListBucket` on the bucket
-(`arn:aws:s3:::<bucket>`) and `s3:GetObject`, `s3:PutObject` and
-`s3:DeleteObject` on its objects (`arn:aws:s3:::<bucket>/<prefix>/*`, or
-`arn:aws:s3:::<bucket>/*` with no prefix). Delete is only used by the Project
-Settings connectivity test. A bucket encrypted with a customer-managed KMS
+(`arn:aws:s3:::<bucket>`) and `s3:GetObject` and `s3:PutObject` on its
+objects (`arn:aws:s3:::<bucket>/<prefix>/*`, or `arn:aws:s3:::<bucket>/*`
+with no prefix). Limit `s3:DeleteObject` to the Project Settings
+[connectivity probe](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/eks.md#progress-logs-in-s3).
+A bucket encrypted with a customer-managed KMS
 key also needs `kms:GenerateDataKey` and `kms:Decrypt` on that key.
 
 With an empty project prefix, the lifecycle rule's prefix is `progress/`, with
