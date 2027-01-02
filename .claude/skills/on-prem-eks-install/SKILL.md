@@ -34,9 +34,14 @@ resource; never use wildcards.
 
 ## 1. Pick the versions and get the docs
 
+If the user is keeping an existing remote cache, follow
+[Bring your own remote cache](../../../docs/bring-your-own-remote-cache.md)
+for the Hermetiq install and verification. Skip the Buildbarn, worker
+operator, worker pool and KEDA steps below.
+
 Use the released OCI charts at `oci://ghcr.io/hermetiq/` and the chart bundle
-in the README's "Supported chart bundle" table; the three charts are only
-supported together. Clone hermetiq-k8s at the Hermetiq chart's release tag
+in the README's "Supported chart bundle" table. For the full stack, use the
+three versions together. Clone hermetiq-k8s at the Hermetiq chart's release tag
 from that table (for example `hermetiq-v1.2.1`, the first with this skill,
 `docs/eks.md` and `buildbarn-values-ha.yaml`) so the docs and `custom-values/`
 match the charts.

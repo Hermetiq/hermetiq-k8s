@@ -236,6 +236,7 @@ is in this repository under Apache-2.0.
 | [`custom-values/rbeworkers/`](custom-values/rbeworkers/) | Sample `RbeWorker` pools to apply after Buildbarn |
 | [`examples/`](examples/) | Bazel integrations, runner images, and validation projects |
 | [`tools/siso-bep/`](tools/siso-bep/) | Reports Siso (Chromium) builds to Hermetiq as Build Event Protocol events |
+| [`tools/buck2-bep/`](tools/buck2-bep/) | Reports Buck2 builds to Hermetiq as Build Event Protocol events (experimental) |
 | [`iac/gcp-analytics/`](iac/gcp-analytics/) | Optional OpenTofu module for the BigQuery analytics store, with its contract in [`iac/bundle/`](iac/bundle/). The bundle is generated with each Hermetiq release; don't edit it here |
 | [`docs/`](docs/) | Focused architecture and operational runbooks |
 
@@ -335,8 +336,8 @@ contribute these changes upstream. The chart also runs upstream Buildbarn's
 images, without those features; see
 [Images](charts/buildbarn/README.md#images).
 
-Run the three charts at these versions together. Hermetiq reads the
-configuration the Buildbarn chart renders, and the BB Worker Operator
+For the full stack, run these three chart versions together. Hermetiq reads
+the configuration the Buildbarn chart renders, and the BB Worker Operator
 generates worker configuration for the same Buildbarn release, so mixing in
 another version of any one chart is not supported.
 
@@ -346,6 +347,10 @@ GitHub Releases page. This guide documents the supported current state, not a
 cumulative release history.
 
 ## Installation
+
+Already have a remote cache? Follow
+[Bring your own remote cache](docs/bring-your-own-remote-cache.md) to install
+Hermetiq and keep your existing cache and executor.
 
 Install in this order:
 
