@@ -29,18 +29,26 @@ victoriaMetrics:
   metricsEnabled: false
 ```
 
-If Bazel uses an **empty remote instance name**, explicitly bind it to the
-project in the [access policy](../charts/hermetiq/README.md#project-access-policy).
-Replace the default namespace and project ID below if yours differ. Keep
-any existing bindings.
+Bind Bazel's **remote instance name** to the project in the
+[access policy](../charts/hermetiq/README.md#project-access-policy) if either
+of these applies. Otherwise Hermetiq refuses to open test logs from the cache.
+
+- The instance name is empty.
+- Hermetiq will read the cache at an address that contains `cluster.local`,
+  and the instance name isn't the project ID.
 
 ```yaml
 authorization:
   instanceBindings:
     - namespace: hermetiq
-      instancePrefix: ""
+      instancePrefix: ""  # Bazel's --remote_instance_name, such as "team"
       projectId: "0"
 ```
+
+Replace the project ID if yours differs. `namespace` is the project's managed
+namespace, which may not be where the cache runs: use
+`bootstrap.projectNamespace` if you set it, otherwise the namespace you install
+Hermetiq in. Keep any existing bindings.
 
 **If you use Buildbarn**, set `bootstrap.projectNamespace` on first install
 when Buildbarn runs in another Kubernetes namespace. Set
@@ -64,7 +72,7 @@ Use this tab for any compatible cache.
 | Setting | What to enter |
 | --- | --- |
 | **Address** | The gRPC endpoint reachable from Hermetiq's API and subscriber pods, for example `cache-read.example.com:443`. |
-| **Instance Name** | Match Bazel's `--remote_instance_name`, including an empty value. |
+| **Instance Name** | Match Bazel's `--remote_instance_name`, including an empty value. If the address contains `cluster.local`, saving replaces this with the project ID. That is expected: the binding from step 1 covers Bazel's instance name. |
 | **Supports Bytestream** | Select this if the same endpoint serves ByteStream. Otherwise configure **Bytestream Client Configuration** with the separate endpoint and the same instance name. |
 | **Bytestream URI Host Aliases** | On the client serving ByteStream, add the host Bazel reports if it differs from the read address. For `bytestream://cache.example.com:443/team/blobs/…`, enter `cache.example.com:443`. |
 
@@ -122,5 +130,5 @@ After the build finishes, check each file.
 
 If a file is missing, check [what Bazel uploaded](bazel-client-settings.md#features-and-what-they-need).
 Hermetiq cannot read a `file://` path on the build machine. For a
-`bytestream://` URI, check the host and instance against step 2 and confirm
-the file is still in the cache.
+`bytestream://` URI, check the host against step 2 and the instance name
+against steps 1 and 2, and confirm the file is still in the cache.
