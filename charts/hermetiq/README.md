@@ -11,6 +11,10 @@ day-2 operations. The repository's
 gives the full-stack order (routing, identity provider, metrics stack, worker
 operator, Buildbarn) and sends you here for its "Install Hermetiq" step.
 
+Already have a remote cache? Follow
+[Bring your own remote cache](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bring-your-own-remote-cache.md)
+to connect Hermetiq to it and skip the Buildbarn and worker operator charts.
+
 How this README is organized:
 
 - **Install** is a linear path. Read it top to bottom.

@@ -336,8 +336,8 @@ contribute these changes upstream. The chart also runs upstream Buildbarn's
 images, without those features; see
 [Images](charts/buildbarn/README.md#images).
 
-Run the three charts at these versions together. Hermetiq reads the
-configuration the Buildbarn chart renders, and the BB Worker Operator
+For the full stack, run these three chart versions together. Hermetiq reads
+the configuration the Buildbarn chart renders, and the BB Worker Operator
 generates worker configuration for the same Buildbarn release, so mixing in
 another version of any one chart is not supported.
 
@@ -347,6 +347,10 @@ GitHub Releases page. This guide documents the supported current state, not a
 cumulative release history.
 
 ## Installation
+
+Already have a remote cache? Follow
+[Bring your own remote cache](docs/bring-your-own-remote-cache.md) to install
+Hermetiq and keep your existing cache and executor.
 
 Install in this order:
 
