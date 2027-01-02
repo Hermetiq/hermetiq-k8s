@@ -1,0 +1,31 @@
+# Layer over hermetiq-values.yaml for a new install. Replace the placeholders
+# using the web application's discovery document. See "Cloudflare Access" in
+# the Hermetiq chart README for callbacks, role grants and build credentials.
+oidc:
+  issuerUrl: https://<team>.cloudflareaccess.com/cdn-cgi/access/sso/oidc/<client-id>
+  jwksUrl: https://<team>.cloudflareaccess.com/cdn-cgi/access/sso/oidc/<client-id>/jwks
+
+dashboard:
+  env:
+    # Stop at the local sign-in form after clearing the dashboard cookie.
+    REACT_APP_OAUTH2_LOGOUT_REDIRECT_URL: /oauth2/sign_in
+  oauth2Proxy:
+    client:
+      existingSecret: oauth2-proxy-client
+    codeChallengeMethod: S256
+    emailDomains: [example.com]
+    skipJwtBearerTokens: false
+    skipAuthPreflight: false
+    cookieExpire: 55m
+    scope: openid email profile
+    env:
+      # Only the dashboard sends the short-lived ID token to the Hermetiq API.
+      # Keep refresh and the local sign-in button out of the shared ConfigMap.
+      OAUTH2_PROXY_SCOPE: "openid email profile offline_access"
+      OAUTH2_PROXY_COOKIE_REFRESH: "4m"
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "false"
+
+# Drop the starter's example groups. Configure administrators separately.
+authorization:
+  administratorGroups: []
+  groupBindings: []

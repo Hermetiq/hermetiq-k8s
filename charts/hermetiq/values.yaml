@@ -1935,7 +1935,8 @@ dashboard:
     # use the oauth2-proxy default.
     cookieExpire: ""
     # Optional oauth2-proxy cookie refresh interval, for example "55m".
-    # Must be less than the IdP access-token lifespan for silent refresh.
+    # Refresh before either the ID token or the access token expires.
+    # The dashboard needs a fresh ID token on renewal.
     cookieRefresh: ""
     # Optional shared cookie domains, for example [".example.com"] when multiple
     # oauth2-proxy sidecars should share a session across subdomains.

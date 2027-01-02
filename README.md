@@ -33,15 +33,15 @@ it at the skill file. Check out the Hermetiq chart's release tag from the
 
 ## Contents
 
-- [Migration guides](#migration-guides)
 - [Key features](#key-features)
   - [Hermetiq chart](#hermetiq-chart)
   - [Buildbarn chart](#buildbarn-chart)
   - [BB Worker Operator chart](#bb-worker-operator-chart)
 - [Repository layout](#repository-layout)
-- [Supported chart bundle](#supported-chart-bundle)
 - [Architecture](#architecture)
 - [Prerequisites](#prerequisites)
+- [Supported chart bundle](#supported-chart-bundle)
+  - [Migration guides](#migration-guides)
 - [Installation](#installation)
   - [Prepare custom values](#prepare-custom-values)
   - [Create the namespace](#create-the-namespace)
@@ -71,24 +71,6 @@ it at the skill file. Check out the Hermetiq chart's release tag from the
 - [Uninstalling](#uninstalling)
 - [Getting help](#getting-help)
 - [License](#license)
-
-## Migration guides
-
-> [!IMPORTANT]
-> **Upgrading an existing installation from a chart version earlier than 1.0.0?**
-> Start with the [migration overview](docs/migrate-to-1.0.0.md), then follow the
-> [Hermetiq](docs/migrate-to-1.0.0-hermetiq.md),
-> [Buildbarn](docs/migrate-to-1.0.0-buildbarn.md), and
-> [BB Worker Operator](docs/migrate-to-1.0.0-bb-worker-operator.md) migration guides
-> to coordinate the upgrade in one maintenance window.
->
-> For staging replacement storage with Buildbarn chart 1.0.1, see the
-> [optional blue-green storage procedure](docs/migrate-to-1.0.0-buildbarn.md#optional-blue-green-storage-with-chart-101).
-
-Upgrading Hermetiq from 1.0.x runs one-time database migrations; follow
-the [PostgreSQL upgrade guide](docs/database-upgrade-from-1.0.4.md). From 1.2.0,
-analytics indexes are built in a background Job after the upgrade. See
-[Upgrading](#upgrading) for both and for the BigQuery analytics module.
 
 ## Key features
 
@@ -346,6 +328,24 @@ annotation of its `Chart.yaml`, and each release has notes on the repository's
 GitHub Releases page. This guide documents the supported current state, not a
 cumulative release history.
 
+### Migration guides
+
+> [!IMPORTANT]
+> **Upgrading an existing installation from a chart version earlier than 1.0.0?**
+> Start with the [migration overview](docs/migrate-to-1.0.0.md), then follow the
+> [Hermetiq](docs/migrate-to-1.0.0-hermetiq.md),
+> [Buildbarn](docs/migrate-to-1.0.0-buildbarn.md), and
+> [BB Worker Operator](docs/migrate-to-1.0.0-bb-worker-operator.md) migration guides
+> to coordinate the upgrade in one maintenance window.
+>
+> For staging replacement storage with Buildbarn chart 1.0.1, see the
+> [optional blue-green storage procedure](docs/migrate-to-1.0.0-buildbarn.md#optional-blue-green-storage-with-chart-101).
+
+Upgrading Hermetiq from 1.0.x runs one-time database migrations; follow
+the [PostgreSQL upgrade guide](docs/database-upgrade-from-1.0.4.md). From 1.2.0,
+analytics indexes are built in a background Job after the upgrade. See
+[Upgrading](#upgrading) for both and for the BigQuery analytics module.
+
 ## Installation
 
 Already have a remote cache? Follow
@@ -446,8 +446,11 @@ namespace and should not be duplicated without explicit namespace scoping.
 
 #### Identity provider
 
-Use your organization's OIDC provider (such as Auth0, Okta, or Microsoft Entra
-ID) when available. For Microsoft Entra ID, follow
+Use your organization's OIDC provider when available. For
+[Cloudflare Access](charts/hermetiq/README.md#cloudflare-access), register
+one web application for browser sign-in and use [Hermetiq API keys](docs/api-keys.md)
+for Bazel and CI. This path doesn't require a machine-to-machine OIDC client.
+For Microsoft Entra ID, follow
 [Microsoft Entra ID](docs/entra-id.md): it covers the dashboard, builds, CI,
 Buildbarn and MCP clients, and replaces the two-application setup below. Its
 Buildbarn settings require chart 1.2.0 or later. For Okta, follow
@@ -458,8 +461,8 @@ test or evaluation deployment when a corporate IdP is not ready yet, create a
 free Auth0 developer tenant and follow the
 [Auth0 setup runbook](docs/mcp-auth0-runbook.md).
 
-For authenticated Bazel traffic as well as browser sign-in, prepare two OIDC
-applications (plus Dynamic Client Registration for MCP clients):
+If you use OIDC for both Bazel and browser sign-in, prepare two applications.
+For optional MCP access, see [MCP authentication](docs/mcp-authentication.md).
 
 - A regular web application using Authorization Code flow for the dashboard.
   Register callback URLs for every enabled UI, for example

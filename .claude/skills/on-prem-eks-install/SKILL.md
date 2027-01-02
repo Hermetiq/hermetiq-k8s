@@ -4,8 +4,8 @@ description: >
   Guide for installing the Hermetiq, Buildbarn and BB Worker Operator Helm
   charts on Amazon EKS. Use when a user wants to install or test Hermetiq on
   EKS, check that an EKS cluster is ready for it, put the Gateway behind an AWS
-  Network Load Balancer, set up storage high availability, or debug an EKS
-  install. Tool-agnostic: the cluster can be built with eksctl, Terraform,
+  Network Load Balancer, configure Cloudflare Access sign-in, size node
+  pools or debug an EKS install. The cluster can be built with eksctl, Terraform,
   CloudFormation, Pulumi or the console. See references/known-gotchas.md for
   failures found in a real from-scratch EKS install.
 argument-hint: "[cluster or namespace name], [domain], or an install step to debug"
@@ -42,9 +42,11 @@ operator, worker pool and KEDA steps below.
 Use the released OCI charts at `oci://ghcr.io/hermetiq/` and the chart bundle
 in the README's "Supported chart bundle" table. For the full stack, use the
 three versions together. Clone hermetiq-k8s at the Hermetiq chart's release tag
-from that table (for example `hermetiq-v1.2.1`, the first with this skill,
-`docs/eks.md` and `buildbarn-values-ha.yaml`) so the docs and `custom-values/`
-match the charts.
+from that table (`hermetiq-v<version>`) so the docs and `custom-values/`
+match the charts. Check the shared service versions against the install
+commands. For existing clusters, compare `helm list -A` and the EKS add-ons
+with [the tested EKS setup](../../../docs/eks.md#what-the-cluster-needs)
+before proposing upgrades.
 
 Copy the starter values into a directory of the user's own, as the README
 describes (`cp -R custom-values my-custom-values`), and edit only that copy.
@@ -55,9 +57,12 @@ Walk through `docs/eks.md`, "What the cluster needs", with the user. Run the
 checks rather than asking:
 
 ```bash
+aws sts get-caller-identity
+kubectl config current-context
+kubectl auth can-i create deployments -n <namespace>
 kubectl version                     # server 1.33 to 1.37 for kgateway 2.5
 kubectl get nodes -L node.kubernetes.io/instance-type,topology.kubernetes.io/zone,eks.amazonaws.com/capacityType
-kubectl get storageclass            # a gp3 class from the EBS CSI driver; EKS has no default
+kubectl get storageclass            # check the gp3 provisioner and binding mode
 kubectl top nodes                   # fails without metrics-server
 kubectl -n kube-system get deploy aws-load-balancer-controller
 kubectl -n kube-system get ds eks-pod-identity-agent
@@ -79,10 +84,23 @@ Things to establish before installing:
   once.
 - **Zones.** EBS volumes stay in their zone. Note which zones the nodes are in;
   it matters for the load balancer (step 4) and for storage placement.
-- **PostgreSQL 16+ with `pg_partman`.** On RDS, the login used for the first
-  install needs `rds_superuser` to create the extension.
-- **Identity provider.** Microsoft Entra ID (`docs/entra-id.md`), Auth0
-  (`docs/mcp-auth0-runbook.md`) or another OIDC provider.
+- **[Size the node pools](../../../docs/eks.md#sizing-node-pools).** Start with
+  shared On-Demand services and separate workers. Check each Pod's combined
+  container requests against allocatable CPU, memory and local disk after
+  DaemonSets. Show steady and peak totals by capacity type. Count shared
+  worker pools once and verify the combined KEDA limits fit at peak.
+- **AWS access.** Check private API connectivity from the actual install
+  network, then Kubernetes authorization. Check regional vCPU headroom and
+  the role for each required Pod Identity association, including EBS CSI.
+  Distinguish a missing resource from a denied lookup. Report confirmed
+  blockers together with the exact action and resource for each.
+- **PostgreSQL.** Verify the dedicated database owner, TLS, `pg_partman`
+  and the password Secret before bootstrap. Confirm the partition interval
+  and retention in the final values. Follow [PostgreSQL on RDS](../../../docs/eks.md#postgresql-on-rds).
+- **Identity provider.** For [Cloudflare Access](../../../charts/hermetiq/README.md#cloudflare-access),
+  use the Cloudflare values overlay. Check callbacks, issuer, signing keys,
+  refresh tokens and admin grants. For Entra or Okta use the respective
+  provider guide. Choose Bazel credentials separately.
 - **DNS.** Who can create records for the chosen domain, and whether they want
   fixed IPs (Elastic IPs) or an alias to the load balancer's hostname.
 
@@ -94,13 +112,9 @@ Apply the list in `docs/eks.md`, "Values for EKS", to the copied values:
   each Buildbarn store, and the commented vmstorage and vmselect lines in
   `victoriametrics-values.yaml`.
 - Remove `gcpWorkloadIdentity` from `hermetiq-values.yaml`.
-- `publisher.trustedCalCidrs`: the CIDR covering the worker nodes' subnets
-  (the VPC CNI gives Pods addresses there). Get it from the subnets, not a
-  guess:
-
-  ```bash
-  kubectl get pods -A -o wide | awk '{print $7}' | sort -u | head
-  ```
+- Derive `publisher.trustedCalCidrs` from the worker Pod subnets in the VPC
+  CNI configuration. Verify actual worker Pod IPs after deployment. Node
+  names and individual Pod IPs alone don't establish the trusted ranges.
 
 - `license.contactEmail`, `postgres.host`, `hosts.domainBase` in both charts,
   and the identity settings for the chosen provider (for Entra, fill the
@@ -148,20 +162,23 @@ user:
 - `aws-load-balancer-attributes: load_balancing.cross_zone.enabled=true` if
   the nodes are in fewer zones than the load balancer's subnets.
 - The listener idle timeout, so long build streams aren't cut.
-- Subnet and Elastic IP allocation IDs in matching order, if they want fixed
-  addresses.
+- Choose the NLB scheme before creating it. For private access use
+  `internal`, private subnets and no Elastic IPs. Check DNS, certificate
+  issuance and routing from both workstations and CI. For fixed public
+  addresses, match subnet and Elastic IP allocation IDs in order.
 
 Check that every load balancer address answers over TLS:
 
 ```bash
 kubectl -n <namespace> wait --for=condition=Programmed gateway/hermetiq-gateway --timeout=6m
-aws elbv2 describe-load-balancers --query "LoadBalancers[?contains(DNSName,'<hostname-prefix>')].[State.Code,AvailabilityZones[].LoadBalancerAddresses[].IpAddress]"
+kubectl -n <namespace> get svc hermetiq-gateway -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
+dig +short A <nlb-hostname>
 curl -sS -o /dev/null -w '%{http_code}\n' --resolve dashboard.<domain>:443:<address> https://dashboard.<domain>/
 ```
 
-No application routes exist yet, so expect `404` from every address after a
-good TLS handshake. One that hangs is the cross-zone problem. The redirect to
-the identity provider is checked in step 7, once Hermetiq's routes exist.
+Before routes exist, expect `404` after a good TLS handshake. If one
+address hangs, check target health in its zone and cross-zone balancing.
+Test sign-in in step 7, once the routes exist.
 
 ## 5. Shared services
 
@@ -235,8 +252,11 @@ kubectl -n <namespace> get rbeworkers
 kubectl get hpa -A                       # targets show numbers, not <unknown>
 ```
 
-Before anyone changes DNS, rerun the step 4 `curl` against every load
-balancer address: each should now redirect (`302`) to the identity provider.
+Repeat step 4 for each enabled UI. Expect a redirect or a local sign-in
+form. Check each route's `Accepted` and `ResolvedRefs` conditions. Test the
+same hosts without `--resolve` from the intended network. Verify the Metrics
+link opens Grafana through its proxy. With Cloudflare, use a fresh session
+and check Build History again after the first ID token expires.
 
 Open the project's Quickstart. Where keys are enabled, have a project admin
 install and commit the secret-free helper once. An eligible Builder can then
@@ -251,6 +271,10 @@ and grouped `hermetiq.bazelrc` or existing `.bazelrc`. Check that the Buildbarn
 endpoint matches the installed frontend. Reporting alone will not exercise
 workers. Run a small build with remote execution configured and check that it
 appears in the dashboard, its log streams and an action ran on a worker Pod.
+For S3, run the project's connection test and open the build's console
+output. For optional cache analysis, verify the compact execution log was
+analyzed on the build's Cache tab. A stored console log proves only the
+progress-log path.
 
 ## 8. When something fails
 
