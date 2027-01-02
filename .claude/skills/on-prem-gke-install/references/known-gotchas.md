@@ -348,12 +348,17 @@ were committed to git either):
 
 ## 14. Credential helpers are identity-provider-specific
 
-With Microsoft Entra ID, the dashboard's getting-started page generates the helper
-(`api.credentialHelper.entra`); developers commit it and run
+For API keys, use the current project helper from Quickstart. The helper for
+API keys alone supports `store`. Generated Entra and Okta helpers read a
+private file instead on newer releases. Check `docs/api-keys.md`
+before using `HERMETIQ_CREDENTIAL_FILE` with an older or standalone script.
+
+For Microsoft Entra ID sign-in, Quickstart generates the helper
+(`api.credentialHelper.entra`). Developers run
 `tools/hermetiq-credential-helper login` once per machine. For other
-providers the helper executable remains identity-provider-specific: start
-with `examples/bazel-examples.md` and obtain it from the platform
-administrator. Two things worth knowing if you must write one:
+sign-in methods, follow your platform administrator's guidance and
+`examples/bazel-examples.md`. If you write your own helper, check how it
+reads requests and which hosts use it.
 
 **The stdin gotcha (a real bug, not just a documentation gap):** Bazel
 writes the credential request to the helper's stdin *without* a trailing

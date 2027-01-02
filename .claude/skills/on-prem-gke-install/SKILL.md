@@ -440,6 +440,18 @@ targets to the workload. See "Frontend autoscaling" in the Buildbarn README.
 
 ## 7. Run the RBE examples
 
+Check Quickstart for the selected project. With API keys enabled, a project
+admin can install and commit the secret-free helper once. An eligible Builder
+can create and copy a personal key once in Step 1. On older dashboards use
+**Users**. Set up service accounts for CI on **Users**. Follow
+`docs/api-keys.md` for storage and helper version checks. Never ask for a
+key or put it in Bazel's environment. Use **Organization setup** for the
+configured sign-in alternative.
+
+Follow `docs/bazel-client-settings.md` for Step 2's Python metadata script
+and grouped `hermetiq.bazelrc` or existing `.bazelrc`. Check the Buildbarn
+endpoint. Build reporting and remote caching alone do not exercise workers.
+
 Start with `examples/README.md` in `hermetiq-k8s`, then check every linked
 example and record pass/fail/why for
 each in an `examples-results.md`. Some examples need dedicated node

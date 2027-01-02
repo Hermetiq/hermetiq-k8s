@@ -3244,11 +3244,19 @@ is a worked IdP example.
 ### API keys for builds
 
 `apiKeys.enabled: true` lets projects use Hermetiq API keys for build events,
-the remote cache and remote execution, next to your identity provider's tokens.
-It is off by default. It also adds service accounts to each project's Users
-page, and opens port 50093 on `grpc-api` inside the cluster, where Buildbarn asks
-about a key. The Buildbarn chart needs matching settings: see
-[API keys](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/api-keys.md).
+the remote cache and remote execution alongside your identity provider's tokens.
+It is off by default. It also adds service accounts to each project's **Users**
+page and opens port 50093 on `grpc-api` inside the cluster, where Buildbarn asks
+about a key. See [API keys](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/api-keys.md)
+for the matching Buildbarn settings and supported helpers.
+
+With the updated dashboard and API images, eligible Builders and project
+admins can create personal keys in **Step 1: Download API Key** of Quickstart
+when the project allows keys. Copy each key before closing the dialog. Only
+project admins see **Install the credential helper** in the API key setup.
+They can download the secret-free script once for the repository. Create
+service account keys for CI on **Users**. On 1.3.0, use **Users** for
+personal keys too.
 
 ### Admin access
 
@@ -3744,19 +3752,29 @@ application release that matches the chart.
 
 ### Quickstart customization
 
-The dashboard's Quickstart page shows Bazel remote-cache instructions built
-from `dashboard.remoteCacheUrl`. Left empty, it is the on-prem Buildbarn
-frontend convention, `grpcs://bb.<hosts.domainBase>`. Set it when Buildbarn uses a separate domain or an
-overridden frontend gRPC host:
+Quickstart builds the project's Bazel settings from the installation's hosts.
+In the updated dashboard, Step 2 provides a Python metadata script and a
+grouped `hermetiq.bazelrc` by default. Users can append the settings to
+`.bazelrc` or choose build reporting only. See
+[Bazel client settings](https://github.com/Hermetiq/hermetiq-k8s/blob/main/docs/bazel-client-settings.md#sample-bazelrc).
+
+When a remote cache endpoint is configured, Step 2 includes it by default.
+An empty `dashboard.remoteCacheUrl` derives `grpcs://bb.<hosts.domainBase>`
+from the chart's domain. Set the URL explicitly when Buildbarn uses a
+separate domain or an overridden frontend gRPC host.
 
 ```yaml
 dashboard:
   remoteCacheUrl: grpcs://bb.example.com
 ```
 
-The page also reads optional static customization from
-`/quickstart-config/quickstart-config.json`. Only Step 1 is customizable. Use
-`dashboard.quickstartConfig.data` for JSON managed by the chart:
+Only Step 1 accepts static customization. When the project offers
+[API keys](#api-keys-for-builds), the updated dashboard keeps these
+instructions under **Organization setup** alongside **API key**. Otherwise
+the custom instructions appear directly in Step 1. Anyone can read
+`/quickstart-config/quickstart-config.json` without signing in, so keep
+secrets out of this file. To have the chart manage the JSON, set
+`dashboard.quickstartConfig.data`.
 
 ```yaml
 dashboard:
@@ -3769,15 +3787,14 @@ dashboard:
           - - text: "Save it under "
             - code: "%workspace%/tools"
         downloads:
-          bash: false
-          python: false
+          helper: false
         actions:
           - label: Open Internal Helper Docs
             href: https://docs.example.com/hermetiq/credential-helper
         warning:
           title: Security Warning
           paragraphs:
-            - Do not commit credential helper scripts or generated credentials.
+            - Never commit a helper that contains secrets or any generated credentials.
 ```
 
 Or mount a ConfigMap that you manage:

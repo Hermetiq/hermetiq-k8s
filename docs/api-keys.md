@@ -83,24 +83,63 @@ authorizers from
 
 ## Create and use a key
 
-1. In the dashboard, open the project's **Users** page. Create a key for
-   yourself under **API keys**, or add a service account for CI. The key is
-   shown once.
-2. Get the credential helper from the project's Quickstart and commit it as
-   `tools/hermetiq-credential-helper`. It contains no secret. Replace an older
-   copy, which doesn't know about keys. With Okta, use
-   `custom-values/okta-credential-helper.py` instead, as [Okta](okta.md)
-   describes.
-3. In CI, set `HERMETIQ_API_KEY` to the key. The helper uses it before anything
-   else.
-4. On your own machine, run `tools/hermetiq-credential-helper store` and paste
-   the key. The Entra and Okta helpers don't store keys: people sign in there as
-   before, or set `HERMETIQ_API_KEY`.
-5. Run `tools/hermetiq-credential-helper check`. It fails if the key is wrong,
-   expired, revoked or for another project. The Okta helper has no `check`.
+**Once per repository.** A project admin opens the project's **Quickstart**
+and expands **Install the credential helper** in **Step 1: Download API Key**.
+Choose **Download credential helper**, save it as
+`tools/hermetiq-credential-helper` in the Bazel workspace, run
+`chmod +x tools/hermetiq-credential-helper` and commit the script. It needs
+Python 3 and contains no secret. Refresh an older copy before using new
+features. Everyone on the project can use the same script with their own key.
 
-Bazel keeps a helper's answer for 30 minutes, so run `bazel shutdown` after you
-change a key.
+**On your machine.** If the installation and project allow keys and you have
+[Builder access](#who-can-have-a-key), select the project in Quickstart.
+
+1. In Step 1, choose **Create personal API key**, give it a name, select its
+   access and expiration, and create it. Choose **Copy API key** before you
+   close the dialog. The dashboard shows the key only once. If you lose it,
+   revoke it on **Users** and create another.
+2. With the API-key-only helper, run `tools/hermetiq-credential-helper store`
+   from the workspace root and paste the key at the prompt. This saves it in
+   the macOS Keychain or in `pass` on Linux. For a generated Entra ID or Okta
+   helper, follow **Use a private file with Entra ID or Okta** below.
+3. Run `tools/hermetiq-credential-helper check` to verify the key for this
+   project. After changing a key, run `bazel shutdown` to clear Bazel's cached
+   credentials. Continue with [Step 2](bazel-client-settings.md#sample-bazelrc).
+
+If your administrator provided other sign-in instructions, choose
+**Organization setup** in Step 1 to use them. On older dashboards, create a
+personal key under **Users → API keys**.
+
+**Use a private file with Entra ID or Okta.** These generated helpers store
+a sign-in but have no `store` command for keys. Save the complete key as the
+only line of a private file outside the repository. Use a separate file for
+each project. In each shell where you run Bazel, set the path to your file,
+restrict access to your account and check the key. Replace `work.key` with
+your file name.
+
+```bash
+export HERMETIQ_CREDENTIAL_FILE="$HOME/.config/hermetiq/work.key"
+chmod 600 "$HERMETIQ_CREDENTIAL_FILE"
+tools/hermetiq-credential-helper check
+```
+
+The file takes precedence over sign-in and any stored key. Unset
+`HERMETIQ_CREDENTIAL_FILE` to return to your previous credentials.
+
+The new Quickstart and file support require updated dashboard and API images
+and a freshly downloaded helper. Helpers from 1.3.0 and the standalone
+[Okta script](okta.md) do not read `HERMETIQ_CREDENTIAL_FILE`. The standalone
+script also has no `check` command. Keep using your organization's sign-in
+method until you have a compatible helper.
+
+**In CI.** A project admin can follow **Set up a service account for CI** to
+the project's **Users** page. Create a service account and give CI its own
+key. Store it in the CI secret manager and mount it as a private file
+(mode `0600`) for the job. Pass only its path in `HERMETIQ_CREDENTIAL_FILE`
+to Bazel. Keep the file outside the checkout and artifacts and remove it
+when the job ends.
+Bazel records its client environment in build events, so never pass the raw
+key in an environment variable, a command line or a Bazel configuration file.
 
 A build that uses a read-only key also needs `--noremote_upload_local_results`
 and an empty `--remote_executor=`.

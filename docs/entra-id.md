@@ -198,8 +198,9 @@ CI sets `HERMETIQ_ENTRA_MODE=ci-federated`, `HERMETIQ_ENTRA_CLIENT_ID` and
 `HERMETIQ_ENTRA_CLIENT_SECRET`. The helper never falls back from one mode to the
 other.
 
-CI that can't get an Entra token can use a Hermetiq API key in
-`HERMETIQ_API_KEY` instead, once you turn keys on: see [API keys](api-keys.md).
+If CI can't get an Entra token, use a service account's [API key](api-keys.md#create-and-use-a-key)
+with an updated helper. Pass the path to its private file in
+`HERMETIQ_CREDENTIAL_FILE`. Unset it to return to Entra sign-in.
 
 ## Things to know
 
